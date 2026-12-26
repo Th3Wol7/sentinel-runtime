@@ -6,7 +6,7 @@ import { AttackGraph } from "./components/AttackGraph";
 export function App() {
   const [findings, setFindings] = useState<Finding[]>(SAMPLE);
   const [active, setActive] = useState<string | null>(null);
-  const [source, setSource] = useState("sample findings");
+  const [source, setSource] = useState("Sample data");
   const fileRef = useRef<HTMLInputElement>(null);
 
   function onFile(e: React.ChangeEvent<HTMLInputElement>) {
@@ -16,13 +16,13 @@ export function App() {
       try {
         const data = JSON.parse(txt);
         if (!Array.isArray(data) || !data.every((d) => d && typeof d.cve === "string")) {
-          throw new Error("expected sentinel-orchestrate --json output (an array of findings)");
+          throw new Error("This file is not a valid analysis report.");
         }
         setFindings(data as Finding[]);
         setSource(file.name);
         setActive(null);
-      } catch (err) {
-        alert(`Could not load: ${(err as Error).message}`);
+      } catch {
+        alert("This file could not be opened as an analysis report.");
       }
     });
   }
@@ -30,52 +30,52 @@ export function App() {
   const reachable = findings.filter((f) => f.reachable === true).length;
 
   return (
-    <div className="shell">
-      <div className="wrap">
-        <header className="reveal d1">
-          <p className="eyebrow">RUNTIME SUPPLY-CHAIN INTELLIGENCE</p>
-          <h1 className="title">Sentinel Runtime</h1>
-          <p className="tagline">
-            A static SBOM says these libraries exist. This says which ones loaded,
-            which are reachable, and which you should actually lose sleep over.
-          </p>
+    <div className="app">
+      <header className="titlebar">
+        <div className="brand">Sentinel Runtime</div>
+        <div className="subtitle">Runtime Supply-Chain Analysis</div>
+      </header>
 
-          <div className="toolbar">
-            <button className="btn" onClick={() => fileRef.current?.click()}>
-              Load findings JSON
-            </button>
-            <input
-              ref={fileRef}
-              type="file"
-              accept="application/json,.json"
-              onChange={onFile}
-              style={{ display: "none" }}
-            />
-            <span className="hint small">
-              <span className="num">{findings.length}</span> findings ·{" "}
-              <span className="num">{reachable}</span> reachable · {source}
-            </span>
-          </div>
-        </header>
-
-        <main className="grid">
-          <section className="panel reveal d2" aria-label="Findings">
-            <div className="panel-head">
-              <span className="panel-title">Findings</span>
-              <span className="panel-sub small">by runtime risk</span>
-            </div>
-            <Findings findings={findings} active={active} onActivate={setActive} />
-          </section>
-
-          <section className="panel reveal d3" aria-label="Attack graph">
-            <div className="panel-head">
-              <span className="panel-title">Attack graph</span>
-              <span className="panel-sub small">hover a finding to trace its path</span>
-            </div>
-            <AttackGraph findings={findings} active={active} />
-          </section>
-        </main>
+      <div className="commandbar">
+        <button className="btn" onClick={() => fileRef.current?.click()}>
+          Open report
+        </button>
+        <input
+          ref={fileRef}
+          type="file"
+          accept="application/json,.json"
+          onChange={onFile}
+          style={{ display: "none" }}
+        />
+        <span className="source small">Source:&nbsp;{source}</span>
       </div>
+
+      <main className="workspace">
+        <section className="groupbox" aria-label="Detected vulnerabilities">
+          <div className="gb-head">Detected Vulnerabilities</div>
+          <div className="gb-body">
+            <Findings findings={findings} active={active} onActivate={setActive} />
+          </div>
+        </section>
+
+        <section className="groupbox" aria-label="Component relationships">
+          <div className="gb-head">Component Relationships</div>
+          <div className="gb-body">
+            <p className="gb-note small">
+              Select a vulnerability to trace how it can be reached.
+            </p>
+            <AttackGraph findings={findings} active={active} />
+          </div>
+        </section>
+      </main>
+
+      <footer className="statusbar small">
+        <span>Ready</span>
+        <span className="status-right">
+          <span className="num">{findings.length}</span>&nbsp;vulnerabilities&nbsp;&nbsp;·&nbsp;&nbsp;
+          <span className="num">{reachable}</span>&nbsp;reachable
+        </span>
+      </footer>
     </div>
   );
 }

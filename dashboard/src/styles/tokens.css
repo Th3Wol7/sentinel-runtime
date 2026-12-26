@@ -1,31 +1,32 @@
-/* Design system — single hue (212), tokens only. Every colour below is hue 212;
-   we vary lightness/saturation, never the hue. */
+/* Design system — a standard mid-2010s Microsoft desktop tool.
+   Single hue (212): neutrals are desaturated 212, the accent is Windows blue. */
 :root {
   --h: 212;
 
-  --bg: hsl(var(--h) 38% 7%);
-  --bg-2: hsl(var(--h) 40% 9%);
-  --surface: hsl(var(--h) 26% 12%);
-  --surface-hi: hsl(var(--h) 24% 16%);
-  --hair: hsl(var(--h) 22% 22%); /* the one allowed divider tone — used rarely */
+  --bg: hsl(var(--h) 20% 93%); /* window background */
+  --pane: hsl(var(--h) 30% 99%); /* content panes */
+  --band: hsl(var(--h) 22% 95%); /* title/command/status bars, headers */
+  --band-2: hsl(var(--h) 20% 91%);
 
-  --text: hsl(var(--h) 22% 93%);
-  --muted: hsl(var(--h) 15% 68%);
-  --faint: hsl(var(--h) 13% 52%);
+  --ink: hsl(var(--h) 20% 14%);
+  --muted: hsl(var(--h) 12% 38%);
+  --faint: hsl(var(--h) 10% 52%);
 
-  --accent: hsl(var(--h) 70% 62%);
-  --accent-hi: hsl(var(--h) 92% 76%);
-  --on-accent: hsl(var(--h) 45% 10%);
+  --line: hsl(var(--h) 18% 84%);
+  --line-strong: hsl(var(--h) 16% 76%);
 
-  --radius: 14px;
-  --radius-sm: 9px;
-  --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --accent: hsl(var(--h) 82% 38%); /* Windows blue */
+  --accent-hi: hsl(var(--h) 82% 46%);
+  --on-accent: #ffffff;
 
-  /* Shadows: soft in the dark; "pinned" (tight, with a top inner highlight) for
-     anything sitting on a coloured background so it reads attached, not floaty. */
-  --shadow: 0 14px 40px hsl(var(--h) 60% 3% / 0.5);
-  --shadow-pinned: inset 0 1px 0 hsl(var(--h) 100% 88% / 0.28),
-    0 1px 2px hsl(var(--h) 70% 4% / 0.65);
+  --sel: hsl(var(--h) 80% 90%); /* list selection */
+  --sel-line: hsl(var(--h) 72% 68%);
+
+  --btn-top: hsl(var(--h) 25% 99%);
+  --btn-bot: hsl(var(--h) 20% 92%);
+  --btn-line: hsl(var(--h) 14% 68%);
+
+  --ease: cubic-bezier(0.33, 0, 0.2, 1);
 }
 
 * {
@@ -39,55 +40,34 @@ body,
 }
 html,
 body {
-  /* Nothing scrolls sideways. */
-  overflow-x: hidden;
+  overflow-x: hidden; /* nothing scrolls sideways */
   max-width: 100%;
   background: var(--bg);
-  color: var(--text);
-  font-family: "IBM Plex Sans", system-ui, sans-serif;
-  font-weight: 400;
+  color: var(--ink);
+  font-family: "Segoe UI", "Segoe UI Web (West European)", Tahoma, Geneva, Verdana, sans-serif;
+  font-size: 14px;
   -webkit-font-smoothing: antialiased;
-  text-rendering: optimizeLegibility;
 }
-/* svh so mobile browser chrome appearing/disappearing doesn't make the page jump. */
 #root {
-  min-height: 100svh;
+  min-height: 100svh; /* mobile chrome doesn't jump the layout */
 }
 
-/* Focus ring is sacred — present on every interactive element, never removed. */
+/* Classic Windows keyboard focus — a dotted rectangle, always present. */
 :focus-visible {
-  outline: 2px solid var(--accent-hi);
-  outline-offset: 3px;
-  border-radius: 5px;
+  outline: 1px dotted var(--ink);
+  outline-offset: 2px;
 }
 
-/* Numerals: slashed zero + tabular so figures line up and read unambiguously. */
+/* Tabular figures so numbers line up in the list. */
 .num {
-  font-family: "IBM Plex Mono", ui-monospace, monospace;
-  font-feature-settings: "zero" 1, "tnum" 1, "ss01" 1;
+  font-feature-settings: "tnum" 1;
+  font-variant-numeric: tabular-nums;
 }
 
-/* No thin fonts on small text — anything small gets extra weight. */
+/* No thin fonts on small text. */
 .small {
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 500;
-  letter-spacing: 0.02em;
-}
-
-/* Highlight that sticks out past the text it marks. */
-.mark {
-  background: linear-gradient(
-    180deg,
-    hsl(var(--h) 85% 62% / 0.08) 0%,
-    hsl(var(--h) 85% 62% / 0.16) 40%,
-    hsl(var(--h) 85% 62% / 0.26) 100%
-  );
-  color: var(--accent-hi);
-  padding: 0.1em 0.38em;
-  margin: 0 -0.22em; /* background extends beyond the glyphs */
-  border-radius: 5px;
-  box-decoration-break: clone;
-  -webkit-box-decoration-break: clone;
 }
 
 button {

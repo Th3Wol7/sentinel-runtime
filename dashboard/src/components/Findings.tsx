@@ -1,4 +1,4 @@
-import { Finding, reachLabel, urgency } from "../data";
+import { Finding, activityLabel, reachLabel, reachSentence, urgency } from "../data";
 
 export function Findings({
   findings,
@@ -12,13 +12,22 @@ export function Findings({
   const ranked = [...findings].sort((a, b) => b.risk - a.risk);
 
   return (
-    <div className="findings">
+    <div className="list" role="list">
+      <div className="list-head" aria-hidden="true">
+        <span>Severity</span>
+        <span>Component</span>
+        <span>Status</span>
+        <span className="right">Risk</span>
+      </div>
+
       {ranked.map((f) => {
         const isActive = active === f.cve;
+        const level = urgency(f.risk);
         return (
           <button
             key={f.cve}
-            className="finding"
+            className="vrow"
+            role="listitem"
             aria-pressed={isActive}
             onMouseEnter={() => onActivate(f.cve)}
             onFocus={() => onActivate(f.cve)}
@@ -26,32 +35,23 @@ export function Findings({
             onBlur={() => onActivate(null)}
             onClick={() => onActivate(isActive ? null : f.cve)}
           >
-            <div>
-              <div>
-                <span className="pkg">{f.distribution}</span>{" "}
-                <span className="ver num">{f.version}</span>
-              </div>
-              <div className="cve small num">{f.cve}</div>
-              <div className="tags">
-                <span className="urg mark">{urgency(f.risk)}</span>
-                <span className={`tag ${f.loaded ? "on" : "ghost"}`}>
-                  {f.loaded ? "Loaded" : "Not loaded"}
-                </span>
-                <span
-                  className={`tag ${f.reachable === true ? "on" : f.reachable === false ? "" : "ghost"}`}
-                >
-                  {reachLabel(f)}
-                </span>
-              </div>
-              {f.evidence && (
-                <div className="small" style={{ color: "var(--faint)", marginTop: 8 }}>
-                  {f.evidence.join("  →  ")}
-                </div>
-              )}
-            </div>
-            <div className="score num" title={`runtime risk ${f.risk}`}>
-              {f.risk}
-            </div>
+            <span className="sev">
+              <span className={`sev-dot lvl-${level.toLowerCase()}`} aria-hidden="true" />
+              <span className="sev-word">{level}</span>
+            </span>
+
+            <span className="comp">
+              <span className="comp-name">{f.distribution}</span>
+              <span className="comp-ver num">version {f.version}</span>
+              <span className="comp-reach small">{reachSentence(f)}</span>
+            </span>
+
+            <span className="stat small">
+              <span>{activityLabel(f)}</span>
+              <span className="stat-reach">{reachLabel(f)}</span>
+            </span>
+
+            <span className="risk num">{f.risk}</span>
           </button>
         );
       })}

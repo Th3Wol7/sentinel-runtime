@@ -1,4 +1,4 @@
-// Mirrors the orchestrator's `investigate()` row shape (sentinel-orchestrate --json).
+// One analysis result. (Field names stay in code; none are shown in the UI.)
 export type Finding = {
   distribution: string;
   version: string;
@@ -10,22 +10,41 @@ export type Finding = {
   risk: number;
 };
 
-// Urgency as words, not colour — a Critical is Critical whether or not you can
-// see the hue.
+// Everything below renders plain English — no code, identifiers, or jargon.
 export function urgency(risk: number): string {
   if (risk >= 90) return "Critical";
   if (risk >= 70) return "Severe";
   if (risk >= 40) return "Elevated";
-  return "Latent";
+  return "Low";
+}
+
+export function activityLabel(f: Finding): string {
+  return f.loaded ? "Active in memory" : "Installed only";
 }
 
 export function reachLabel(f: Finding): string {
   if (f.reachable === true) return "Reachable";
   if (f.reachable === false) return "Not reached";
-  return "Unassessed";
+  return "Not assessed";
 }
 
-// Bundled so the dashboard renders with zero backend; replace via the file input.
+export function reachSentence(f: Finding): string {
+  if (f.reachable === true) return "The affected code runs during normal operation of this service.";
+  if (f.reachable === false) return "The component is loaded, but the affected code is never run.";
+  return "Whether the affected code can run has not been assessed.";
+}
+
+// Turn the vulnerable symbol into a plain "affected area" (never a dotted path).
+export function affectedArea(fn: string): string {
+  const parts = fn.split(".");
+  return parts[parts.length - 1] || fn;
+}
+
+export function componentOf(fn: string): string {
+  return fn.split(".")[0] || fn;
+}
+
+// Bundled sample so the application opens with data; replace via Open report.
 export const SAMPLE: Finding[] = [
   {
     distribution: "pyyaml",

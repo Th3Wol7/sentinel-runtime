@@ -20,20 +20,20 @@ findings). Hover a finding to trace its path through the attack graph; the
 
 ## Design
 
-Single hue (212), serif display (Fraunces) over IBM Plex Sans/Mono, dark
-"forensic instrument" tone. Deliberate choices baked into
+Styled as a standard mid-2010s Microsoft desktop forensic tool (think MMC /
+Event Viewer): light Segoe UI chrome, blue accent bar, a command bar, a column
+list view, a relationship pane, and a status bar. Tokens in
 [`src/styles/tokens.css`](src/styles/tokens.css):
 
-- One hue throughout; urgency shown in words (Critical / Severe / Elevated /
-  Latent) and weight, never a second colour.
-- Grouping by space and surface, not dividing lines.
-- Slashed, tabular numerals for figures; no thin weights on small text.
-- Multi-stop eased gradients; highlights that extend past the text; hanging
-  quote mark; pinned shadows on coloured fills; buttons never wrap.
-- `100svh` so mobile chrome doesn't jank the layout; `overflow-x: hidden` so
-  nothing scrolls sideways; focus ring always present (`:focus-visible`).
-- Reveal animations use transform/opacity only (comfortably above 24 fps) and
-  respect `prefers-reduced-motion`.
+- **Plain language only** — no code, identifiers, JSON, or CLI jargon anywhere
+  in the UI. Routine names are humanized; statuses read as sentences
+  ("Active in memory", "The affected code runs during normal operation").
+- Single hue (212): neutral grays + one Windows-blue accent. Severity is shown
+  in words and a same-hue swatch, never a second colour.
+- Tabular numerals; no thin weights on small text; buttons never wrap.
+- `100svh` so mobile chrome doesn't jank; `overflow-x: hidden` + a responsive
+  list reflow so nothing scrolls sideways or clips; classic dotted focus ring,
+  always present. Motion is minimal and respects `prefers-reduced-motion`.
 
 Open Graph / Twitter meta and a preview image live in
 [`index.html`](index.html) and [`public/preview.svg`](public/preview.svg).

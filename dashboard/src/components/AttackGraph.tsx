@@ -23,7 +23,8 @@ const COLS: Record<Kind, number> = { app: 6, pkg: 178, cve: 350, fn: 522 };
 
 function lastSeg(s: string): string {
   const p = s.split(".");
-  return p[p.length - 1] || s;
+  const tail = p[p.length - 1] || s;
+  return tail.replace(/_/g, " "); // humanize routine names — no code identifiers in the UI
 }
 function firstSeg(s: string): string {
   return s.split(".")[0] || s;
@@ -37,7 +38,7 @@ function layout(findings: Finding[]) {
     return n.id;
   };
 
-  const app: GNode = { id: "app", kind: "app", title: "Application", sub: "service", full: "application", x: COLS.app, y: 0 };
+  const app: GNode = { id: "app", kind: "app", title: "Application", sub: "monitored service", full: "Monitored application", x: COLS.app, y: 0 };
   add(app);
 
   for (const f of findings) {
@@ -54,8 +55,8 @@ function layout(findings: Finding[]) {
       id: `cve:${f.cve}`,
       kind: "cve",
       title: f.cve,
-      sub: urgency(f.risk),
-      full: `${f.cve} — ${urgency(f.risk)} (risk ${f.risk})`,
+      sub: `${urgency(f.risk)} severity`,
+      full: `${f.cve} — ${urgency(f.risk)} severity`,
       x: COLS.cve,
       y: 0,
     });
@@ -66,8 +67,8 @@ function layout(findings: Finding[]) {
         id: `fn:${fn}`,
         kind: "fn",
         title: lastSeg(fn),
-        sub: firstSeg(fn),
-        full: fn,
+        sub: `in ${firstSeg(fn)}`,
+        full: `Affected code “${lastSeg(fn)}” in ${firstSeg(fn)}`,
         x: COLS.fn,
         y: 0,
         reach: f.reachable === true,
@@ -120,10 +121,10 @@ export function AttackGraph({ findings, active }: { findings: Finding[]; active:
   }
 
   const labels: [Kind, string][] = [
-    ["app", "APP"],
-    ["pkg", "PACKAGE"],
-    ["cve", "CVE"],
-    ["fn", "FUNCTION"],
+    ["app", "Application"],
+    ["pkg", "Component"],
+    ["cve", "Vulnerability"],
+    ["fn", "Affected code"],
   ];
 
   return (
