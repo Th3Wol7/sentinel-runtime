@@ -56,6 +56,13 @@ a citation back to collected evidence.
 The **Runtime Risk Score** (see `agent/sentinel_agent/vulns.py`). Loaded +
 internet-facing + root + public exploit + KEV dominates a raw CVSS number.
 
+## Integration — *[`orchestrator/`](../orchestrator/)*
+The orchestrator runs the live pipeline: recover loaded deps (agent /
+memory-parser) → match the CVE feed (agent) → check whether each vulnerable
+*function* is reachable (reachability engine) → compute the runtime risk score
+with the `reachable` verdict folded in. A loaded-but-unreachable critical CVE
+is ranked below a loaded-and-reachable lesser one.
+
 ## Why Rust for the parser
 Speed and memory safety for direct memory parsing of large dumps. Implemented in
 [`memory-parser/`](../memory-parser/): recovers loaded deps from `/proc/<pid>/maps`

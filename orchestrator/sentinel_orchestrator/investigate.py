@@ -1,0 +1,63 @@
+"""Wire the components into one verdict per vulnerability.
+
+loaded? (agent / memory-parser) -> vulnerable? (agent CVE feed) ->
+reachable? (reachability engine) -> runtime risk score (agent).
+
+A critical CVE on a package that is loaded but whose vulnerable function is not
+reachable scores *below* a lesser CVE that is loaded AND reachable — that
+re-ranking is the whole point.
+"""
+from __future__ import annotations
+
+from sentinel_agent import recover, vulns
+from sentinel_reach import callgraph, reach
+
+
+def investigate(
+    installed: dict[str, str],
+    loaded: list[str],
+    feed: dict,
+    source_dir: str | None = None,
+    pkg_to_dist: dict[str, list[str]] | None = None,
+) -> list[dict]:
+    classified = recover.classify(installed, loaded, pkg_to_dist)
+
+    seen = parent = None
+    if source_dir:
+        cg = callgraph.build(source_dir)
+        seen, parent = reach.reachable(cg)
+
+    rows: list[dict] = []
+    for item in classified:
+        loaded_flag = item["status"] == "LOADED"
+        for v in vulns.match_offline(item["distribution"], item["version"], feed):
+            funcs = v.get("functions", [])
+            reachable: bool | None = None
+            evidence = None
+            if seen is not None and funcs:
+                reachable = False
+                for fn in funcs:
+                    path = reach.path_to(fn, seen, parent)
+                    if path:
+                        reachable, evidence = True, path
+                        break
+            rows.append(
+                {
+                    "distribution": item["distribution"],
+                    "version": item["version"],
+                    "cve": v["id"],
+                    "loaded": loaded_flag,
+                    "functions": funcs,
+                    "reachable": reachable,
+                    "evidence": evidence,
+                    "risk": vulns.risk_score(
+                        v.get("severity", "MEDIUM"),
+                        loaded_flag,
+                        v.get("epss", 0.0),
+                        v.get("kev", False),
+                        reachable,
+                    ),
+                }
+            )
+    rows.sort(key=lambda r: r["risk"], reverse=True)
+    return rows

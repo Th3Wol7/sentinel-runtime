@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sentinel-orchestrator"
+version = "0.1.0"
+description = "Ties agent + reachability + memory-parser into one runtime risk verdict"
+requires-python = ">=3.9"
+license = { text = "Apache-2.0" }
+# Depends on sentinel-agent and sentinel-reach. They are sibling packages in
+# this repo, not on PyPI, so install all three editable:
+#   pip install -e ../agent -e ../reachability -e .
+dependencies = []
+
+[project.scripts]
+sentinel-orchestrate = "sentinel_orchestrator.cli:main"
+
+[project.optional-dependencies]
+dev = ["pytest>=7"]
+
+[tool.setuptools]
+packages = ["sentinel_orchestrator"]

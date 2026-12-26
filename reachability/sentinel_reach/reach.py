@@ -7,9 +7,18 @@ from .callgraph import CallGraph
 
 
 def reachable(cg: CallGraph, roots: set[str] | None = None) -> tuple[set[str], dict[str, str | None]]:
-    """BFS from `roots` (default: every module's top-level code). Returns the
-    reached names and a parent map for reconstructing evidence paths."""
-    roots = roots if roots else set(cg.module_nodes)
+    """BFS from `roots`. Returns the reached names and a parent map for
+    reconstructing evidence paths.
+
+    Default roots: every module's top-level code, plus every defined function
+    whose name is referenced as a value (escape analysis — handles callbacks and
+    other dynamic dispatch the static graph can't follow). An explicit `roots`
+    set is used verbatim."""
+    if roots:
+        roots = set(roots)
+    else:
+        roots = set(cg.module_nodes)
+        roots |= {fq for fq in cg.defined if fq.rsplit(".", 1)[-1] in cg.referenced}
     seen = set(roots)
     parent: dict[str, str | None] = {r: None for r in roots}
     q = deque(roots)

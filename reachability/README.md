@@ -40,13 +40,27 @@ as the orchestrator lands.
 pytest -q   # 5 tests: reachable vuln, dead-code vuln, local-chain, entry pruning, matching
 ```
 
+## Dynamic dispatch
+
+Fully resolving dynamic dispatch is undecidable, so this is best-effort:
+
+- **Escape analysis (handled):** a function whose name is used *as a value* —
+  callbacks, registries, decorators, argparse `set_defaults(func=handler)` — is
+  treated as reachable, because taking its reference is real evidence it can be
+  invoked. This fixes the common `args.func()` indirection.
+- **Still unresolved:** `getattr(obj, name)()`, instance-method calls bound at
+  runtime (`self.x()` where `x` varies), `import *`, and name reassignment. A
+  target reachable only through these reads as *not reachable*.
+- **The complete fix is runtime evidence.** Static analysis guesses; a runtime
+  tracer (`sys.monitoring` / `sys.settrace`, or the memory forensics in
+  [`../memory-parser`](../memory-parser)) *observes* which functions executed.
+  Merging observed-executed with static-reachable is precise in both directions
+  and is the intended next step.
+
+Treat `not reachable` as "no static path found," not proof of safety.
+
 ## Known limits (shortcuts)
 
-- **Static, first-order.** Dynamic dispatch is not resolved: `getattr`,
-  instance-method calls (`self.x()`), and indirect calls like argparse's
-  `args.func()` break the chain. A target behind such a call reads as *not
-  reachable* even if it runs. Treat "not reachable" as "no static path found,"
-  not proof of safety.
 - `import *`, name reassignment, and conditionally-rebound names aren't tracked.
 - Roots default to every module's top-level code (conservative: errs toward
   reachable). Use `--entry` for a precise entrypoint.

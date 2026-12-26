@@ -60,6 +60,26 @@ def test_entry_restriction_prunes_unrelated_roots(tmp_path):
     assert reach.find_match("yaml.load", seen) is None
 
 
+CALLBACK_APP = '''\
+import yaml
+
+def handler():
+    return yaml.load("data")   # only ever invoked via the callback below
+
+callbacks = [handler]          # handler's name taken as a value
+'''
+
+
+def test_escaping_callback_reference_is_reachable(tmp_path):
+    (tmp_path / "cb.py").write_text(CALLBACK_APP)
+    cg = callgraph.build(tmp_path)
+    seen, parent = reach.reachable(cg)
+    # handler is never called directly, only referenced as a value -> escape
+    # analysis must still make yaml.load reachable.
+    assert reach.find_match("yaml.load", seen)
+    assert "cb.handler" in reach.path_to("yaml.load", seen, parent)
+
+
 def test_match_prefix_semantics():
     names = {"yaml.load", "app.main.run"}
     assert reach.find_match("yaml", names) == "yaml.load"  # module matches symbol

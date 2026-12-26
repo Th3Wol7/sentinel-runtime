@@ -1,17 +1,17 @@
 {
-  "_comment": "Sample offline vuln feed. Shape: PyPI -> package -> [records]. fixed = first non-vulnerable version (upper-exclusive). epss 0..1, kev = on CISA Known Exploited list. Replace with a full OSV/NVD export for real use.",
+  "_comment": "Sample offline vuln feed. Shape: PyPI -> package -> [records]. fixed = first non-vulnerable version (upper-exclusive). epss 0..1, kev = on CISA Known Exploited list. functions = vulnerable symbols the reachability engine checks. Replace with a full OSV/NVD export for real use.",
   "PyPI": {
     "requests": [
-      {"id": "CVE-2023-32681", "fixed": "2.31.0", "severity": "MEDIUM", "epss": 0.21, "kev": false}
+      {"id": "CVE-2023-32681", "fixed": "2.31.0", "severity": "MEDIUM", "epss": 0.21, "kev": false, "functions": ["requests.sessions.Session.rebuild_proxies"]}
     ],
     "urllib3": [
-      {"id": "CVE-2023-43804", "fixed": "2.0.6", "severity": "HIGH", "epss": 0.44, "kev": false}
+      {"id": "CVE-2023-43804", "fixed": "2.0.6", "severity": "HIGH", "epss": 0.44, "kev": false, "functions": ["urllib3.connectionpool"]}
     ],
     "pyyaml": [
-      {"id": "CVE-2020-14343", "fixed": "5.4", "severity": "CRITICAL", "epss": 0.72, "kev": true}
+      {"id": "CVE-2020-14343", "fixed": "5.4", "severity": "CRITICAL", "epss": 0.72, "kev": true, "functions": ["yaml.load", "yaml.full_load"]}
     ],
     "jinja2": [
-      {"id": "CVE-2024-22195", "fixed": "3.1.3", "severity": "MEDIUM", "epss": 0.09, "kev": false}
+      {"id": "CVE-2024-22195", "fixed": "3.1.3", "severity": "MEDIUM", "epss": 0.09, "kev": false, "functions": ["jinja2.Template"]}
     ]
   }
 }

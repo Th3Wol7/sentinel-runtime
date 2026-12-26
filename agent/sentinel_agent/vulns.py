@@ -32,13 +32,19 @@ def load_feed(path: str | Path) -> dict:
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
+def _normalize(name: str) -> str:
+    # PEP 503 name normalization, so installed "PyYAML" matches feed "pyyaml".
+    return name.lower().replace("_", "-").replace(".", "-")
+
+
 def match_offline(distribution: str, version: str, feed: dict) -> list[dict]:
     """Return vuln records from the offline feed affecting this version."""
-    hits = []
-    for rec in feed.get("PyPI", {}).get(distribution, []):
-        if _version_in_range(version, rec["fixed"]):
-            hits.append(rec)
-    return hits
+    table = feed.get("PyPI", {})
+    recs = table.get(distribution)
+    if recs is None:
+        nd = _normalize(distribution)
+        recs = next((v for k, v in table.items() if _normalize(k) == nd), [])
+    return [rec for rec in recs if _version_in_range(version, rec["fixed"])]
 
 
 def match_online(distribution: str, version: str) -> list[dict]:
@@ -73,15 +79,26 @@ def _osv_severity(vuln: dict) -> str:
     return "MEDIUM"
 
 
-def risk_score(severity: str, loaded: bool, epss: float, kev: bool) -> float:
-    """Runtime Risk Score (0-100). Loaded + KEV + high EPSS dominate CVSS alone."""
+def risk_score(
+    severity: str, loaded: bool, epss: float, kev: bool, reachable: bool | None = None
+) -> float:
+    """Runtime Risk Score (0-100). Loaded + KEV + high EPSS dominate CVSS alone.
+
+    `reachable` is the reachability-engine verdict for the vulnerable function:
+    True boosts, False (analyzed, no static path) strongly deprioritizes — this
+    is the false positive the platform exists to kill. None = not analyzed.
+    """
     score = _SEVERITY_BASE.get(severity.upper(), 10)
     if loaded:
         score += 30
     score += epss * 20
     if kev:
         score += 10
-    return min(round(score, 1), 100.0)
+    if reachable is True:
+        score += 15
+    elif reachable is False:
+        score -= 25
+    return min(max(round(score, 1), 0.0), 100.0)
 
 
 def correlate(classified: list[dict], feed: dict | None, online: bool = False) -> list[dict]:

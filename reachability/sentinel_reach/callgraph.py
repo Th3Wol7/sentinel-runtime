@@ -24,6 +24,7 @@ class CallGraph:
         self.edges: dict[str, set[str]] = {}  # caller fqname -> callee targets
         self.defined: set[str] = set()  # fqnames of functions defined in the tree
         self.module_nodes: set[str] = set()  # "<mod>:<module>" roots
+        self.referenced: set[str] = set()  # simple names used as a value (callbacks)
 
     def add_edge(self, src: str, dst: str) -> None:
         self.edges.setdefault(src, set()).add(dst)
@@ -115,7 +116,16 @@ class _Collector(ast.NodeVisitor):
         target = self._resolve(node.func)
         if target:
             self.cg.add_edge(self.scope[-1], target)
-        self.generic_visit(node)  # catch calls nested in arguments
+        # Visit args/keywords but NOT node.func, so the callee's own name is not
+        # counted as a value-reference (only genuine callbacks are).
+        for arg in [*node.args, *(kw.value for kw in node.keywords)]:
+            self.visit(arg)
+
+    def visit_Name(self, node: ast.Name) -> None:
+        # A name loaded as a value (not in call position) may be invoked later
+        # via a callback/registry/decorator — escape analysis treats it so.
+        if isinstance(node.ctx, ast.Load):
+            self.cg.referenced.add(node.id)
 
     def _dotted(self, expr: ast.expr) -> str | None:
         if isinstance(expr, ast.Name):

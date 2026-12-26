@@ -1,0 +1,60 @@
+"""End-to-end: reachability must re-rank an otherwise identical vulnerability."""
+from sentinel_orchestrator import investigate
+
+FEED = {
+    "PyPI": {
+        "pyyaml": [
+            {
+                "id": "CVE-2020-14343",
+                "fixed": "5.4",
+                "severity": "CRITICAL",
+                "epss": 0.72,
+                "kev": True,
+                "functions": ["yaml.load"],
+            }
+        ]
+    }
+}
+INSTALLED = {"pyyaml": "5.3"}  # < 5.4 -> vulnerable
+LOADED = ["yaml"]  # pyyaml is loaded
+PKG_TO_DIST = {"yaml": ["pyyaml"]}
+
+REACHES_YAML_LOAD = '''\
+import yaml
+def run():
+    return yaml.load(open("c").read())
+run()
+'''
+NEVER_CALLS_YAML_LOAD = '''\
+import yaml
+def dump(x):
+    return yaml.safe_dump(x)   # loads yaml, but never the vulnerable yaml.load
+dump({})
+'''
+
+
+def _one_row(tmp_path, source):
+    (tmp_path / "app.py").write_text(source)
+    rows = investigate.investigate(INSTALLED, LOADED, FEED, str(tmp_path), PKG_TO_DIST)
+    assert len(rows) == 1
+    return rows[0]
+
+
+def test_loaded_vulnerable_and_reachable_scores_high(tmp_path):
+    row = _one_row(tmp_path, REACHES_YAML_LOAD)
+    assert row["loaded"] and row["reachable"] is True
+    assert row["evidence"][-1] == "yaml.load"
+    assert row["risk"] >= 90
+
+
+def test_loaded_vulnerable_but_unreachable_is_deprioritized(tmp_path):
+    row = _one_row(tmp_path, NEVER_CALLS_YAML_LOAD)
+    assert row["loaded"] and row["reachable"] is False
+    # Same CVE, same package, loaded — but the vulnerable function isn't reached.
+    reachable_risk = investigate.vulns.risk_score("CRITICAL", True, 0.72, True, True)
+    assert row["risk"] < reachable_risk
+
+
+def test_without_source_reachability_is_unknown(tmp_path):
+    rows = investigate.investigate(INSTALLED, LOADED, FEED, None, PKG_TO_DIST)
+    assert rows[0]["reachable"] is None  # not analyzed
