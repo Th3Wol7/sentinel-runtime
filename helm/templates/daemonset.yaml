@@ -27,10 +27,13 @@ spec:
           imagePullPolicy: {{ .Values.agent.image.pullPolicy }}
           command: ["sh", "-c"]
           args:
+            # Wait for the control plane rather than crash-looping; enroll once,
+            # then heartbeat + report forever.
             - >
-              sentinel-fleet --state /tmp/agent.json enroll
+              until sentinel-fleet --state /tmp/agent.json enroll
               --server "http://{{ .Release.Name }}-control:{{ .Values.controlPlane.port }}"
-              --enroll-token "$ENROLL_TOKEN" --name "$NODE_NAME" &&
+              --enroll-token "$ENROLL_TOKEN" --name "$NODE_NAME";
+              do echo "waiting for control plane..."; sleep 5; done;
               sentinel-fleet --state /tmp/agent.json run
               --interval {{ .Values.agent.heartbeatSeconds }}
           env:

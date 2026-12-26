@@ -74,6 +74,46 @@ jobs:
       # Disabling the agent drops the DaemonSet.
       - run: "! helm template sentinel helm --set agent.enabled=false | grep -q 'kind: DaemonSet'"
 
+  kind-e2e:
+    name: kind e2e (deploy + smoke)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build images
+        run: |
+          docker build -f docker/Dockerfile.control -t sentinel-control:0.1.0 .
+          docker build -f docker/Dockerfile.agent   -t sentinel-agent:0.1.0   .
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: sentinel
+      - name: Load images into kind
+        run: kind load docker-image sentinel-control:0.1.0 sentinel-agent:0.1.0 --name sentinel
+      - name: Install chart
+        run: helm install sentinel ./helm --wait --timeout 180s
+      - name: Smoke test (control plane up, agent enrolls and reports)
+        run: |
+          set -euo pipefail
+          kubectl rollout status deploy/sentinel-control --timeout=120s
+          ADMIN=$(kubectl get secret sentinel-control -o jsonpath='{.data.admin-token}' | base64 -d)
+          kubectl port-forward svc/sentinel-control 8787:8787 >/tmp/pf.log 2>&1 &
+          sleep 5
+          curl -fsS http://localhost:8787/healthz
+          N=0
+          for _ in $(seq 1 30); do
+            N=$(curl -fsS -H "Authorization: Bearer $ADMIN" http://localhost:8787/v1/agents | jq '.agents | length')
+            echo "enrolled agents: $N"
+            [ "$N" -ge 1 ] && break || sleep 5
+          done
+          [ "$N" -ge 1 ]
+          AID=$(curl -fsS -H "Authorization: Bearer $ADMIN" http://localhost:8787/v1/agents | jq -r '.agents[0].id')
+          curl -fsS -H "Authorization: Bearer $ADMIN" "http://localhost:8787/v1/agents/$AID" | jq -e '.agent.health'
+      - name: Diagnostics on failure
+        if: failure()
+        run: |
+          kubectl get pods -o wide || true
+          kubectl logs -l app.kubernetes.io/component=control-plane --tail=100 || true
+          kubectl logs -l app.kubernetes.io/component=agent --tail=100 || true
+
   control-plane:
     name: control-plane (python)
     runs-on: ubuntu-latest
