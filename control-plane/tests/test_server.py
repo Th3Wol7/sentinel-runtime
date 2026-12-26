@@ -16,7 +16,7 @@ ENROLL = "enroll-secret"
 
 @pytest.fixture()
 def server():
-    httpd = make_server(Store(), ADMIN, ENROLL, host="127.0.0.1", port=0)
+    httpd = make_server(Store(), ADMIN, ENROLL, host="127.0.0.1", port=0, allowed_origins={"http://localhost:4173"})
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     host, port = httpd.server_address
     yield f"http://{host}:{port}"
@@ -69,3 +69,20 @@ def test_admin_endpoints_reject_without_token(server):
     with pytest.raises(urllib.error.HTTPError) as e:
         urllib.request.urlopen(f"{server}/v1/agents")
     assert e.value.code == 401
+
+
+def test_cors_allows_the_dashboard_origin(server):
+    # Preflight.
+    req = urllib.request.Request(
+        f"{server}/v1/agents", method="OPTIONS", headers={"Origin": "http://localhost:4173"}
+    )
+    with urllib.request.urlopen(req) as r:
+        assert r.status == 204
+        assert r.headers["Access-Control-Allow-Origin"] == "http://localhost:4173"
+        assert "Authorization" in r.headers["Access-Control-Allow-Headers"]
+    # Actual request echoes the allowed origin.
+    req = urllib.request.Request(
+        f"{server}/v1/agents", headers={"Authorization": f"Bearer {ADMIN}", "Origin": "http://localhost:4173"}
+    )
+    with urllib.request.urlopen(req) as r:
+        assert r.headers["Access-Control-Allow-Origin"] == "http://localhost:4173"

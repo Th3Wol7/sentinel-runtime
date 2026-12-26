@@ -34,7 +34,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  SENTINEL_ADMIN_TOKEN={admin}")
         print(f"  SENTINEL_ENROLL_TOKEN={enroll}")
 
-    httpd = make_server(Store(args.db), admin, enroll, args.host, args.port, args.tls_cert, args.tls_key)
+    origins_env = os.environ.get("SENTINEL_CORS_ORIGINS", "")
+    origins: object = "*" if origins_env.strip() == "*" else set(filter(None, (o.strip() for o in origins_env.split(","))))
+    httpd = make_server(Store(args.db), admin, enroll, args.host, args.port, args.tls_cert, args.tls_key, origins)
     scheme = "https" if args.tls_cert else "http"
     print(f"control plane listening on {scheme}://{args.host}:{args.port}")
     try:

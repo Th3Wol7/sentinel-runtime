@@ -28,9 +28,27 @@ class _Handler(BaseHTTPRequestHandler):
     store: Store
     admin_token: str
     enroll_token: str
+    allowed_origins: object  # "*" or a set/list of origins
 
     def log_message(self, *args):  # quiet by default
         pass
+
+    def _cors(self) -> dict:
+        origin = self.headers.get("Origin")
+        if self.allowed_origins == "*":
+            return {"Access-Control-Allow-Origin": "*"}
+        if origin and origin in self.allowed_origins:
+            return {"Access-Control-Allow-Origin": origin, "Vary": "Origin"}
+        return {}
+
+    def do_OPTIONS(self):  # CORS preflight so a browser dashboard can call the API
+        self.send_response(204)
+        for k, v in self._cors().items():
+            self.send_header(k, v)
+        self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
     # ---- plumbing ----
     def _body(self) -> dict:
@@ -44,6 +62,8 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
+        for k, v in self._cors().items():
+            self.send_header(k, v)
         self.end_headers()
         self.wfile.write(data)
 
@@ -127,8 +147,13 @@ def make_server(
     port: int = 8787,
     tls_cert: str | None = None,
     tls_key: str | None = None,
+    allowed_origins: object = (),
 ) -> ThreadingHTTPServer:
-    handler = type("Handler", (_Handler,), {"store": store, "admin_token": admin_token, "enroll_token": enroll_token})
+    handler = type(
+        "Handler",
+        (_Handler,),
+        {"store": store, "admin_token": admin_token, "enroll_token": enroll_token, "allowed_origins": allowed_origins},
+    )
     httpd = ThreadingHTTPServer((host, port), handler)
     if tls_cert and tls_key:
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)

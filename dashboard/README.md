@@ -11,12 +11,16 @@ npm run dev       # http://localhost:5173
 npm run build     # type-check + production build to dist/
 ```
 
-## Data
+## Views
 
-Renders a bundled sample with zero backend. Load real findings with **Load
-findings JSON** — the output of `sentinel-orchestrate --json` (an array of
-findings). Hover a finding to trace its path through the attack graph; the
-`REACHES` edge is drawn only for reachable vulnerabilities.
+- **Analysis** — renders a bundled sample with zero backend, or **Open report**
+  loads `sentinel-orchestrate --json`. Select a vulnerability to trace its path;
+  the exploit-path edge is drawn only for reachable ones.
+- **Fleet** — connects live to the [control plane](../control-plane) (operator
+  supplies the address + admin key at runtime). Lists enrolled agents with
+  health, version, last-seen, and their latest reported scan; polls every 5s;
+  can request an agent upgrade or remove an agent. The control plane must allow
+  this origin via `SENTINEL_CORS_ORIGINS`.
 
 ## Design
 

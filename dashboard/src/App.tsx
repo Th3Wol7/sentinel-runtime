@@ -2,8 +2,12 @@ import { useRef, useState } from "react";
 import { Finding, SAMPLE } from "./data";
 import { Findings } from "./components/Findings";
 import { AttackGraph } from "./components/AttackGraph";
+import { Fleet } from "./components/Fleet";
+
+type View = "analysis" | "fleet";
 
 export function App() {
+  const [view, setView] = useState<View>("analysis");
   const [findings, setFindings] = useState<Finding[]>(SAMPLE);
   const [active, setActive] = useState<string | null>(null);
   const [source, setSource] = useState("Sample data");
@@ -37,43 +41,59 @@ export function App() {
       </header>
 
       <div className="commandbar">
-        <button className="btn" onClick={() => fileRef.current?.click()}>
-          Open report
-        </button>
-        <input
-          ref={fileRef}
-          type="file"
-          accept="application/json,.json"
-          onChange={onFile}
-          style={{ display: "none" }}
-        />
-        <span className="source small">Source:&nbsp;{source}</span>
+        <nav className="tabs" aria-label="Views">
+          <button className={`tab ${view === "analysis" ? "on" : ""}`} aria-pressed={view === "analysis"} onClick={() => setView("analysis")}>
+            Analysis
+          </button>
+          <button className={`tab ${view === "fleet" ? "on" : ""}`} aria-pressed={view === "fleet"} onClick={() => setView("fleet")}>
+            Fleet
+          </button>
+        </nav>
+
+        {view === "analysis" && (
+          <span className="cmd-right">
+            <button className="btn" onClick={() => fileRef.current?.click()}>
+              Open report
+            </button>
+            <input ref={fileRef} type="file" accept="application/json,.json" onChange={onFile} style={{ display: "none" }} />
+            <span className="source small">Source:&nbsp;{source}</span>
+          </span>
+        )}
       </div>
 
       <main className="workspace">
-        <section className="groupbox" aria-label="Detected vulnerabilities">
-          <div className="gb-head">Detected Vulnerabilities</div>
-          <div className="gb-body">
-            <Findings findings={findings} active={active} onActivate={setActive} />
-          </div>
-        </section>
-
-        <section className="groupbox" aria-label="Component relationships">
-          <div className="gb-head">Component Relationships</div>
-          <div className="gb-body">
-            <p className="gb-note small">
-              Select a vulnerability to trace how it can be reached.
-            </p>
-            <AttackGraph findings={findings} active={active} />
-          </div>
-        </section>
+        {view === "analysis" ? (
+          <>
+            <section className="groupbox" aria-label="Detected vulnerabilities">
+              <div className="gb-head">Detected Vulnerabilities</div>
+              <div className="gb-body">
+                <Findings findings={findings} active={active} onActivate={setActive} />
+              </div>
+            </section>
+            <section className="groupbox" aria-label="Component relationships">
+              <div className="gb-head">Component Relationships</div>
+              <div className="gb-body">
+                <p className="gb-note small">Select a vulnerability to trace how it can be reached.</p>
+                <AttackGraph findings={findings} active={active} />
+              </div>
+            </section>
+          </>
+        ) : (
+          <Fleet />
+        )}
       </main>
 
       <footer className="statusbar small">
         <span>Ready</span>
         <span className="status-right">
-          <span className="num">{findings.length}</span>&nbsp;vulnerabilities&nbsp;&nbsp;·&nbsp;&nbsp;
-          <span className="num">{reachable}</span>&nbsp;reachable
+          {view === "analysis" ? (
+            <>
+              <span className="num">{findings.length}</span>&nbsp;vulnerabilities&nbsp;&nbsp;·&nbsp;&nbsp;
+              <span className="num">{reachable}</span>&nbsp;reachable
+            </>
+          ) : (
+            <>Agent fleet</>
+          )}
         </span>
       </footer>
     </div>

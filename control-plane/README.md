@@ -8,6 +8,7 @@ TLS) — no framework dependency.
 
 ```bash
 export SENTINEL_ADMIN_TOKEN=... SENTINEL_ENROLL_TOKEN=...   # kept out of argv
+export SENTINEL_CORS_ORIGINS=http://localhost:4173          # for the dashboard Fleet view
 sentinel-control --db agents.db --host 0.0.0.0 --port 8787
 # add --tls-cert cert.pem --tls-key key.pem for HTTPS
 ```
