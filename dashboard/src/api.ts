@@ -87,6 +87,38 @@ export const upgradeAgent = (c: Conn, id: string, version: string) =>
 export const createUser = (c: Conn, username: string, password: string, role: Role) =>
   req(c, "/v1/users", "POST", { username, password, role });
 
+const STORE_KEY = "sentinel.fleet.conn";
+export function loadConn(): Conn | null {
+  try {
+    const raw = sessionStorage.getItem(STORE_KEY);
+    return raw ? (JSON.parse(raw) as Conn) : null;
+  } catch {
+    return null;
+  }
+}
+
+export type Evidence = {
+  id: number;
+  case_id: string;
+  kind: string;
+  key: string;
+  data: Record<string, unknown>;
+  source: string;
+  ts: number;
+};
+export type Note = { id: number; case_id: string; author: string; ts: number; body: string };
+export type AssistResult = { answer: string; cited: unknown[]; evidence: unknown[] };
+
+export const searchEvidence = (c: Conn, q: string, kind?: string) =>
+  req(c, `/v1/search?q=${encodeURIComponent(q)}${kind ? `&kind=${encodeURIComponent(kind)}` : ""}`).then(
+    (d) => (d as { results: Evidence[] }).results,
+  );
+export const listNotes = (c: Conn, caseId: string) =>
+  req(c, `/v1/notes?case=${encodeURIComponent(caseId)}`).then((d) => (d as { notes: Note[] }).notes);
+export const addNote = (c: Conn, caseId: string, body: string) => req(c, "/v1/notes", "POST", { case: caseId, body });
+export const assist = (c: Conn, question: string, caseId?: string) =>
+  req(c, "/v1/assist", "POST", { question, ...(caseId ? { case: caseId } : {}) }) as Promise<AssistResult>;
+
 export function timeAgo(ts: number | null): string {
   if (!ts) return "never";
   const s = Math.max(0, Math.floor(Date.now() / 1000 - ts));

@@ -1,0 +1,32 @@
+"""Evidence index, search, and investigation notes — no network."""
+from sentinel_control.store import Store
+
+
+def test_evidence_search_filters_and_dedups():
+    s = Store()
+    s.add_evidence("c1", "cve", "CVE-2020-14343", {"pkg": "pyyaml"}, "orchestrator")
+    s.add_evidence("c1", "library", "yaml", {}, "agent")
+    s.add_evidence("c1", "cve", "CVE-2020-14343", {"pkg": "pyyaml"}, "orchestrator")  # duplicate -> ignored
+
+    assert len(s.search_evidence("CVE-2020")) == 1               # dedup held
+    assert len(s.search_evidence("CVE-2020", kind="cve")) == 1
+    assert len(s.search_evidence("CVE-2020", kind="library")) == 0
+    assert s.search_evidence("pyyaml")                            # matches on data, not just key
+
+
+def test_notes_and_case_export():
+    s = Store()
+    s.add_evidence("c1", "process", "1234:nginx", {"host": "n1"}, "timeline")
+    s.add_note("c1", "alice", "euid dropped to 0 here")
+    exp = s.export_case("c1")
+    assert exp["case"] == "c1"
+    assert len(exp["evidence"]) == 1 and exp["evidence"][0]["kind"] == "process"
+    assert exp["notes"][0]["body"] == "euid dropped to 0 here" and exp["notes"][0]["author"] == "alice"
+
+
+def test_agent_scan_is_indexed_as_searchable_evidence():
+    s = Store()
+    aid, _ = s.enroll("web-01", "0.1.0")
+    s.add_result(aid, {"loaded": ["yaml", "requests", "urllib3"]})
+    assert s.search_evidence("urllib3", kind="library")
+    assert all(e["source"] == aid for e in s.search_evidence("requests", case=aid))

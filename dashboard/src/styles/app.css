@@ -494,6 +494,91 @@
   color: var(--muted);
 }
 
+/* ---- Investigation ---- */
+.search-row {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.search-row .input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.search-row select.input {
+  flex: 0 0 auto;
+}
+.ev-list {
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  max-height: 240px;
+  overflow: auto;
+}
+.ev-row {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.ev-row:last-child {
+  border-bottom: none;
+}
+.ev-kind {
+  font-weight: 600;
+  color: var(--accent);
+}
+.ev-key {
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ev-src {
+  color: var(--faint);
+}
+.case-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 0 8px;
+}
+.case-input {
+  max-width: 160px;
+}
+.note-add {
+  display: flex;
+  gap: 8px;
+}
+.note-add .input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.notes {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+}
+.notes li {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.assist-answer {
+  margin-top: 12px;
+  padding: 12px 14px;
+  background: hsl(var(--h) 40% 97%);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+.assist-answer p {
+  margin: 0;
+}
+.assist-cites {
+  color: var(--faint);
+  margin-top: 8px;
+}
+
 /* ---- Status bar ---- */
 .statusbar {
   margin-top: auto;

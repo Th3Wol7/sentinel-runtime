@@ -3,8 +3,9 @@ import { Finding, SAMPLE } from "./data";
 import { Findings } from "./components/Findings";
 import { AttackGraph } from "./components/AttackGraph";
 import { Fleet } from "./components/Fleet";
+import { Investigate } from "./components/Investigate";
 
-type View = "analysis" | "fleet";
+type View = "analysis" | "fleet" | "investigate";
 
 export function App() {
   const [view, setView] = useState<View>("analysis");
@@ -48,6 +49,9 @@ export function App() {
           <button className={`tab ${view === "fleet" ? "on" : ""}`} aria-pressed={view === "fleet"} onClick={() => setView("fleet")}>
             Fleet
           </button>
+          <button className={`tab ${view === "investigate" ? "on" : ""}`} aria-pressed={view === "investigate"} onClick={() => setView("investigate")}>
+            Investigate
+          </button>
         </nav>
 
         {view === "analysis" && (
@@ -78,8 +82,10 @@ export function App() {
               </div>
             </section>
           </>
-        ) : (
+        ) : view === "fleet" ? (
           <Fleet />
+        ) : (
+          <Investigate />
         )}
       </main>
 
@@ -91,8 +97,10 @@ export function App() {
               <span className="num">{findings.length}</span>&nbsp;vulnerabilities&nbsp;&nbsp;·&nbsp;&nbsp;
               <span className="num">{reachable}</span>&nbsp;reachable
             </>
-          ) : (
+          ) : view === "fleet" ? (
             <>Agent fleet</>
+          ) : (
+            <>Incident investigation</>
           )}
         </span>
       </footer>

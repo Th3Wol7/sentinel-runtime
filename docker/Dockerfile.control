@@ -4,7 +4,9 @@ FROM python:3.12-slim
 
 WORKDIR /app
 COPY control-plane/ /app/control-plane/
-RUN pip install --no-cache-dir /app/control-plane
+COPY assistant/ /app/assistant/
+# assistant lets the control plane serve /v1/assist with a server-side key.
+RUN pip install --no-cache-dir /app/control-plane /app/assistant
 
 EXPOSE 8787
 ENTRYPOINT ["sentinel-control"]

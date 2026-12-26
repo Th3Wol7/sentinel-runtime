@@ -19,6 +19,7 @@ import hmac
 import json
 import re
 import ssl
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import ldapauth, oidc, totp
@@ -135,8 +136,29 @@ class _Handler(BaseHTTPRequestHandler):
 
     # ---- routing ----
     def do_GET(self):
-        if self.path == "/healthz":
+        parsed = urllib.parse.urlparse(self.path)
+        path, qs = parsed.path, urllib.parse.parse_qs(parsed.query)
+
+        if path == "/healthz":
             return self._send(200, {"ok": True})
+        # ---- incident investigation (viewer+) ----
+        if path == "/v1/search":
+            if not self._auth("viewer"):
+                return
+            results = self.store.search_evidence(
+                qs.get("q", [""])[0], qs.get("kind", [None])[0], qs.get("case", [None])[0]
+            )
+            return self._send(200, {"results": results})
+        if path == "/v1/notes":
+            if not self._auth("viewer"):
+                return
+            return self._send(200, {"notes": self.store.list_notes(qs.get("case", [""])[0])})
+        m = re.fullmatch(r"/v1/cases/(?P<case>[\w.\-]+)/export", path)
+        if m:
+            if not self._auth("viewer"):
+                return
+            return self._send(200, self.store.export_case(m["case"]))
+
         if self.path == "/v1/agents":
             if not self._auth("viewer"):
                 return
@@ -192,6 +214,47 @@ class _Handler(BaseHTTPRequestHandler):
             self.store.enable_mfa(p["username"]) if enabling else self.store.disable_mfa(p["username"])
             self.store.audit(p["username"], "enable_mfa" if enabling else "disable_mfa", p["username"])
             return self._send(200, {"ok": True})
+
+        if self.path == "/v1/assist":
+            p = self._auth("viewer")
+            if not p:
+                return
+            import os
+
+            if not os.environ.get("SENTINEL_AI_API_KEY") and os.environ.get("SENTINEL_AI_PROVIDER") != "local":
+                return self._send(503, {"error": "AI assistant is not configured on the server"})
+            b = self._body()
+            question = b.get("question", "")
+            if b.get("case"):
+                bundle = self.store.export_case(b["case"])
+                evidence = bundle["evidence"] + bundle["notes"]
+            else:
+                evidence = self.store.search_evidence(question, limit=50)
+            try:
+                from sentinel_assistant import assistant, providers
+
+                result = assistant.answer(question, evidence, providers.config_from_env())
+            except Exception as e:  # noqa: BLE001 — surface provider/config errors to the operator
+                return self._send(502, {"error": f"assistant error: {e}"})
+            self.store.audit(p["username"], "assist", question[:60])
+            return self._send(200, result)
+
+        # ---- incident investigation ----
+        if self.path == "/v1/evidence":
+            p = self._auth("admin")
+            if not p:
+                return
+            b = self._body()
+            self.store.add_evidence(b.get("case", "default"), b.get("kind", "note"), b.get("key", ""), b.get("data", {}), b.get("source", p["username"]))
+            return self._send(201, {"ok": True})
+        if self.path == "/v1/notes":
+            p = self._auth("viewer")  # any signed-in investigator can annotate
+            if not p:
+                return
+            b = self._body()
+            nid = self.store.add_note(b.get("case", "default"), p["username"], b.get("body", ""), b.get("evidence_id"))
+            self.store.audit(p["username"], "add_note", b.get("case", "default"))
+            return self._send(201, {"id": nid})
 
         if self.path == "/v1/enroll":
             if not hmac.compare_digest(self.headers.get("X-Enroll-Token", ""), self.enroll_token):

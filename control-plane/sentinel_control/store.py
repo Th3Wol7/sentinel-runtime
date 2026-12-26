@@ -72,6 +72,16 @@ class Store:
               id TEXT PRIMARY KEY, key_hash TEXT, name TEXT, role TEXT, owner TEXT,
               created_at REAL, last_used REAL
             );
+            CREATE TABLE IF NOT EXISTS evidence (
+              id INTEGER PRIMARY KEY AUTOINCREMENT, case_id TEXT, kind TEXT, key TEXT,
+              data TEXT, source TEXT, ts REAL,
+              UNIQUE(case_id, kind, key)
+            );
+            CREATE INDEX IF NOT EXISTS evidence_search ON evidence(kind, key);
+            CREATE TABLE IF NOT EXISTS notes (
+              id INTEGER PRIMARY KEY AUTOINCREMENT, case_id TEXT, author TEXT,
+              ts REAL, body TEXT, evidence_id INTEGER
+            );
             """
         )
         # Migrate older registries that predate the MFA columns.
@@ -271,6 +281,61 @@ class Store:
                 (agent_id, time.time(), json.dumps(payload)),
             )
             self._db.commit()
+        # Index each loaded module as searchable evidence for incident work.
+        for module in payload.get("loaded", []) or []:
+            self.add_evidence(agent_id, "library", str(module), {}, source=agent_id)
+
+    # ---- incident investigation: evidence index + notes ----
+    def add_evidence(self, case_id: str, kind: str, key: str, data: dict, source: str = "") -> None:
+        with self._lock:
+            self._db.execute(
+                "INSERT OR IGNORE INTO evidence (case_id,kind,key,data,source,ts) VALUES (?,?,?,?,?,?)",
+                (case_id, kind, key, json.dumps(data), source, time.time()),
+            )
+            self._db.commit()
+
+    def search_evidence(self, q: str, kind: str | None = None, case: str | None = None, limit: int = 50) -> list[dict]:
+        sql = "SELECT id,case_id,kind,key,data,source,ts FROM evidence WHERE (key LIKE ? OR data LIKE ?)"
+        args: list = [f"%{q}%", f"%{q}%"]
+        if kind:
+            sql += " AND kind=?"
+            args.append(kind)
+        if case:
+            sql += " AND case_id=?"
+            args.append(case)
+        sql += " ORDER BY ts DESC LIMIT ?"
+        args.append(limit)
+        with self._lock:
+            rows = self._db.execute(sql, args).fetchall()
+        return [{**dict(r), "data": json.loads(r["data"] or "{}")} for r in rows]
+
+    def add_note(self, case_id: str, author: str, body: str, evidence_id: int | None = None) -> int:
+        with self._lock:
+            cur = self._db.execute(
+                "INSERT INTO notes (case_id,author,ts,body,evidence_id) VALUES (?,?,?,?,?)",
+                (case_id, author, time.time(), body, evidence_id),
+            )
+            self._db.commit()
+            return cur.lastrowid
+
+    def list_notes(self, case_id: str, limit: int = 100) -> list[dict]:
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT id,case_id,author,ts,body,evidence_id FROM notes WHERE case_id=? ORDER BY id DESC LIMIT ?",
+                (case_id, limit),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def export_case(self, case_id: str) -> dict:
+        with self._lock:
+            ev = self._db.execute(
+                "SELECT id,kind,key,data,source,ts FROM evidence WHERE case_id=? ORDER BY ts", (case_id,)
+            ).fetchall()
+        return {
+            "case": case_id,
+            "evidence": [{**dict(r), "data": json.loads(r["data"] or "{}")} for r in ev],
+            "notes": self.list_notes(case_id, limit=10000),
+        }
 
     # ---- admin operations ----
     def set_config(self, agent_id: str, config: dict) -> None:

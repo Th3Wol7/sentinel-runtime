@@ -38,6 +38,8 @@ rest are documented skeletons being filled in. See each component's README.
 | Attack graph (JSON + Neo4j Cypher) | [`graph-engine/`](graph-engine/) | ✅ working, tested |
 | Timeline reconstruction (snapshot diff + audit) | [`timeline/`](timeline/) | ✅ working, tested |
 | Reporting (exec/technical/incident; MD/HTML/CSV/PDF) | [`reporting/`](reporting/) | ✅ working, tested |
+| Incident investigation (search + notes) | [`control-plane/`](control-plane/) | ✅ working, tested |
+| AI investigation assistant (multi-provider) | [`assistant/`](assistant/) | ✅ working, tested |
 | Investigation dashboard (React) | [`dashboard/`](dashboard/) | ✅ working, builds (CI) |
 | Investigation dashboard (React) | [`dashboard/`](dashboard/) | 📄 design |
 | Plugins / benchmarks / paper | [`plugins/`](plugins/) · [`benchmarks/`](benchmarks/) · [`paper/`](paper/) | 📄 design |

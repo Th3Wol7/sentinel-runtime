@@ -16,6 +16,10 @@ npm run build     # type-check + production build to dist/
 - **Analysis** — renders a bundled sample with zero backend, or **Open report**
   loads `sentinel-orchestrate --json`. Select a vulnerability to trace its path;
   the exploit-path edge is drawn only for reachable ones.
+- **Investigate** — search the evidence index (processes / components /
+  vulnerabilities / containers), add case notes, and ask the **AI assistant**
+  (answers grounded in case evidence with citations; the LLM key stays
+  server-side). Uses the Fleet sign-in.
 - **Fleet** — signs in to the [control plane](../control-plane) with a
   username + password. Lists enrolled agents with health, version, last-seen,
   and their latest reported scan; polls every 5s. **Admins** can request an

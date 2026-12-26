@@ -66,7 +66,16 @@ SENTINEL_OIDC_USERINFO_URL=https://accounts.google.com/.../userinfo \
 | POST · GET | `/v1/users` | **admin** | create / list operators |
 | PUT · DELETE | `/v1/users/{name}` (`/password`) | **admin** | reset password / delete |
 | GET | `/v1/audit` | **admin** | recent admin actions |
+| GET | `/v1/search` | **viewer**+ | search evidence (process/library/CVE/package/address/container) |
+| POST | `/v1/evidence` | **admin** | ingest evidence (findings, timeline, ...) |
+| POST · GET | `/v1/notes` | **viewer**+ | add / list investigation notes |
+| GET | `/v1/cases/{id}/export` | **viewer**+ | export a case's evidence + notes |
+| POST | `/v1/assist` | **viewer**+ | evidence-grounded AI answer (server-side key) |
 | GET | `/healthz` | none | liveness |
+
+Agent scans are auto-indexed as searchable evidence. `/v1/assist` runs the
+[assistant](../assistant) server-side using `SENTINEL_AI_*` env (503 if
+unconfigured), so the LLM key never reaches the browser.
 
 ## Checklist coverage (Agent Management)
 

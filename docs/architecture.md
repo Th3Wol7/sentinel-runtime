@@ -95,10 +95,17 @@ The risk engine folds in host situation: internet-exposed (a public LISTEN
 socket), running as root, and privileged container (CAP_SYS_ADMIN or root-in-
 container). The orchestrator collects these and passes them to `risk_score`.
 
-### 5. AI Investigation Assistant
-Evidence retrieval, not a chatbot. "Why is this critical?" → function, process,
-memory address, loaded module, container, call stack, CVE, EPSS, KEV — each with
-a citation back to collected evidence.
+### 4d. Incident Investigation  — *implemented in the [control plane](../control-plane/)*
+A searchable evidence index (processes, libraries, CVEs, packages, memory
+addresses, containers — agent scans auto-indexed), investigation notes per case,
+and case export. Exposed at `/v1/search`, `/v1/notes`, `/v1/cases/{id}/export`.
+
+### 5. AI Investigation Assistant  — *implemented in [`assistant/`](../assistant/)*
+Evidence retrieval, not a chatbot. "Why is this critical?" → an answer grounded
+*only* in the retrieved evidence (CVE, EPSS, KEV, loaded module, process, note),
+with citations, or "Insufficient evidence." Works with Claude / OpenAI / Gemini /
+OpenRouter / local models; runs server-side in the control plane (`/v1/assist`)
+so the key never reaches the browser.
 
 ### 6. Exploit Prioritization
 The **Runtime Risk Score** (see `agent/sentinel_agent/vulns.py`). Loaded +

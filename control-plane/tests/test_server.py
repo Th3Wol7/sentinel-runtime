@@ -151,6 +151,34 @@ def test_api_key_authenticates_with_its_role(server):
     assert e.value.code == 403
 
 
+def test_investigation_search_notes_and_export(server):
+    _call(server, "/v1/users", "POST", ADMIN, {"username": "inv", "password": "pw", "role": "viewer"})
+    vtok = _call(server, "/v1/login", "POST", body={"username": "inv", "password": "pw"})["token"]
+
+    # Admin ingests a CVE; a viewer can search it but not ingest.
+    _call(server, "/v1/evidence", "POST", ADMIN, {"case": "inc1", "kind": "cve", "key": "CVE-2020-14343", "data": {"pkg": "pyyaml"}})
+    res = _call(server, "/v1/search?q=CVE-2020", token=vtok)["results"]
+    assert any(r["kind"] == "cve" for r in res)
+    with pytest.raises(urllib.error.HTTPError) as e:
+        _call(server, "/v1/evidence", "POST", vtok, {"case": "inc1", "kind": "x", "key": "y"})
+    assert e.value.code == 403
+
+    # A viewer can annotate; notes carry the author; export bundles it all.
+    _call(server, "/v1/notes", "POST", vtok, {"case": "inc1", "body": "investigating"})
+    notes = _call(server, "/v1/notes?case=inc1", token=vtok)["notes"]
+    assert notes[0]["body"] == "investigating" and notes[0]["author"] == "inv"
+    export = _call(server, "/v1/cases/inc1/export", token=vtok)
+    assert export["case"] == "inc1" and len(export["notes"]) == 1
+
+
+def test_assist_endpoint_requires_server_configuration(server, monkeypatch):
+    monkeypatch.delenv("SENTINEL_AI_API_KEY", raising=False)
+    monkeypatch.setenv("SENTINEL_AI_PROVIDER", "anthropic")
+    with pytest.raises(urllib.error.HTTPError) as e:
+        _call(server, "/v1/assist", "POST", ADMIN, {"question": "why is this critical"})
+    assert e.value.code == 503  # keys live server-side; not configured here
+
+
 def test_cors_allows_the_dashboard_origin(server):
     # Preflight.
     req = urllib.request.Request(
