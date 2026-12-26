@@ -73,6 +73,16 @@ def test_api_key_lifecycle():
     assert s.resolve_api_key(key) is None
 
 
+def test_session_refresh_rotates_the_token():
+    s = Store()
+    old = s.create_session("alice", "admin", ttl=100)
+    new = s.refresh_session(old)
+    assert new and new != old
+    assert s.resolve_session(new) == {"username": "alice", "role": "admin"}
+    assert s.resolve_session(old) is None  # old token invalidated
+    assert s.refresh_session("bogus") is None
+
+
 def test_audit_records_newest_first():
     s = Store()
     s.audit("alice", "create_user", "bob")

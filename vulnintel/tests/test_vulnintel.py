@@ -3,7 +3,29 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
-from sentinel_vulnintel import advisories, correlate, epss, kev, osv, version
+from sentinel_vulnintel import advisories, cache, correlate, epss, kev, osv, poc, version
+
+
+def test_poc_source_parse_and_filter():
+    assert poc.parse({"CVE-1": ["repo"], "CVE-2": []}) == {"CVE-1"}
+    assert poc.parse([{"cve": "CVE-9"}, {"nope": 1}]) == {"CVE-9"}
+
+
+def test_cache_reuses_until_ttl(tmp_path):
+    calls = {"n": 0}
+
+    def fetchit():
+        calls["n"] += 1
+        return ["CVE-1"]
+
+    path = str(tmp_path / "c.json")
+    assert cache.get_or_fetch(path, "kev", 100, fetchit) == ["CVE-1"]
+    assert cache.get_or_fetch(path, "kev", 100, fetchit) == ["CVE-1"]
+    assert calls["n"] == 1  # second call served from cache
+    # a key written with ttl<=0 is always stale -> each read refetches
+    cache.get_or_fetch(path, "expired", -1, fetchit)
+    cache.get_or_fetch(path, "expired", -1, fetchit)
+    assert calls["n"] == 3
 
 
 def test_version_ordering_handles_multidigit_and_prereleases():

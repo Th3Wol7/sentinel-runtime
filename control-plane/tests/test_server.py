@@ -179,6 +179,17 @@ def test_assist_endpoint_requires_server_configuration(server, monkeypatch):
     assert e.value.code == 503  # keys live server-side; not configured here
 
 
+def test_session_refresh_endpoint(server):
+    _call(server, "/v1/users", "POST", ADMIN, {"username": "u", "password": "pw", "role": "viewer"})
+    tok = _call(server, "/v1/login", "POST", body={"username": "u", "password": "pw"})["token"]
+    new = _call(server, "/v1/refresh", "POST", tok)["token"]
+    assert new != tok
+    assert "agents" in _call(server, "/v1/agents", token=new)  # new token works
+    with pytest.raises(urllib.error.HTTPError) as e:
+        _call(server, "/v1/agents", token=tok)  # old token rotated out
+    assert e.value.code == 401
+
+
 def test_cors_allows_the_dashboard_origin(server):
     # Preflight.
     req = urllib.request.Request(

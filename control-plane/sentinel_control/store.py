@@ -159,6 +159,16 @@ class Store:
                 return None
             return {"username": row["username"], "role": row["role"]}
 
+    def refresh_session(self, token: str, ttl: float = 28800.0) -> str | None:
+        """Rotate a valid session: issue a new token, invalidate the old one."""
+        s = self.resolve_session(token)
+        if not s:
+            return None
+        with self._lock:
+            self._db.execute("DELETE FROM sessions WHERE token_hash=?", (_hash(token),))
+            self._db.commit()
+        return self.create_session(s["username"], s["role"], ttl)
+
     def audit(self, actor: str, action: str, target: str = "") -> None:
         with self._lock:
             self._db.execute(

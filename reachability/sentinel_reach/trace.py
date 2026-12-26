@@ -46,6 +46,40 @@ def run_callable(func) -> set[str]:
     return executed
 
 
+def _stack(frame) -> list[str]:
+    out = []
+    f = frame
+    while f is not None:
+        mod = f.f_globals.get("__name__", "")
+        out.append(f"{mod}.{_qual(f.f_code)}")
+        f = f.f_back
+    return out
+
+
+def run_with_stacks(func) -> tuple[set[str], dict[str, list[str]]]:
+    """Like run_callable, but also reconstruct the call stack at the first time
+    each function was entered — the stack trace that reached it."""
+    executed: set[str] = set()
+    stacks: dict[str, list[str]] = {}
+
+    def profiler(frame, event, arg):
+        if event == "call":
+            mod = frame.f_globals.get("__name__", "")
+            if mod:
+                name = f"{mod}.{_qual(frame.f_code)}"
+                executed.add(name)
+                if name not in stacks:
+                    stacks[name] = _stack(frame)
+
+    old = sys.getprofile()
+    sys.setprofile(profiler)
+    try:
+        func()
+    finally:
+        sys.setprofile(old)
+    return executed, stacks
+
+
 def run_script(path: str, argv: list[str] | None = None) -> set[str]:
     saved = sys.argv
     sys.argv = [path, *(argv or [])]

@@ -215,6 +215,12 @@ class _Handler(BaseHTTPRequestHandler):
             self.store.audit(p["username"], "enable_mfa" if enabling else "disable_mfa", p["username"])
             return self._send(200, {"ok": True})
 
+        if self.path == "/v1/refresh":
+            new = self.store.refresh_session(self._bearer() or "")
+            if not new:
+                return self._send(401, {"error": "no active session to refresh"})
+            return self._send(200, {"token": new})
+
         if self.path == "/v1/assist":
             p = self._auth("viewer")
             if not p:
