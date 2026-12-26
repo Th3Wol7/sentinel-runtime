@@ -466,6 +466,33 @@
   gap: 8px;
   margin-top: 18px;
 }
+.signed {
+  margin: 0 0 12px;
+  color: var(--muted);
+}
+.operator {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.operator-head {
+  font-weight: 600;
+  color: var(--ink);
+  margin-bottom: 8px;
+}
+.operator-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.operator-form .input {
+  flex: 1 1 130px;
+  min-width: 0;
+}
+.operator-msg {
+  margin: 8px 0 0;
+  color: var(--muted);
+}
 
 /* ---- Status bar ---- */
 .statusbar {

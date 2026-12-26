@@ -16,11 +16,12 @@ npm run build     # type-check + production build to dist/
 - **Analysis** — renders a bundled sample with zero backend, or **Open report**
   loads `sentinel-orchestrate --json`. Select a vulnerability to trace its path;
   the exploit-path edge is drawn only for reachable ones.
-- **Fleet** — connects live to the [control plane](../control-plane) (operator
-  supplies the address + admin key at runtime). Lists enrolled agents with
-  health, version, last-seen, and their latest reported scan; polls every 5s;
-  can request an agent upgrade or remove an agent. The control plane must allow
-  this origin via `SENTINEL_CORS_ORIGINS`.
+- **Fleet** — signs in to the [control plane](../control-plane) with a
+  username + password. Lists enrolled agents with health, version, last-seen,
+  and their latest reported scan; polls every 5s. **Admins** can request an
+  upgrade, remove an agent, and add operators (set a username/password/role);
+  **viewers** get a read-only view. Same-origin behind the Ingress (no CORS), or
+  cross-origin with `SENTINEL_CORS_ORIGINS` set.
 
 ## Design
 

@@ -3,10 +3,13 @@ import {
   Agent,
   AgentReport,
   Conn,
+  createUser,
   getAgent,
   healthWord,
   listAgents,
+  login,
   removeAgent,
+  Role,
   timeAgo,
   upgradeAgent,
 } from "../api";
@@ -22,14 +25,23 @@ function loadConn(): Conn | null {
   }
 }
 
+const roleWord = (r: Role) => (r === "admin" ? "Administrator" : "Viewer");
+
 export function Fleet() {
   const [conn, setConn] = useState<Conn | null>(loadConn);
   const [server, setServer] = useState("http://localhost:8787");
-  const [token, setToken] = useState("");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
   const [agents, setAgents] = useState<Agent[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [detail, setDetail] = useState<{ agent: Agent; results: AgentReport[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // New-operator form (admins only).
+  const [nuName, setNuName] = useState("");
+  const [nuPass, setNuPass] = useState("");
+  const [nuRole, setNuRole] = useState<Role>("viewer");
+  const [nuMsg, setNuMsg] = useState<string | null>(null);
 
   const refresh = useCallback(
     (c: Conn) =>
@@ -42,7 +54,6 @@ export function Fleet() {
     [],
   );
 
-  // Poll the fleet while connected.
   useEffect(() => {
     if (!conn) return;
     sessionStorage.setItem(STORE_KEY, JSON.stringify(conn));
@@ -51,7 +62,6 @@ export function Fleet() {
     return () => window.clearInterval(id);
   }, [conn, refresh]);
 
-  // Load detail for the selected agent.
   useEffect(() => {
     if (!conn || !selected) {
       setDetail(null);
@@ -62,14 +72,20 @@ export function Fleet() {
       .catch((e: Error) => setError(e.message));
   }, [conn, selected, agents]);
 
-  function connect() {
-    if (!server.trim() || !token.trim()) {
-      setError("Enter the control plane address and an admin key.");
+  async function signIn() {
+    if (!server.trim() || !username.trim() || !password) {
+      setError("Enter the control plane address, a username, and a password.");
       return;
     }
-    setConn({ server: server.trim(), token: token.trim() });
+    try {
+      setConn(await login(server.trim(), username.trim(), password));
+      setPassword("");
+      setError(null);
+    } catch (e) {
+      setError((e as Error).message);
+    }
   }
-  function disconnect() {
+  function signOut() {
     sessionStorage.removeItem(STORE_KEY);
     setConn(null);
     setAgents([]);
@@ -86,10 +102,26 @@ export function Fleet() {
     }
   }
 
+  async function addOperator() {
+    if (!conn) return;
+    if (!nuName.trim() || !nuPass) {
+      setNuMsg("Enter a username and password.");
+      return;
+    }
+    try {
+      await createUser(conn, nuName.trim(), nuPass, nuRole);
+      setNuMsg(`Added ${nuName.trim()} as ${roleWord(nuRole).toLowerCase()}.`);
+      setNuName("");
+      setNuPass("");
+    } catch (e) {
+      setNuMsg((e as Error).message);
+    }
+  }
+
   if (!conn) {
     return (
-      <section className="groupbox" aria-label="Connect to control plane">
-        <div className="gb-head">Connect to Control Plane</div>
+      <section className="groupbox" aria-label="Sign in">
+        <div className="gb-head">Sign In</div>
         <div className="gb-body">
           <div className="connect">
             <label className="field">
@@ -97,17 +129,21 @@ export function Fleet() {
               <input className="input" value={server} onChange={(e) => setServer(e.target.value)} />
             </label>
             <label className="field">
-              <span className="small">Admin key</span>
+              <span className="small">Username</span>
+              <input className="input" value={username} onChange={(e) => setUsername(e.target.value)} />
+            </label>
+            <label className="field">
+              <span className="small">Password</span>
               <input
                 className="input"
                 type="password"
-                value={token}
-                onChange={(e) => setToken(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && connect()}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && signIn()}
               />
             </label>
-            <button className="btn" onClick={connect}>
-              Connect
+            <button className="btn" onClick={signIn}>
+              Sign in
             </button>
             {error && <p className="err small">{error}</p>}
           </div>
@@ -116,6 +152,7 @@ export function Fleet() {
     );
   }
 
+  const isAdmin = conn.role === "admin";
   const latest = detail?.results[0]?.payload;
 
   return (
@@ -127,12 +164,15 @@ export function Fleet() {
             <button className="btn btn-sm" onClick={() => refresh(conn)}>
               Refresh
             </button>
-            <button className="btn btn-sm" onClick={disconnect}>
-              Disconnect
+            <button className="btn btn-sm" onClick={signOut}>
+              Sign out
             </button>
           </span>
         </div>
         <div className="gb-body">
+          <p className="signed small">
+            Signed in as <strong>{conn.username}</strong> — {roleWord(conn.role)}
+          </p>
           {error && <p className="err small">{error}</p>}
           {agents.length === 0 ? (
             <p className="empty">No agents have enrolled yet.</p>
@@ -163,6 +203,30 @@ export function Fleet() {
               ))}
             </div>
           )}
+
+          {isAdmin && (
+            <div className="operator">
+              <div className="operator-head small">Add operator</div>
+              <div className="operator-form">
+                <input className="input" placeholder="Username" value={nuName} onChange={(e) => setNuName(e.target.value)} />
+                <input
+                  className="input"
+                  type="password"
+                  placeholder="Password"
+                  value={nuPass}
+                  onChange={(e) => setNuPass(e.target.value)}
+                />
+                <select className="input" value={nuRole} onChange={(e) => setNuRole(e.target.value as Role)}>
+                  <option value="viewer">Viewer</option>
+                  <option value="admin">Administrator</option>
+                </select>
+                <button className="btn btn-sm" onClick={addOperator}>
+                  Add
+                </button>
+              </div>
+              {nuMsg && <p className="small operator-msg">{nuMsg}</p>}
+            </div>
+          )}
         </div>
       </section>
 
@@ -170,7 +234,7 @@ export function Fleet() {
         <div className="gb-head">Agent Details</div>
         <div className="gb-body">
           {!detail ? (
-            <p className="gb-note small">Select an agent to see its reports and manage it.</p>
+            <p className="gb-note small">Select an agent to see its reports{isAdmin ? " and manage it" : ""}.</p>
           ) : (
             <div className="detail">
               <h3 className="detail-name">{detail.agent.name}</h3>
@@ -198,28 +262,32 @@ export function Fleet() {
                     : "default"}
                 </dd>
               </dl>
-              <div className="detail-actions">
-                <button
-                  className="btn btn-sm"
-                  onClick={() => {
-                    const v = window.prompt("Version to request this agent upgrade to:");
-                    if (v) act(() => upgradeAgent(conn, detail.agent.id, v));
-                  }}
-                >
-                  Request upgrade
-                </button>
-                <button
-                  className="btn btn-sm"
-                  onClick={() => {
-                    if (window.confirm(`Remove ${detail.agent.name} from the fleet?`)) {
-                      act(() => removeAgent(conn, detail.agent.id));
-                      setSelected(null);
-                    }
-                  }}
-                >
-                  Remove agent
-                </button>
-              </div>
+              {isAdmin ? (
+                <div className="detail-actions">
+                  <button
+                    className="btn btn-sm"
+                    onClick={() => {
+                      const v = window.prompt("Version to request this agent upgrade to:");
+                      if (v) act(() => upgradeAgent(conn, detail.agent.id, v));
+                    }}
+                  >
+                    Request upgrade
+                  </button>
+                  <button
+                    className="btn btn-sm"
+                    onClick={() => {
+                      if (window.confirm(`Remove ${detail.agent.name} from the fleet?`)) {
+                        act(() => removeAgent(conn, detail.agent.id));
+                        setSelected(null);
+                      }
+                    }}
+                  >
+                    Remove agent
+                  </button>
+                </div>
+              ) : (
+                <p className="gb-note small">Read-only access.</p>
+              )}
             </div>
           )}
         </div>

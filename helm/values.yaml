@@ -17,6 +17,10 @@ controlPlane:
   existingSecret: ""
   adminToken: ""
   enrollToken: ""
+  # Seeded admin login (username/password) for the dashboard. Password is
+  # generated at install and preserved across upgrades if left blank.
+  adminUser: "admin"
+  adminPassword: ""
   # SQLite agent registry. emptyDir is lost on pod restart; enable a PVC to keep
   # the fleet across restarts.
   persistence:

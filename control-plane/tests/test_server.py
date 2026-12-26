@@ -71,6 +71,59 @@ def test_admin_endpoints_reject_without_token(server):
     assert e.value.code == 401
 
 
+def _call(server, path, method="GET", token=None, body=None, enroll=None):
+    headers = {"Content-Type": "application/json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    if enroll:
+        headers["X-Enroll-Token"] = enroll
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(server + path, data=data, method=method, headers=headers)
+    with urllib.request.urlopen(req) as r:
+        return json.loads(r.read() or b"{}")
+
+
+def test_login_and_role_based_access(server):
+    # The bootstrap admin token creates a viewer and an admin account.
+    _call(server, "/v1/users", "POST", ADMIN, {"username": "val", "password": "pw", "role": "viewer"})
+    _call(server, "/v1/users", "POST", ADMIN, {"username": "adm", "password": "pw", "role": "admin"})
+
+    with pytest.raises(urllib.error.HTTPError) as e:
+        _call(server, "/v1/login", "POST", body={"username": "val", "password": "nope"})
+    assert e.value.code == 401
+
+    viewer = _call(server, "/v1/login", "POST", body={"username": "val", "password": "pw"})
+    assert viewer["role"] == "viewer"
+    admin = _call(server, "/v1/login", "POST", body={"username": "adm", "password": "pw"})["token"]
+
+    state = fleet.enroll(server, ENROLL, "web-01")
+    aid = state["agent_id"]
+
+    # Viewer may read the fleet but not manage it.
+    assert "agents" in _call(server, "/v1/agents", token=viewer["token"])
+    with pytest.raises(urllib.error.HTTPError) as e:
+        _call(server, f"/v1/agents/{aid}", "DELETE", token=viewer["token"])
+    assert e.value.code == 403
+
+    # Admin (session token, not the bootstrap token) may manage it.
+    _call(server, f"/v1/agents/{aid}", "DELETE", token=admin)
+
+    # The admin action was audited.
+    actions = [a["action"] for a in _call(server, "/v1/audit", token=ADMIN)["audit"]]
+    assert "remove_agent" in actions and "create_user" in actions
+
+
+def test_unauthenticated_and_viewer_cannot_create_users(server):
+    with pytest.raises(urllib.error.HTTPError) as e:
+        _call(server, "/v1/users", "POST", body={"username": "x", "password": "y"})
+    assert e.value.code == 401
+    _call(server, "/v1/users", "POST", ADMIN, {"username": "val", "password": "pw", "role": "viewer"})
+    vtok = _call(server, "/v1/login", "POST", body={"username": "val", "password": "pw"})["token"]
+    with pytest.raises(urllib.error.HTTPError) as e:
+        _call(server, "/v1/users", "POST", vtok, {"username": "evil", "password": "pw", "role": "admin"})
+    assert e.value.code == 403
+
+
 def test_cors_allows_the_dashboard_origin(server):
     # Preflight.
     req = urllib.request.Request(

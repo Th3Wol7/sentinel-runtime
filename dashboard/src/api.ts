@@ -1,6 +1,7 @@
-// Client for the control plane. The operator supplies the server address and an
-// admin key at runtime; nothing is hard-coded.
+// Client for the control plane. Operators sign in with a username + password at
+// runtime; the returned session token is used for subsequent calls.
 export type Health = "healthy" | "stale" | "offline" | "pending";
+export type Role = "admin" | "viewer";
 
 export type Agent = {
   id: string;
@@ -18,23 +19,49 @@ export type AgentReport = {
   payload: { loaded?: string[]; installed?: number; version?: string };
 };
 
-export type Conn = { server: string; token: string };
+export type Conn = { server: string; token: string; username: string; role: Role };
 
-async function req(conn: Conn, path: string, method = "GET", body?: unknown): Promise<unknown> {
+function base(server: string): string {
+  return server.replace(/\/$/, "");
+}
+
+async function parse(res: Response): Promise<unknown> {
+  if (res.status === 401) throw new Error("Those credentials were not accepted.");
+  if (res.status === 403) throw new Error("Your account is not allowed to do that.");
+  if (!res.ok) {
+    const msg = await res.json().catch(() => ({}));
+    throw new Error((msg as { error?: string }).error || `The control plane returned an error (${res.status}).`);
+  }
+  return res.status === 204 ? null : res.json();
+}
+
+async function send(server: string, path: string, method: string, token?: string, body?: unknown): Promise<unknown> {
   let res: Response;
   try {
-    res = await fetch(conn.server.replace(/\/$/, "") + path, {
+    res = await fetch(base(server) + path, {
       method,
-      headers: { Authorization: `Bearer ${conn.token}`, "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
     throw new Error("Could not reach the control plane at that address.");
   }
-  if (res.status === 401) throw new Error("The admin key was not accepted.");
-  if (!res.ok) throw new Error(`The control plane returned an error (${res.status}).`);
-  return res.status === 204 ? null : res.json();
+  return parse(res);
 }
+
+export async function login(server: string, username: string, password: string): Promise<Conn> {
+  const out = (await send(server, "/v1/login", "POST", undefined, { username, password })) as {
+    token: string;
+    username: string;
+    role: Role;
+  };
+  return { server: base(server), token: out.token, username: out.username, role: out.role };
+}
+
+const req = (c: Conn, path: string, method = "GET", body?: unknown) => send(c.server, path, method, c.token, body);
 
 export const listAgents = (c: Conn) => req(c, "/v1/agents").then((d) => (d as { agents: Agent[] }).agents);
 export const getAgent = (c: Conn, id: string) =>
@@ -42,6 +69,8 @@ export const getAgent = (c: Conn, id: string) =>
 export const removeAgent = (c: Conn, id: string) => req(c, `/v1/agents/${id}`, "DELETE");
 export const upgradeAgent = (c: Conn, id: string, version: string) =>
   req(c, `/v1/agents/${id}/upgrade`, "POST", { version });
+export const createUser = (c: Conn, username: string, password: string, role: Role) =>
+  req(c, "/v1/users", "POST", { username, password, role });
 
 export function timeAgo(ts: number | null): string {
   if (!ts) return "never";

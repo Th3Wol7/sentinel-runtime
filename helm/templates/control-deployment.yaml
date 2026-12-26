@@ -50,6 +50,18 @@ spec:
                 secretKeyRef:
                   name: {{ $secret }}
                   key: enroll-token
+            - name: SENTINEL_ADMIN_USER
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret }}
+                  key: admin-user
+                  optional: true
+            - name: SENTINEL_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret }}
+                  key: admin-password
+                  optional: true
             - name: SENTINEL_CORS_ORIGINS
               value: {{ .Values.controlPlane.corsOrigins | quote }}
           readinessProbe:

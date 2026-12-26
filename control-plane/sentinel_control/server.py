@@ -1,12 +1,16 @@
 """Control-plane HTTP API (stdlib http.server).
 
-Auth:
+Auth model:
   - Enrollment presents the shared enroll token (header X-Enroll-Token).
-  - Agent endpoints use the per-agent bearer token from enrollment.
-  - Admin endpoints use the admin bearer token.
+  - Agents use their per-agent bearer token from enrollment.
+  - Humans log in with username + password (`POST /v1/login`) and get a session
+    bearer token carrying their role. RBAC: `viewer` reads the fleet, `admin`
+    manages it (config, upgrade, remove, and user administration).
+  - The bootstrap admin token (SENTINEL_ADMIN_TOKEN) always acts as role=admin
+    for break-glass and seeding.
 
 Transport is plain HTTP by default; pass a TLS cert/key to serve HTTPS. Tokens
-are bearer secrets, so terminate TLS in any real deployment.
+and passwords are secrets, so terminate TLS in any real deployment.
 """
 from __future__ import annotations
 
@@ -16,9 +20,10 @@ import re
 import ssl
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from .store import Store
+from .store import Store, rank
 
 _AGENT_ID = r"(?P<id>[0-9a-f]{16})"
+_USER = r"(?P<name>[A-Za-z0-9._@-]+)"
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -71,22 +76,46 @@ class _Handler(BaseHTTPRequestHandler):
         auth = self.headers.get("Authorization", "")
         return auth[7:] if auth.startswith("Bearer ") else None
 
-    def _is_admin(self) -> bool:
+    # ---- authn / authz ----
+    def _principal(self) -> dict | None:
         tok = self._bearer()
-        return bool(tok and hmac.compare_digest(tok, self.admin_token))
+        if not tok:
+            return None
+        if hmac.compare_digest(tok, self.admin_token):
+            return {"username": "root", "role": "admin"}
+        return self.store.resolve_session(tok)
+
+    def _auth(self, min_role: str) -> dict | None:
+        """Return the principal if authorized, else send the error and return None."""
+        p = self._principal()
+        if not p:
+            self._send(401, {"error": "authentication required"})
+            return None
+        if rank(p["role"]) < rank(min_role):
+            self._send(403, {"error": f"{min_role} role required"})
+            return None
+        return p
 
     # ---- routing ----
     def do_GET(self):
         if self.path == "/healthz":
             return self._send(200, {"ok": True})
         if self.path == "/v1/agents":
-            if not self._is_admin():
-                return self._send(401, {"error": "admin token required"})
+            if not self._auth("viewer"):
+                return
             return self._send(200, {"agents": self.store.list_agents()})
+        if self.path == "/v1/users":
+            if not self._auth("admin"):
+                return
+            return self._send(200, {"users": self.store.list_users()})
+        if self.path == "/v1/audit":
+            if not self._auth("admin"):
+                return
+            return self._send(200, {"audit": self.store.list_audit()})
         m = re.fullmatch(rf"/v1/agents/{_AGENT_ID}", self.path)
         if m:
-            if not self._is_admin():
-                return self._send(401, {"error": "admin token required"})
+            if not self._auth("viewer"):
+                return
             agent = self.store.get_agent(m["id"])
             if not agent:
                 return self._send(404, {"error": "unknown agent"})
@@ -94,12 +123,33 @@ class _Handler(BaseHTTPRequestHandler):
         return self._send(404, {"error": "not found"})
 
     def do_POST(self):
+        if self.path == "/v1/login":
+            body = self._body()
+            username = body.get("username", "")
+            role = self.store.verify_user(username, body.get("password", ""))
+            if not role:
+                return self._send(401, {"error": "invalid username or password"})
+            token = self.store.create_session(username, role)
+            return self._send(200, {"token": token, "username": username, "role": role})
+
         if self.path == "/v1/enroll":
             if not hmac.compare_digest(self.headers.get("X-Enroll-Token", ""), self.enroll_token):
                 return self._send(403, {"error": "invalid enroll token"})
             body = self._body()
             agent_id, token = self.store.enroll(body.get("name", "unnamed"), body.get("version", "unknown"))
             return self._send(201, {"agent_id": agent_id, "token": token})
+
+        if self.path == "/v1/users":
+            p = self._auth("admin")
+            if not p:
+                return
+            body = self._body()
+            try:
+                self.store.create_user(body.get("username", ""), body.get("password", ""), body.get("role", "viewer"))
+            except ValueError as e:
+                return self._send(400, {"error": str(e)})
+            self.store.audit(p["username"], "create_user", body.get("username", ""))
+            return self._send(201, {"ok": True})
 
         m = re.fullmatch(rf"/v1/agents/{_AGENT_ID}/(?P<action>heartbeat|results)", self.path)
         if m:
@@ -113,9 +163,11 @@ class _Handler(BaseHTTPRequestHandler):
 
         m = re.fullmatch(rf"/v1/agents/{_AGENT_ID}/upgrade", self.path)
         if m:
-            if not self._is_admin():
-                return self._send(401, {"error": "admin token required"})
+            p = self._auth("admin")
+            if not p:
+                return
             self.store.queue_upgrade(m["id"], self._body().get("version", ""))
+            self.store.audit(p["username"], "upgrade_agent", m["id"])
             return self._send(200, {"ok": True})
 
         return self._send(404, {"error": "not found"})
@@ -123,18 +175,40 @@ class _Handler(BaseHTTPRequestHandler):
     def do_PUT(self):
         m = re.fullmatch(rf"/v1/agents/{_AGENT_ID}/config", self.path)
         if m:
-            if not self._is_admin():
-                return self._send(401, {"error": "admin token required"})
+            p = self._auth("admin")
+            if not p:
+                return
             self.store.set_config(m["id"], self._body().get("config", {}))
+            self.store.audit(p["username"], "set_config", m["id"])
+            return self._send(200, {"ok": True})
+        m = re.fullmatch(rf"/v1/users/{_USER}/password", self.path)
+        if m:
+            p = self._auth("admin")
+            if not p:
+                return
+            if not self.store.set_password(m["name"], self._body().get("password", "")):
+                return self._send(404, {"error": "unknown user"})
+            self.store.audit(p["username"], "set_password", m["name"])
             return self._send(200, {"ok": True})
         return self._send(404, {"error": "not found"})
 
     def do_DELETE(self):
         m = re.fullmatch(rf"/v1/agents/{_AGENT_ID}", self.path)
         if m:
-            if not self._is_admin():
-                return self._send(401, {"error": "admin token required"})
+            p = self._auth("admin")
+            if not p:
+                return
             self.store.remove(m["id"])
+            self.store.audit(p["username"], "remove_agent", m["id"])
+            return self._send(200, {"ok": True})
+        m = re.fullmatch(rf"/v1/users/{_USER}", self.path)
+        if m:
+            p = self._auth("admin")
+            if not p:
+                return
+            if not self.store.delete_user(m["name"]):
+                return self._send(404, {"error": "unknown user"})
+            self.store.audit(p["username"], "delete_user", m["name"])
             return self._send(200, {"ok": True})
         return self._send(404, {"error": "not found"})
 

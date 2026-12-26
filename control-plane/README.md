@@ -26,18 +26,36 @@ sentinel-fleet run --interval 30      # heartbeat + periodic scan upload
 
 Enrollment stores the per-agent token in `~/.sentinel/agent.json`.
 
+## Accounts & RBAC
+
+Humans sign in with a username + password and get a session token carrying a
+role. Two roles: **viewer** reads the fleet; **admin** manages it and other
+accounts. Passwords are stored as PBKDF2-HMAC-SHA256 hashes (per-user salt).
+Every admin mutation is written to an audit log.
+
+Seed the first admin at startup:
+
+```bash
+SENTINEL_ADMIN_USER=admin SENTINEL_ADMIN_PASSWORD=... sentinel-control ...
+```
+
+The bootstrap `SENTINEL_ADMIN_TOKEN` still works as role=admin for break-glass.
+
 ## API
 
 | Method | Path | Auth | Purpose |
 |--------|------|------|---------|
+| POST | `/v1/login` | username + password | returns a session token + role |
 | POST | `/v1/enroll` | enroll token | auto-register, returns agent id + token |
 | POST | `/v1/agents/{id}/heartbeat` | agent token | liveness; returns config + one-shot command |
 | POST | `/v1/agents/{id}/results` | agent token | upload a scan |
-| GET | `/v1/agents` | admin token | list agents + health |
-| GET | `/v1/agents/{id}` | admin token | agent detail + recent results |
-| PUT | `/v1/agents/{id}/config` | admin token | remote configuration |
-| POST | `/v1/agents/{id}/upgrade` | admin token | queue an upgrade command |
-| DELETE | `/v1/agents/{id}` | admin token | remove (revokes the token) |
+| GET | `/v1/agents` · `/v1/agents/{id}` | **viewer**+ | list / detail + results |
+| PUT | `/v1/agents/{id}/config` | **admin** | remote configuration |
+| POST | `/v1/agents/{id}/upgrade` | **admin** | queue an upgrade command |
+| DELETE | `/v1/agents/{id}` | **admin** | remove (revokes the token) |
+| POST · GET | `/v1/users` | **admin** | create / list operators |
+| PUT · DELETE | `/v1/users/{name}` (`/password`) | **admin** | reset password / delete |
+| GET | `/v1/audit` | **admin** | recent admin actions |
 | GET | `/healthz` | none | liveness |
 
 ## Checklist coverage (Agent Management)
@@ -51,7 +69,8 @@ removal (revokes token, signals the agent to deregister).
 ## Tests
 
 ```bash
-pytest -q   # 9: registry logic + a real HTTP lifecycle driven by the agent client
+pytest -q   # registry, accounts/RBAC/sessions/audit, and a real HTTP lifecycle
+            # (agent client + login + role enforcement) — 18 tests
 ```
 
 ## Known limits

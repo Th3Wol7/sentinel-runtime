@@ -36,7 +36,19 @@ def main(argv: list[str] | None = None) -> int:
 
     origins_env = os.environ.get("SENTINEL_CORS_ORIGINS", "")
     origins: object = "*" if origins_env.strip() == "*" else set(filter(None, (o.strip() for o in origins_env.split(","))))
-    httpd = make_server(Store(args.db), admin, enroll, args.host, args.port, args.tls_cert, args.tls_key, origins)
+
+    store = Store(args.db)
+    # Seed an initial admin login so an operator can sign in to the dashboard.
+    admin_user = os.environ.get("SENTINEL_ADMIN_USER")
+    admin_pass = os.environ.get("SENTINEL_ADMIN_PASSWORD")
+    if admin_user and admin_pass:
+        try:
+            store.create_user(admin_user, admin_pass, "admin")
+            print(f"seeded admin user '{admin_user}'")
+        except ValueError:
+            pass  # already exists
+
+    httpd = make_server(store, admin, enroll, args.host, args.port, args.tls_cert, args.tls_key, origins)
     scheme = "https" if args.tls_cert else "http"
     print(f"control plane listening on {scheme}://{args.host}:{args.port}")
     try:

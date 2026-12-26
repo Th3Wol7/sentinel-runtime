@@ -90,12 +90,19 @@ jobs:
       - uses: helm/kind-action@v1
         with:
           cluster_name: sentinel
+          config: .github/kind-multinode.yaml
       - name: Load images into kind
         run: kind load docker-image sentinel-control:0.1.0 sentinel-agent:0.1.0 --name sentinel
       - name: Install chart (durable PVC)
         run: helm install sentinel ./helm --set controlPlane.persistence.enabled=true --wait --timeout 180s
       - name: PVC bound
         run: kubectl get pvc sentinel-control-data -o jsonpath='{.status.phase}' | grep -q Bound
+      - name: DaemonSet fans out across both nodes
+        run: |
+          set -euo pipefail
+          test "$(kubectl get nodes --no-headers | wc -l)" -eq 2
+          test "$(kubectl get ds sentinel-agent -o jsonpath='{.status.desiredNumberScheduled}')" -eq 2
+          kubectl rollout status ds/sentinel-agent --timeout=120s
       - name: Smoke test + helpers
         run: |
           set -euo pipefail
@@ -167,7 +174,11 @@ jobs:
           done
           curl -fsS -H "Host: sentinel.local" http://localhost/healthz | jq -e '.ok'
           curl -fsS -H "Host: sentinel.local" http://localhost/ | grep -q "Sentinel Runtime"
-          echo "ingress OK: API and dashboard reachable on one host"
+          # Seeded admin can sign in through the ingress with username + password.
+          PASS=$(kubectl get secret sentinel-control -o jsonpath='{.data.admin-password}' | base64 -d)
+          curl -fsS -H "Host: sentinel.local" -H "Content-Type: application/json" -X POST \
+            -d "{\"username\":\"admin\",\"password\":\"$PASS\"}" http://localhost/v1/login | jq -e '.role == "admin"'
+          echo "ingress OK: dashboard, API, and sign-in all reachable on one host"
       - name: Diagnostics on failure
         if: failure()
         run: |

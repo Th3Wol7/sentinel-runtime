@@ -6,9 +6,12 @@ Control plane service (in-cluster):
   http://{{ .Release.Name }}-control.{{ .Release.Namespace }}.svc:{{ .Values.controlPlane.port }}
 
 {{- if not .Values.controlPlane.existingSecret }}
-Read the generated tokens:
-  kubectl -n {{ .Release.Namespace }} get secret {{ .Release.Name }}-control \
-    -o jsonpath='{.data.admin-token}' | base64 -d ; echo
+Sign in to the dashboard with:
+  user:     {{ .Values.controlPlane.adminUser }}
+  password: kubectl -n {{ .Release.Namespace }} get secret {{ .Release.Name }}-control -o jsonpath='{.data.admin-password}' | base64 -d ; echo
+
+Break-glass admin token (bypasses login):
+  kubectl -n {{ .Release.Namespace }} get secret {{ .Release.Name }}-control -o jsonpath='{.data.admin-token}' | base64 -d ; echo
 {{- end }}
 
 Reach it from your machine:

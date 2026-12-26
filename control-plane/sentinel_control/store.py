@@ -7,6 +7,7 @@ recently the agent was last seen.
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import json
@@ -15,9 +16,28 @@ import sqlite3
 import threading
 import time
 
+# RBAC: higher rank = more privilege. viewer reads the fleet; admin manages it.
+ROLES = {"viewer": 1, "admin": 2}
+
+
+def rank(role: str) -> int:
+    return ROLES.get(role, 0)
+
 
 def _hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
+
+
+def _pw_hash(password: str, salt: bytes | None = None) -> tuple[str, str]:
+    salt = salt or secrets.token_bytes(16)
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 200_000)
+    return base64.b64encode(salt).decode(), base64.b64encode(dk).decode()
+
+
+def _pw_verify(password: str, salt_b64: str, hash_b64: str) -> bool:
+    salt = base64.b64decode(salt_b64)
+    _, got = _pw_hash(password, salt)
+    return hmac.compare_digest(got, hash_b64)
 
 
 class Store:
@@ -38,9 +58,95 @@ class Store:
               id INTEGER PRIMARY KEY AUTOINCREMENT,
               agent_id TEXT, ts REAL, payload TEXT
             );
+            CREATE TABLE IF NOT EXISTS users (
+              username TEXT PRIMARY KEY, salt TEXT, pw_hash TEXT, role TEXT, created_at REAL
+            );
+            CREATE TABLE IF NOT EXISTS sessions (
+              token_hash TEXT PRIMARY KEY, username TEXT, role TEXT, expires REAL
+            );
+            CREATE TABLE IF NOT EXISTS audit (
+              id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, actor TEXT, action TEXT, target TEXT
+            );
             """
         )
         self._db.commit()
+
+    # ---- users & RBAC ----
+    def create_user(self, username: str, password: str, role: str = "viewer") -> None:
+        if role not in ROLES:
+            raise ValueError(f"unknown role: {role}")
+        if not username or not password:
+            raise ValueError("username and password are required")
+        salt, pw = _pw_hash(password)
+        with self._lock:
+            try:
+                self._db.execute(
+                    "INSERT INTO users (username,salt,pw_hash,role,created_at) VALUES (?,?,?,?,?)",
+                    (username, salt, pw, role, time.time()),
+                )
+                self._db.commit()
+            except sqlite3.IntegrityError:
+                raise ValueError("user already exists")
+
+    def verify_user(self, username: str, password: str) -> str | None:
+        with self._lock:
+            row = self._db.execute("SELECT * FROM users WHERE username=?", (username,)).fetchone()
+        if row and _pw_verify(password, row["salt"], row["pw_hash"]):
+            return row["role"]
+        return None
+
+    def set_password(self, username: str, password: str) -> bool:
+        salt, pw = _pw_hash(password)
+        with self._lock:
+            cur = self._db.execute("UPDATE users SET salt=?, pw_hash=? WHERE username=?", (salt, pw, username))
+            self._db.commit()
+            return cur.rowcount > 0
+
+    def delete_user(self, username: str) -> bool:
+        with self._lock:
+            cur = self._db.execute("DELETE FROM users WHERE username=?", (username,))
+            self._db.execute("DELETE FROM sessions WHERE username=?", (username,))
+            self._db.commit()
+            return cur.rowcount > 0
+
+    def list_users(self) -> list[dict]:
+        with self._lock:
+            rows = self._db.execute("SELECT username, role, created_at FROM users ORDER BY username").fetchall()
+        return [dict(r) for r in rows]
+
+    def create_session(self, username: str, role: str, ttl: float = 28800.0) -> str:
+        token = secrets.token_urlsafe(32)
+        with self._lock:
+            self._db.execute(
+                "INSERT INTO sessions (token_hash,username,role,expires) VALUES (?,?,?,?)",
+                (_hash(token), username, role, time.time() + ttl),
+            )
+            self._db.commit()
+        return token
+
+    def resolve_session(self, token: str) -> dict | None:
+        with self._lock:
+            row = self._db.execute("SELECT * FROM sessions WHERE token_hash=?", (_hash(token),)).fetchone()
+            if not row:
+                return None
+            if row["expires"] < time.time():
+                self._db.execute("DELETE FROM sessions WHERE token_hash=?", (_hash(token),))
+                self._db.commit()
+                return None
+            return {"username": row["username"], "role": row["role"]}
+
+    def audit(self, actor: str, action: str, target: str = "") -> None:
+        with self._lock:
+            self._db.execute(
+                "INSERT INTO audit (ts,actor,action,target) VALUES (?,?,?,?)",
+                (time.time(), actor, action, target),
+            )
+            self._db.commit()
+
+    def list_audit(self, limit: int = 50) -> list[dict]:
+        with self._lock:
+            rows = self._db.execute("SELECT ts,actor,action,target FROM audit ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+        return [dict(r) for r in rows]
 
     # ---- enrollment & auth ----
     def enroll(self, name: str, version: str) -> tuple[str, str]:
