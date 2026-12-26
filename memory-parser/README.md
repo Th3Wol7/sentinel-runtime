@@ -68,6 +68,7 @@ against them in two commands.
 
 ## Tested
 
-`cargo test` (15 unit tests: maps, recovery, core NT_FILE round-trip, PT_LOAD
-carving, malformed/overflow safety) plus a CI step that generates a **real**
-kernel core dump with `gcore` and confirms the parser recovers `libc` from it.
+`cargo test` (16 unit tests: maps, recovery, core NT_FILE round-trip across all
+four ELF class × endianness combos, PT_LOAD carving, malformed/overflow safety)
+plus a CI step that generates a **real** kernel core dump with `gcore` and
+confirms the parser recovers `libc` from it.

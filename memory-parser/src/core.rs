@@ -194,72 +194,107 @@ fn parse_nt_file(desc: &[u8], is64: bool, le: bool) -> Vec<String> {
 mod tests {
     use super::*;
 
-    fn desc64(paths: &[&str]) -> Vec<u8> {
-        let mut d = Vec::new();
-        d.extend_from_slice(&(paths.len() as u64).to_le_bytes()); // count
-        d.extend_from_slice(&4096u64.to_le_bytes()); // page_size
-        for i in 0..paths.len() as u64 {
-            d.extend_from_slice(&(i * 0x1000).to_le_bytes()); // start
-            d.extend_from_slice(&(i * 0x1000 + 0x1000).to_le_bytes()); // end
-            d.extend_from_slice(&0u64.to_le_bytes()); // file offset
+    /// Encode the low `bytes` bytes of `v`, little- or big-endian.
+    fn enc(v: u64, bytes: usize, le: bool) -> Vec<u8> {
+        let mut out = v.to_le_bytes()[..bytes].to_vec();
+        if !le {
+            out.reverse();
         }
-        for p in paths {
-            d.extend_from_slice(p.as_bytes());
-            d.push(0);
-        }
-        d
+        out
     }
 
-    fn note64(desc: &[u8]) -> Vec<u8> {
-        let mut n = Vec::new();
-        n.extend_from_slice(&5u32.to_le_bytes()); // namesz "CORE\0"
-        n.extend_from_slice(&(desc.len() as u32).to_le_bytes());
-        n.extend_from_slice(&NT_FILE.to_le_bytes());
-        n.extend_from_slice(b"CORE\0");
-        while n.len() % 4 != 0 {
-            n.push(0);
-        }
-        n.extend_from_slice(desc);
-        while n.len() % 4 != 0 {
-            n.push(0);
-        }
-        n
+    /// Synthetic-ELF builder parameterized by class (32/64) and endianness, so
+    /// the same round-trip exercises every read path in `core.rs`.
+    #[derive(Clone, Copy)]
+    struct Elf {
+        is64: bool,
+        le: bool,
     }
 
-    /// Assemble a minimal ELF64 LE core from `(p_type, segment_bytes)` pairs.
-    fn elf_core(segments: &[(u32, &[u8])]) -> Vec<u8> {
-        let phsize = 56usize;
-        let mut e = vec![0u8; 64];
-        e[0..4].copy_from_slice(b"\x7fELF");
-        e[4] = 2; // ELF64
-        e[5] = 1; // little-endian
-        e[6] = 1;
-        e[16..18].copy_from_slice(&4u16.to_le_bytes()); // ET_CORE
-        e[32..40].copy_from_slice(&64u64.to_le_bytes()); // e_phoff
-        e[54..56].copy_from_slice(&(phsize as u16).to_le_bytes()); // e_phentsize
-        e[56..58].copy_from_slice(&(segments.len() as u16).to_le_bytes()); // e_phnum
-
-        let mut data_off = 64 + segments.len() * phsize;
-        let mut phdrs = Vec::new();
-        let mut blob = Vec::new();
-        for (ptype, seg) in segments {
-            let mut ph = vec![0u8; phsize];
-            ph[0..4].copy_from_slice(&ptype.to_le_bytes());
-            ph[8..16].copy_from_slice(&(data_off as u64).to_le_bytes()); // p_offset
-            ph[32..40].copy_from_slice(&(seg.len() as u64).to_le_bytes()); // p_filesz
-            phdrs.extend_from_slice(&ph);
-            blob.extend_from_slice(seg);
-            data_off += seg.len();
+    impl Elf {
+        fn word(&self, v: u64) -> Vec<u8> {
+            enc(v, if self.is64 { 8 } else { 4 }, self.le)
         }
-        e.extend_from_slice(&phdrs);
-        e.extend_from_slice(&blob);
-        e
+        fn u32(&self, v: u32) -> Vec<u8> {
+            enc(v as u64, 4, self.le)
+        }
+        fn u16(&self, v: u16) -> Vec<u8> {
+            enc(v as u64, 2, self.le)
+        }
+
+        fn desc(&self, paths: &[&str]) -> Vec<u8> {
+            let mut d = Vec::new();
+            d.extend(self.word(paths.len() as u64)); // count
+            d.extend(self.word(4096)); // page_size
+            for i in 0..paths.len() as u64 {
+                d.extend(self.word(i * 0x1000)); // start
+                d.extend(self.word(i * 0x1000 + 0x1000)); // end
+                d.extend(self.word(0)); // file offset
+            }
+            for p in paths {
+                d.extend_from_slice(p.as_bytes());
+                d.push(0);
+            }
+            d
+        }
+
+        fn note(&self, desc: &[u8]) -> Vec<u8> {
+            let mut n = Vec::new();
+            n.extend(self.u32(5)); // namesz "CORE\0"
+            n.extend(self.u32(desc.len() as u32));
+            n.extend(self.u32(NT_FILE));
+            n.extend_from_slice(b"CORE\0");
+            while n.len() % 4 != 0 {
+                n.push(0);
+            }
+            n.extend_from_slice(desc);
+            while n.len() % 4 != 0 {
+                n.push(0);
+            }
+            n
+        }
+
+        fn core(&self, segments: &[(u32, &[u8])]) -> Vec<u8> {
+            let (ehsize, phsize) = if self.is64 { (64, 56) } else { (52, 32) };
+            let (phoff_o, phentsize_o, phnum_o) = if self.is64 { (32, 54, 56) } else { (28, 42, 44) };
+            let (poff_o, psz_o) = if self.is64 { (8, 32) } else { (4, 16) };
+
+            let mut e = vec![0u8; ehsize];
+            e[0..4].copy_from_slice(b"\x7fELF");
+            e[4] = if self.is64 { 2 } else { 1 };
+            e[5] = if self.le { 1 } else { 2 };
+            e[6] = 1;
+            e[16..18].copy_from_slice(&self.u16(4)); // ET_CORE
+            let phoff = self.word(ehsize as u64);
+            e[phoff_o..phoff_o + phoff.len()].copy_from_slice(&phoff);
+            e[phentsize_o..phentsize_o + 2].copy_from_slice(&self.u16(phsize as u16));
+            e[phnum_o..phnum_o + 2].copy_from_slice(&self.u16(segments.len() as u16));
+
+            let mut data_off = ehsize + segments.len() * phsize;
+            let mut phdrs = Vec::new();
+            let mut blob = Vec::new();
+            for (ptype, seg) in segments {
+                let mut ph = vec![0u8; phsize];
+                ph[0..4].copy_from_slice(&self.u32(*ptype));
+                let off = self.word(data_off as u64);
+                ph[poff_o..poff_o + off.len()].copy_from_slice(&off);
+                let sz = self.word(seg.len() as u64);
+                ph[psz_o..psz_o + sz.len()].copy_from_slice(&sz);
+                phdrs.extend_from_slice(&ph);
+                blob.extend_from_slice(seg);
+                data_off += seg.len();
+            }
+            e.extend_from_slice(&phdrs);
+            e.extend_from_slice(&blob);
+            e
+        }
+
+        fn note_core(&self, paths: &[&str]) -> Vec<u8> {
+            self.core(&[(PT_NOTE, &self.note(&self.desc(paths)))])
+        }
     }
 
-    fn note_core(paths: &[&str]) -> Vec<u8> {
-        let note = note64(&desc64(paths));
-        elf_core(&[(PT_NOTE, &note)])
-    }
+    const LE64: Elf = Elf { is64: true, le: true };
 
     const PATHS: [&str; 2] = [
         "/usr/lib/x86_64-linux-gnu/libc.so.6",
@@ -268,14 +303,27 @@ mod tests {
 
     #[test]
     fn parses_paths_from_synthetic_core() {
-        let core = note_core(&PATHS);
+        let core = LE64.note_core(&PATHS);
         let got = mapped_paths_from_core(&core, false).expect("parse");
         assert_eq!(got, PATHS);
     }
 
     #[test]
+    fn round_trips_across_class_and_endianness() {
+        for is64 in [true, false] {
+            for le in [true, false] {
+                let elf = Elf { is64, le };
+                let core = elf.note_core(&PATHS);
+                let got = mapped_paths_from_core(&core, false)
+                    .unwrap_or_else(|e| panic!("is64={is64} le={le}: {e}"));
+                assert_eq!(got, PATHS, "is64={is64} le={le}");
+            }
+        }
+    }
+
+    #[test]
     fn recovered_paths_flow_into_dependency_recovery() {
-        let core = note_core(&PATHS);
+        let core = LE64.note_core(&PATHS);
         let paths = mapped_paths_from_core(&core, false).unwrap();
         let r = crate::recover::recover(&paths);
         assert!(r.shared_objects.contains(&"libc.so.6".to_string()));
@@ -289,7 +337,7 @@ mod tests {
 
     #[test]
     fn truncated_core_errors_without_panicking() {
-        let core = note_core(&PATHS);
+        let core = LE64.note_core(&PATHS);
         assert!(mapped_paths_from_core(&core[..70], false).is_err());
     }
 
@@ -306,9 +354,9 @@ mod tests {
     #[test]
     fn pt_load_scan_finds_paths_absent_from_nt_file() {
         // NT_FILE lists only libc; an unlinked module path lives in PT_LOAD memory.
-        let note = note64(&desc64(&["/usr/lib/x86_64-linux-gnu/libc.so.6"]));
+        let note = LE64.note(&LE64.desc(&["/usr/lib/x86_64-linux-gnu/libc.so.6"]));
         let mem = b"....\x00/tmp/venv/lib/python3.11/site-packages/stealth/__init__.py\x00....";
-        let core = elf_core(&[(PT_NOTE, &note), (PT_LOAD, mem)]);
+        let core = LE64.core(&[(PT_NOTE, &note), (PT_LOAD, mem)]);
 
         let without = mapped_paths_from_core(&core, false).unwrap();
         assert!(!without.iter().any(|p| p.contains("stealth")));
