@@ -154,7 +154,11 @@ jobs:
         run: kind load docker-image sentinel-control:0.1.0 sentinel-dashboard:0.1.0 --name sentinel
       - name: Install ingress-nginx
         run: |
-          kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-v1.11.3/deploy/static/provider/kind/deploy.yaml
+          set -euo pipefail
+          URL=https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-v1.11.3/deploy/static/provider/kind/deploy.yaml
+          for attempt in 1 2 3 4 5; do
+            kubectl apply -f "$URL" && break || { echo "fetch attempt $attempt failed; retrying"; sleep 10; }
+          done
           kubectl wait --namespace ingress-nginx --for=condition=ready pod \
             --selector=app.kubernetes.io/component=controller --timeout=180s
       - name: Install chart (dashboard + ingress, no agent)
