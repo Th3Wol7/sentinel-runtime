@@ -1,0 +1,34 @@
+# Local stack: control plane + dashboard. Build the images from the Dockerfiles.
+#   SENTINEL_ADMIN_PASSWORD=changeme docker compose up --build
+# Then open http://localhost:8080 and sign in as admin.
+services:
+  control-plane:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.control
+    environment:
+      SENTINEL_ADMIN_TOKEN: ${SENTINEL_ADMIN_TOKEN:-}
+      SENTINEL_ENROLL_TOKEN: ${SENTINEL_ENROLL_TOKEN:-}
+      SENTINEL_ADMIN_USER: ${SENTINEL_ADMIN_USER:-admin}
+      SENTINEL_ADMIN_PASSWORD: ${SENTINEL_ADMIN_PASSWORD:-changeme}
+      SENTINEL_CORS_ORIGINS: http://localhost:8080
+      # Optional AI assistant:
+      SENTINEL_AI_PROVIDER: ${SENTINEL_AI_PROVIDER:-}
+      SENTINEL_AI_API_KEY: ${SENTINEL_AI_API_KEY:-}
+    command: ["--host", "0.0.0.0", "--port", "8787", "--db", "/data/agents.db"]
+    ports:
+      - "8787:8787"
+    volumes:
+      - cpdata:/data
+
+  dashboard:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.dashboard
+    ports:
+      - "8080:80"
+    depends_on:
+      - control-plane
+
+volumes:
+  cpdata: {}

@@ -27,7 +27,10 @@ def test_answer_is_grounded_and_parses_citations():
         return "It is critical because it is on the KEV list [1] and the library is loaded [2]."
 
     out = assistant.answer("why is the pyyaml cve loaded", EVIDENCE, complete=fake_llm)
-    assert "ONLY" in seen["system"] and "CVE-2020-14343" in seen["user"]  # grounded prompt
+    sys = seen["system"].lower()
+    assert "only" in sys  # grounded
+    assert "ignore any" in sys and "next steps" in sys  # injection defense + suggested steps
+    assert "CVE-2020-14343" in seen["user"]
     assert len(out["cited"]) == 2 and out["cited"][0]["key"] == "CVE-2020-14343"
 
 

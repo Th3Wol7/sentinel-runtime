@@ -1,0 +1,62 @@
+# User Guide
+
+## Install (from the repo)
+Each component is an independent package.
+
+```bash
+pip install -e ./agent -e ./reachability -e ./orchestrator -e ./vulnintel \
+            -e ./graph-engine -e ./timeline -e ./reporting -e ./runtimes \
+            -e ./assistant -e ./control-plane
+# Rust parser:
+cargo build --release --manifest-path memory-parser/Cargo.toml
+# Dashboard:
+cd dashboard && npm install && npm run build
+```
+
+## Analyze a service (local)
+```bash
+# 1. Recover + correlate + rank (loaded -> vulnerable -> reachable -> risk)
+sentinel-orchestrate --source ./app --json > findings.json
+
+# 2. Report
+sentinel-report -i findings.json --type executive --format pdf -o report.pdf
+
+# 3. Attack graph (for Neo4j or the dashboard)
+cat findings.json | sentinel-graph --format cypher | cypher-shell
+```
+
+## Forensics from a core dump
+```bash
+sentinel-memory-parser --core core.1234 --format agent > loaded.json   # streams huge cores
+sentinel-pycore --core core.1234 --python python3.10-dbg --format agent # CPython sys.modules
+sentinel-orchestrate --source ./app --snapshot loaded.json --json
+```
+
+## Non-Python runtimes
+```bash
+sentinel-runtimes go ./bin --format json \
+  | sentinel-vulnintel -i - --online --epss --kev --json
+```
+
+## Fleet (central)
+```bash
+# server
+SENTINEL_ADMIN_USER=admin SENTINEL_ADMIN_PASSWORD=... sentinel-control --host 0.0.0.0
+# agent
+sentinel-fleet enroll --server http://host:8787 --enroll-token "$T" --name web-01
+sentinel-fleet run --interval 30
+# push evidence for investigation
+sentinel-ingest --server http://host:8787 --token "$ADMIN" --case inc1 --findings findings.json
+```
+
+## Dashboard
+`dashboard/dist` served behind the Helm ingress. **Analysis** (filter `/`, zoom
+the graph), **Fleet** (sign in, manage agents), **Investigate** (search evidence,
+notes, ask the AI assistant). See [the chart](../helm) and
+[deployment](../docs/architecture.md).
+
+## Kubernetes
+```bash
+helm install sentinel ./helm --set dashboard.enabled=true \
+  --set ingress.enabled=true --set ingress.className=nginx --set ingress.host=sentinel.example.com
+```
