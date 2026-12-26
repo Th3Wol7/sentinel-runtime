@@ -11,6 +11,7 @@
 
 const NT_FILE: u32 = 0x4649_4c45; // "FILE"
 const PT_NOTE: u32 = 4;
+const PT_LOAD: u32 = 1;
 
 fn u16_at(b: &[u8], o: usize, le: bool) -> Option<u16> {
     let s = b.get(o..o + 2)?;
@@ -39,7 +40,12 @@ fn align4(n: usize) -> Option<usize> {
 }
 
 /// Extract mapped file paths from ELF core-dump bytes.
-pub fn mapped_paths_from_core(bytes: &[u8]) -> Result<Vec<String>, String> {
+///
+/// With `scan_memory`, additionally carve path-like strings out of `PT_LOAD`
+/// segment contents — a heuristic that surfaces libraries/modules referenced in
+/// memory but missing from the `NT_FILE` note (e.g. dlopen'd-then-unlinked, or
+/// paths living in anonymous mappings). Noisier and slower; off by default.
+pub fn mapped_paths_from_core(bytes: &[u8], scan_memory: bool) -> Result<Vec<String>, String> {
     if bytes.get(0..4) != Some(b"\x7fELF") {
         return Err("not an ELF file".into());
     }
@@ -65,17 +71,61 @@ pub fn mapped_paths_from_core(bytes: &[u8]) -> Result<Vec<String>, String> {
         let ph = phoff
             .checked_add(i.checked_mul(phentsize).ok_or("program header overflow")?)
             .ok_or("program header overflow")?;
-        if u32_at(bytes, ph, le).ok_or("truncated program header")? != PT_NOTE {
+        let p_type = u32_at(bytes, ph, le).ok_or("truncated program header")?;
+        if p_type != PT_NOTE && !(scan_memory && p_type == PT_LOAD) {
             continue;
         }
         let (off_o, sz_o) = if is64 { (ph + 8, ph + 32) } else { (ph + 4, ph + 16) };
         let p_offset = uword_at(bytes, off_o, is64, le).ok_or("truncated program header")? as usize;
         let p_filesz = uword_at(bytes, sz_o, is64, le).ok_or("truncated program header")? as usize;
-        let end = p_offset.checked_add(p_filesz).ok_or("note region overflow")?;
-        let region = bytes.get(p_offset..end).ok_or("note region out of bounds")?;
-        paths.extend(nt_file_paths(region, is64, le));
+        let end = p_offset.checked_add(p_filesz).ok_or("segment size overflow")?;
+        if p_type == PT_NOTE {
+            let region = bytes.get(p_offset..end).ok_or("note region out of bounds")?;
+            paths.extend(nt_file_paths(region, is64, le));
+        } else if let Some(region) = bytes.get(p_offset..end) {
+            // PT_LOAD: a corrupt/partial segment is skipped, not fatal.
+            paths.extend(carve_paths(region));
+        }
     }
+    // PT_LOAD carving repeats the same path across many pages; keep uniques.
+    let mut seen = std::collections::HashSet::new();
+    paths.retain(|p| seen.insert(p.clone()));
     Ok(paths)
+}
+
+/// Carve path-like ASCII strings out of raw memory. Keeps only runs that start
+/// with `/` and look like a library or Python module path, so the downstream
+/// [`crate::recover`] logic can parse them the same way as `NT_FILE` paths.
+fn carve_paths(data: &[u8]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut run: Vec<u8> = Vec::new();
+    for &b in data {
+        if b.is_ascii_graphic() {
+            run.push(b);
+        } else {
+            flush_run(&mut run, &mut out);
+        }
+    }
+    flush_run(&mut run, &mut out);
+    out
+}
+
+fn flush_run(run: &mut Vec<u8>, out: &mut Vec<String>) {
+    if run.first() == Some(&b'/') && run.len() >= 4 {
+        if let Ok(s) = std::str::from_utf8(run) {
+            if looks_like_lib(s) {
+                out.push(s.to_string());
+            }
+        }
+    }
+    run.clear();
+}
+
+fn looks_like_lib(s: &str) -> bool {
+    s.contains("/site-packages/")
+        || s.contains("/dist-packages/")
+        || s.ends_with(".so")
+        || s.contains(".so.")
 }
 
 /// Walk the notes in a `PT_NOTE` region, parsing any `NT_FILE` note.
@@ -176,7 +226,9 @@ mod tests {
         n
     }
 
-    fn core64(note: &[u8]) -> Vec<u8> {
+    /// Assemble a minimal ELF64 LE core from `(p_type, segment_bytes)` pairs.
+    fn elf_core(segments: &[(u32, &[u8])]) -> Vec<u8> {
+        let phsize = 56usize;
         let mut e = vec![0u8; 64];
         e[0..4].copy_from_slice(b"\x7fELF");
         e[4] = 2; // ELF64
@@ -184,16 +236,29 @@ mod tests {
         e[6] = 1;
         e[16..18].copy_from_slice(&4u16.to_le_bytes()); // ET_CORE
         e[32..40].copy_from_slice(&64u64.to_le_bytes()); // e_phoff
-        e[54..56].copy_from_slice(&56u16.to_le_bytes()); // e_phentsize
-        e[56..58].copy_from_slice(&1u16.to_le_bytes()); // e_phnum
-        let note_off = 64 + 56;
-        let mut ph = vec![0u8; 56];
-        ph[0..4].copy_from_slice(&PT_NOTE.to_le_bytes());
-        ph[8..16].copy_from_slice(&(note_off as u64).to_le_bytes()); // p_offset
-        ph[32..40].copy_from_slice(&(note.len() as u64).to_le_bytes()); // p_filesz
-        e.extend_from_slice(&ph);
-        e.extend_from_slice(note);
+        e[54..56].copy_from_slice(&(phsize as u16).to_le_bytes()); // e_phentsize
+        e[56..58].copy_from_slice(&(segments.len() as u16).to_le_bytes()); // e_phnum
+
+        let mut data_off = 64 + segments.len() * phsize;
+        let mut phdrs = Vec::new();
+        let mut blob = Vec::new();
+        for (ptype, seg) in segments {
+            let mut ph = vec![0u8; phsize];
+            ph[0..4].copy_from_slice(&ptype.to_le_bytes());
+            ph[8..16].copy_from_slice(&(data_off as u64).to_le_bytes()); // p_offset
+            ph[32..40].copy_from_slice(&(seg.len() as u64).to_le_bytes()); // p_filesz
+            phdrs.extend_from_slice(&ph);
+            blob.extend_from_slice(seg);
+            data_off += seg.len();
+        }
+        e.extend_from_slice(&phdrs);
+        e.extend_from_slice(&blob);
         e
+    }
+
+    fn note_core(paths: &[&str]) -> Vec<u8> {
+        let note = note64(&desc64(paths));
+        elf_core(&[(PT_NOTE, &note)])
     }
 
     const PATHS: [&str; 2] = [
@@ -203,15 +268,15 @@ mod tests {
 
     #[test]
     fn parses_paths_from_synthetic_core() {
-        let core = core64(&note64(&desc64(&PATHS)));
-        let got = mapped_paths_from_core(&core).expect("parse");
+        let core = note_core(&PATHS);
+        let got = mapped_paths_from_core(&core, false).expect("parse");
         assert_eq!(got, PATHS);
     }
 
     #[test]
     fn recovered_paths_flow_into_dependency_recovery() {
-        let core = core64(&note64(&desc64(&PATHS)));
-        let paths = mapped_paths_from_core(&core).unwrap();
+        let core = note_core(&PATHS);
+        let paths = mapped_paths_from_core(&core, false).unwrap();
         let r = crate::recover::recover(&paths);
         assert!(r.shared_objects.contains(&"libc.so.6".to_string()));
         assert!(r.python_top_level.contains(&"requests".to_string()));
@@ -219,13 +284,40 @@ mod tests {
 
     #[test]
     fn rejects_non_elf() {
-        assert!(mapped_paths_from_core(b"not elf at all").is_err());
+        assert!(mapped_paths_from_core(b"not elf at all", false).is_err());
     }
 
     #[test]
     fn truncated_core_errors_without_panicking() {
-        let core = core64(&note64(&desc64(&PATHS)));
-        assert!(mapped_paths_from_core(&core[..70]).is_err());
+        let core = note_core(&PATHS);
+        assert!(mapped_paths_from_core(&core[..70], false).is_err());
+    }
+
+    #[test]
+    fn carve_extracts_only_lib_like_paths() {
+        let data = b"\x00\x01/opt/venv/lib/python3.11/site-packages/evil/__init__.py\x00\
+                     noise/not/absolute\xff/usr/lib/libssl.so.3\x00/etc/passwd\x00";
+        let got = carve_paths(data);
+        assert!(got.contains(&"/opt/venv/lib/python3.11/site-packages/evil/__init__.py".to_string()));
+        assert!(got.contains(&"/usr/lib/libssl.so.3".to_string()));
+        assert!(!got.iter().any(|p| p.contains("passwd"))); // not lib-like -> dropped
+    }
+
+    #[test]
+    fn pt_load_scan_finds_paths_absent_from_nt_file() {
+        // NT_FILE lists only libc; an unlinked module path lives in PT_LOAD memory.
+        let note = note64(&desc64(&["/usr/lib/x86_64-linux-gnu/libc.so.6"]));
+        let mem = b"....\x00/tmp/venv/lib/python3.11/site-packages/stealth/__init__.py\x00....";
+        let core = elf_core(&[(PT_NOTE, &note), (PT_LOAD, mem)]);
+
+        let without = mapped_paths_from_core(&core, false).unwrap();
+        assert!(!without.iter().any(|p| p.contains("stealth")));
+
+        let with = mapped_paths_from_core(&core, true).unwrap();
+        assert!(with.iter().any(|p| p.contains("stealth")));
+        assert!(crate::recover::recover(&with)
+            .python_top_level
+            .contains(&"stealth".to_string()));
     }
 
     #[test]

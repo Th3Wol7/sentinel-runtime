@@ -29,6 +29,7 @@ fn main() -> ExitCode {
     let mut pid = String::from("self");
     let mut maps_file: Option<String> = None;
     let mut core_file: Option<String> = None;
+    let mut scan_memory = false;
     let mut format = Format::Human;
 
     let mut i = 0;
@@ -57,6 +58,7 @@ fn main() -> ExitCode {
                     _ => return fail("--format must be human|json|agent"),
                 };
             }
+            "--scan-memory" => scan_memory = true,
             "-h" | "--help" => {
                 print!("{}", HELP);
                 return ExitCode::SUCCESS;
@@ -69,7 +71,7 @@ fn main() -> ExitCode {
 
     let (source, paths) = if let Some(cf) = core_file {
         match fs::read(&cf) {
-            Ok(bytes) => match core::mapped_paths_from_core(&bytes) {
+            Ok(bytes) => match core::mapped_paths_from_core(&bytes, scan_memory) {
                 Ok(p) => (cf, p),
                 Err(e) => return fail(&format!("core parse: {e}")),
             },
@@ -114,8 +116,8 @@ fn fail(msg: &str) -> ExitCode {
     ExitCode::FAILURE
 }
 
-const HELP: &str =
-    "sentinel-memory-parser [PID] [--maps FILE | --core FILE] [--format human|json|agent]\n";
+const HELP: &str = "sentinel-memory-parser [PID] [--maps FILE | --core FILE] \
+                    [--scan-memory] [--format human|json|agent]\n";
 
 fn json_string(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);

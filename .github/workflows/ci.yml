@@ -30,3 +30,19 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo test
       - run: cargo build --release
+      - name: Recover from a real kernel core dump
+        run: |
+          set -euo pipefail
+          sudo apt-get update && sudo apt-get install -y gdb
+          python3 -c "import ssl, json, http.client, time; open('/tmp/ready','w').close(); time.sleep(120)" &
+          PID=$!
+          for _ in $(seq 1 50); do [ -f /tmp/ready ] && break; sleep 0.2; done
+          sudo gcore -o /tmp/core "$PID"
+          kill "$PID" 2>/dev/null || true
+          BIN=./target/release/sentinel-memory-parser
+          OUT=$("$BIN" --core /tmp/core."$PID" --format json)
+          echo "$OUT"
+          echo "$OUT" | grep -q '"shared_objects":\[[^]]*libc' \
+            || { echo "FAIL: libc not recovered from real core"; exit 1; }
+          # PT_LOAD carving over real memory must not panic.
+          "$BIN" --core /tmp/core."$PID" --scan-memory --format json > /dev/null

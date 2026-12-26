@@ -19,8 +19,14 @@ sentinel-memory-parser                 # scan this process (/proc/self/maps)
 sentinel-memory-parser 1234            # scan PID 1234
 sentinel-memory-parser --maps dump.txt # a saved /proc/<pid>/maps
 sentinel-memory-parser --core core.1234 # an ELF core dump (crash forensics)
+sentinel-memory-parser --core core.1234 --scan-memory  # also carve PT_LOAD memory
 sentinel-memory-parser 1234 --format json
 ```
+
+`--scan-memory` additionally carves path-like strings out of `PT_LOAD` segment
+contents, surfacing libraries/modules referenced in memory but absent from the
+`NT_FILE` note (e.g. `dlopen`'d-then-unlinked, or paths in anonymous mappings).
+Heuristic and noisier — off by default.
 
 Core dumps are read via their `NT_FILE` note (the kernel's record of file-backed
 mappings), so a crashed process yields the same recovery as a live one — handy
@@ -51,7 +57,17 @@ against them in two commands.
 - Reads live processes via `/proc` (Linux) and ELF core dumps via their
   `NT_FILE` note (any OS can parse a Linux dump). Live Windows/macOS acquisition
   isn't built; pass a saved maps file or a core dump instead.
-- Recovers *file-backed* mappings. Purely in-memory / anonymous-mapped code
-  (some JITs, packed binaries) needs scanning of `PT_LOAD` segment contents —
-  future work; today only the `NT_FILE` note is read.
+- `NT_FILE` recovers *file-backed* mappings; `--scan-memory` carves path
+  strings from `PT_LOAD` memory. Neither reconstructs loaded modules from
+  in-memory interpreter structures (e.g. walking CPython's module table) —
+  that's deeper RE, future work.
+- `--scan-memory` is a string heuristic: it can miss a library whose path never
+  appears as text in memory, and surface a path that was only referenced, not
+  loaded. Treat its extra hits as leads, not proof.
 - Minimal hand-rolled JSON output (no serde dependency); fine for string lists.
+
+## Tested
+
+`cargo test` (15 unit tests: maps, recovery, core NT_FILE round-trip, PT_LOAD
+carving, malformed/overflow safety) plus a CI step that generates a **real**
+kernel core dump with `gcore` and confirms the parser recovers `libc` from it.
