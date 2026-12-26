@@ -44,6 +44,23 @@ jobs:
       - run: pip install -e ./agent -e ./reachability -e ./orchestrator pytest
       - run: pytest -q orchestrator
 
+  pycore:
+    name: pycore (gdb core walk)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Recover sys.modules from a real CPython core dump
+        run: |
+          set -euo pipefail
+          sudo apt-get update && sudo apt-get install -y gdb python3-dbg
+          sudo sysctl -w kernel.core_pattern='/tmp/core.%p'
+          PYDBG=$(command -v python3-dbg)
+          ( cd /tmp && ulimit -c unlimited && "$PYDBG" -c \
+            "import json,urllib.request,ssl,email,http.client,sys,os; open('/tmp/truth.json','w').write(json.dumps(sorted({m.split('.')[0] for m in sys.modules}))); os.abort()" ) || true
+          CORE=$(ls -t /tmp/core.* | head -1)
+          echo "core: $CORE  python: $PYDBG"
+          python3 pycore/cli.py --core "$CORE" --python "$PYDBG" --validate /tmp/truth.json
+
   memory-parser:
     name: memory-parser (rust)
     runs-on: ubuntu-latest

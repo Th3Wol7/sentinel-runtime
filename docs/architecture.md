@@ -25,7 +25,11 @@
 ### 1. Memory Acquisition Engine
 Acquires memory from RAM, core dumps, container memory, Kubernetes pods, and
 language runtimes (CPython, JVM, Go, Node, .NET). Instead of `pip freeze`, it
-reconstructs everything actually resident in memory.
+reconstructs everything actually resident in memory. The Rust
+[`memory-parser`](../memory-parser/) recovers file-backed mappings and carves
+`PT_LOAD` memory; [`pycore`](../pycore/) recovers CPython `sys.modules` from a
+core by walking the interpreter state via gdb — catching in-memory-only modules
+no file mapping reveals.
 
 ### 2. Runtime Dependency Recovery  — *implemented in [`agent/`](../agent/)*
 Recovers hidden imports, reflection, dynamic loading, plugin systems and
