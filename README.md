@@ -28,7 +28,7 @@ rest are documented skeletons being filled in. See each component's README.
 |-----------|------|-------|
 | Runtime agent (Python dep recovery + CVE correlation) | [`agent/`](agent/) | ✅ working, tested |
 | Memory parser (Rust) | [`memory-parser/`](memory-parser/) | ✅ working, tested (CI) |
-| Reachability engine | [`reachability/`](reachability/) | 📄 design |
+| Reachability engine (static call-graph) | [`reachability/`](reachability/) | ✅ working, tested |
 | Graph engine (Neo4j) | [`graph-engine/`](graph-engine/) | 📄 design |
 | Investigation dashboard (React) | [`dashboard/`](dashboard/) | 📄 design |
 | Plugins / benchmarks / paper | [`plugins/`](plugins/) · [`benchmarks/`](benchmarks/) · [`paper/`](paper/) | 📄 design |

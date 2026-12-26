@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sentinel-reach"
+version = "0.1.0"
+description = "Static reachability analysis: is a vulnerable function actually called?"
+requires-python = ">=3.9"
+license = { text = "Apache-2.0" }
+dependencies = []  # stdlib `ast` only
+
+[project.scripts]
+sentinel-reach = "sentinel_reach.cli:main"
+
+[project.optional-dependencies]
+dev = ["pytest>=7"]
+
+[tool.setuptools]
+packages = ["sentinel_reach"]

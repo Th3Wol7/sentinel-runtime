@@ -34,11 +34,13 @@ Executed / Never Executed / Removed / Injected.** The current Python agent
 implements Loaded vs Not Loaded from live `sys.modules` (or a captured snapshot)
 mapped against installed distributions.
 
-### 3. Reachability Engine
+### 3. Reachability Engine  — *code-reachability implemented in [`reachability/`](../reachability/)*
 For each vulnerable **function** (not just library): called? reachable from the
 call graph? internet-reachable? privileged? in the current process? part of a
 viable exploit chain? Turns "library vulnerable" into "practically exploitable
-or not."
+or not." The Python engine answers the static code-reachability gates (called? /
+reachable?) via an `ast` call graph; the runtime gates (internet / privilege /
+process) are host facts supplied by the agent and are future orchestration.
 
 ### 4. Runtime Attack Graph (Neo4j)
 Builds `Application → Dependency → Loaded Module → Vulnerable Function →

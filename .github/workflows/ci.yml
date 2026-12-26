@@ -19,6 +19,20 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: pytest -q
 
+  reachability:
+    name: reachability (python)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: reachability
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - run: pytest -q
+
   memory-parser:
     name: memory-parser (rust)
     runs-on: ubuntu-latest
