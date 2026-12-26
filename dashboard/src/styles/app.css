@@ -1,0 +1,324 @@
+/* Atmosphere: layered eased gradients (multi-stop, never a flat 2-stop linear). */
+.shell {
+  position: relative;
+  min-height: 100svh;
+  padding: clamp(28px, 5vw, 72px) clamp(20px, 5vw, 72px) 64px;
+  background:
+    radial-gradient(
+      120% 90% at 85% -10%,
+      hsl(var(--h) 85% 55% / 0.2) 0%,
+      hsl(var(--h) 80% 50% / 0.08) 32%,
+      hsl(var(--h) 80% 50% / 0.02) 58%,
+      hsl(var(--h) 80% 50% / 0) 100%
+    ),
+    linear-gradient(
+      172deg,
+      var(--bg) 0%,
+      var(--bg-2) 46%,
+      hsl(var(--h) 44% 8%) 78%,
+      var(--bg) 100%
+    );
+}
+/* Fine grain for depth, pinned above the gradient. */
+.shell::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.4;
+  background-image: radial-gradient(hsl(var(--h) 40% 70% / 0.05) 0.5px, transparent 0.5px);
+  background-size: 3px 3px;
+}
+.wrap {
+  position: relative;
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+/* Grouped page-load reveal: each section fades as ONE group (opacity on the
+   group, not per child), so overlapping elements never double-blend. */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+.reveal {
+  opacity: 0;
+  animation: rise 0.6s var(--ease) forwards;
+  will-change: transform, opacity; /* transform/opacity only — stays well above 24fps */
+}
+.reveal.d1 {
+  animation-delay: 0.05s;
+}
+.reveal.d2 {
+  animation-delay: 0.16s;
+}
+.reveal.d3 {
+  animation-delay: 0.28s;
+}
+
+/* ---- Header ---- */
+.eyebrow {
+  font-family: "IBM Plex Mono", monospace;
+  font-weight: 600;
+  font-size: 12.5px;
+  letter-spacing: 0.26em;
+  color: var(--accent-hi);
+  margin: 0 0 14px;
+}
+.title {
+  font-family: "Fraunces", serif;
+  font-weight: 600;
+  font-size: clamp(42px, 7vw, 82px);
+  line-height: 0.98;
+  letter-spacing: -0.01em;
+  margin: 0;
+  color: var(--text);
+}
+/* Hanging quote: the opening mark sits outside the text block. */
+.tagline {
+  position: relative;
+  margin: 22px 0 0;
+  padding-left: 0.1em;
+  max-width: 46ch;
+  font-family: "Fraunces", serif;
+  font-size: clamp(18px, 2.4vw, 24px);
+  font-weight: 500;
+  font-style: italic;
+  color: var(--muted);
+}
+.tagline::before {
+  content: "\201C";
+  position: absolute;
+  left: -0.52em;
+  top: 0.14em;
+  font-size: 1.7em;
+  line-height: 1;
+  color: var(--accent);
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  margin-top: 30px;
+}
+.btn {
+  white-space: nowrap; /* button text never wraps */
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 11px 18px;
+  border: none;
+  border-radius: 999px;
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--on-accent);
+  background: linear-gradient(
+    180deg,
+    hsl(var(--h) 92% 72%) 0%,
+    hsl(var(--h) 80% 64%) 48%,
+    hsl(var(--h) 74% 58%) 100%
+  );
+  box-shadow: var(--shadow-pinned); /* pinned: it sits on a coloured fill */
+  transition: transform 0.18s var(--ease), filter 0.18s var(--ease);
+}
+.btn:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.06);
+}
+.btn:active {
+  transform: translateY(0);
+}
+.hint {
+  color: var(--faint);
+}
+
+/* ---- Layout ---- */
+.grid {
+  display: grid;
+  grid-template-columns: minmax(0, 420px) minmax(0, 1fr);
+  gap: 22px;
+  margin-top: 40px;
+  align-items: start;
+}
+@media (max-width: 900px) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr); /* stack; never scroll sideways */
+  }
+}
+
+.panel {
+  background: linear-gradient(
+    180deg,
+    hsl(var(--h) 26% 13%) 0%,
+    hsl(var(--h) 28% 11%) 40%,
+    hsl(var(--h) 30% 10%) 100%
+  );
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 22px;
+}
+.panel-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 2px 2px 18px;
+}
+.panel-title {
+  font-family: "Fraunces", serif;
+  font-weight: 600;
+  font-size: 20px;
+}
+.panel-sub {
+  color: var(--faint);
+}
+
+/* ---- Findings (no row rules; grouping via spacing + surface) ---- */
+.findings {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.finding {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 14px;
+  width: 100%;
+  text-align: left;
+  padding: 15px 16px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: hsl(var(--h) 24% 15%);
+  transition: transform 0.18s var(--ease), background 0.18s var(--ease);
+}
+.finding:hover,
+.finding[aria-pressed="true"] {
+  transform: translateY(-1px);
+  background: hsl(var(--h) 26% 18%);
+}
+.finding[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1.5px hsl(var(--h) 80% 60% / 0.55);
+}
+.finding .pkg {
+  font-weight: 600;
+  font-size: 15.5px;
+}
+.finding .ver {
+  color: var(--faint);
+  font-size: 13px;
+}
+.finding .cve {
+  color: var(--muted);
+}
+.score {
+  justify-self: end;
+  align-self: center;
+  grid-row: span 2;
+  font-size: 26px;
+  font-weight: 600;
+  color: var(--accent-hi);
+  line-height: 1;
+}
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 2px;
+}
+.tag {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  padding: 3px 9px;
+  border-radius: 999px;
+  color: var(--muted);
+  background: hsl(var(--h) 30% 22%);
+}
+.tag.on {
+  color: var(--on-accent);
+  background: linear-gradient(
+    180deg,
+    hsl(var(--h) 90% 72%) 0%,
+    hsl(var(--h) 80% 62%) 60%,
+    hsl(var(--h) 76% 58%) 100%
+  );
+  box-shadow: var(--shadow-pinned);
+}
+.tag.ghost {
+  color: var(--faint);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--hair);
+}
+.urg {
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+/* ---- Attack graph ---- */
+.graph-wrap {
+  width: 100%;
+  overflow: hidden; /* contain; the SVG scales to width, so no sideways scroll */
+}
+.graph {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.col-label {
+  font-family: "IBM Plex Mono", monospace;
+  font-weight: 600;
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  fill: var(--faint);
+}
+.edge {
+  fill: none;
+  stroke: hsl(var(--h) 45% 46%);
+  stroke-width: 1.6;
+  transition: opacity 0.22s var(--ease);
+}
+.edge.reaches {
+  stroke: hsl(var(--h) 90% 70%);
+  stroke-width: 2.4;
+}
+.node-box {
+  fill: hsl(var(--h) 26% 17%);
+  transition: opacity 0.22s var(--ease);
+}
+.node-box.app {
+  fill: hsl(var(--h) 60% 26%);
+}
+.node-box.reach {
+  fill: hsl(var(--h) 55% 24%);
+  stroke: hsl(var(--h) 90% 70%);
+  stroke-width: 1.5;
+}
+.node-t {
+  fill: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+.node-s {
+  fill: var(--faint);
+  font-size: 11px;
+  font-weight: 500;
+}
+/* Focus one path: dim the rest. Opacity transitions only (cheap, smooth). */
+.graph.focusing .edge:not(.on),
+.graph.focusing .node:not(.on) {
+  opacity: 0.14;
+}
+
+.empty {
+  color: var(--faint);
+  padding: 40px 8px;
+  text-align: center;
+}

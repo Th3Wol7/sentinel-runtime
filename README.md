@@ -33,6 +33,7 @@ rest are documented skeletons being filled in. See each component's README.
 | Orchestrator (loaded→vulnerable→reachable→risk) | [`orchestrator/`](orchestrator/) | ✅ working, tested |
 | Runtime execution tracer | [`reachability/`](reachability/) (`sentinel-trace`) | ✅ working, tested |
 | Attack graph (JSON + Neo4j Cypher) | [`graph-engine/`](graph-engine/) | ✅ working, tested |
+| Investigation dashboard (React) | [`dashboard/`](dashboard/) | ✅ working, builds (CI) |
 | Investigation dashboard (React) | [`dashboard/`](dashboard/) | 📄 design |
 | Plugins / benchmarks / paper | [`plugins/`](plugins/) · [`benchmarks/`](benchmarks/) · [`paper/`](paper/) | 📄 design |
 | Deploy (Docker / Helm) | [`docker/`](docker/) · [`helm/`](helm/) | 🧱 skeleton |

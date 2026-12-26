@@ -1,0 +1,104 @@
+/* Design system — single hue (212), tokens only. Every colour below is hue 212;
+   we vary lightness/saturation, never the hue. */
+:root {
+  --h: 212;
+
+  --bg: hsl(var(--h) 38% 7%);
+  --bg-2: hsl(var(--h) 40% 9%);
+  --surface: hsl(var(--h) 26% 12%);
+  --surface-hi: hsl(var(--h) 24% 16%);
+  --hair: hsl(var(--h) 22% 22%); /* the one allowed divider tone — used rarely */
+
+  --text: hsl(var(--h) 22% 93%);
+  --muted: hsl(var(--h) 15% 68%);
+  --faint: hsl(var(--h) 13% 52%);
+
+  --accent: hsl(var(--h) 70% 62%);
+  --accent-hi: hsl(var(--h) 92% 76%);
+  --on-accent: hsl(var(--h) 45% 10%);
+
+  --radius: 14px;
+  --radius-sm: 9px;
+  --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+
+  /* Shadows: soft in the dark; "pinned" (tight, with a top inner highlight) for
+     anything sitting on a coloured background so it reads attached, not floaty. */
+  --shadow: 0 14px 40px hsl(var(--h) 60% 3% / 0.5);
+  --shadow-pinned: inset 0 1px 0 hsl(var(--h) 100% 88% / 0.28),
+    0 1px 2px hsl(var(--h) 70% 4% / 0.65);
+}
+
+* {
+  box-sizing: border-box;
+}
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+}
+html,
+body {
+  /* Nothing scrolls sideways. */
+  overflow-x: hidden;
+  max-width: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: "IBM Plex Sans", system-ui, sans-serif;
+  font-weight: 400;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+/* svh so mobile browser chrome appearing/disappearing doesn't make the page jump. */
+#root {
+  min-height: 100svh;
+}
+
+/* Focus ring is sacred — present on every interactive element, never removed. */
+:focus-visible {
+  outline: 2px solid var(--accent-hi);
+  outline-offset: 3px;
+  border-radius: 5px;
+}
+
+/* Numerals: slashed zero + tabular so figures line up and read unambiguously. */
+.num {
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-feature-settings: "zero" 1, "tnum" 1, "ss01" 1;
+}
+
+/* No thin fonts on small text — anything small gets extra weight. */
+.small {
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+
+/* Highlight that sticks out past the text it marks. */
+.mark {
+  background: linear-gradient(
+    180deg,
+    hsl(var(--h) 85% 62% / 0.08) 0%,
+    hsl(var(--h) 85% 62% / 0.16) 40%,
+    hsl(var(--h) 85% 62% / 0.26) 100%
+  );
+  color: var(--accent-hi);
+  padding: 0.1em 0.38em;
+  margin: 0 -0.22em; /* background extends beyond the glyphs */
+  border-radius: 5px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

@@ -54,6 +54,11 @@ with a `REACHES` exploit-path edge only for reachable vulns) from orchestrator
 findings and exports JSON (dashboard) or Cypher (Neo4j). Process/port/cloud
 nodes attach when host context is supplied.
 
+### 4a. Investigation Dashboard  — *implemented in [`dashboard/`](../dashboard/)*
+React + Vite UI that renders the risk-ranked findings and the attack graph from
+`sentinel-orchestrate --json`. Hovering a finding traces its path; the `REACHES`
+edge is shown only for reachable vulnerabilities.
+
 ### 5. AI Investigation Assistant
 Evidence retrieval, not a chatbot. "Why is this critical?" → function, process,
 memory address, loaded module, container, call stack, CVE, EPSS, KEV — each with

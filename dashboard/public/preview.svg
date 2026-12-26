@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" font-family="'IBM Plex Sans',sans-serif">
+  <defs>
+    <!-- eased, multi-stop gradient (not a flat linear 2-stop) -->
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="hsl(212 38% 7%)"/>
+      <stop offset="38%" stop-color="hsl(212 40% 9%)"/>
+      <stop offset="72%" stop-color="hsl(212 44% 11%)"/>
+      <stop offset="100%" stop-color="hsl(212 52% 8%)"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="78%" cy="30%" r="60%">
+      <stop offset="0%" stop-color="hsl(212 85% 60% / .34)"/>
+      <stop offset="45%" stop-color="hsl(212 85% 60% / .12)"/>
+      <stop offset="100%" stop-color="hsl(212 85% 60% / 0)"/>
+    </radialGradient>
+  </defs>
+
+  <rect width="1200" height="630" fill="url(#bg)"/>
+  <rect width="1200" height="630" fill="url(#glow)"/>
+
+  <!-- node chain motif: application -> package -> cve -> reachable function -->
+  <g stroke="hsl(212 70% 62%)" stroke-width="2" fill="none" opacity=".55">
+    <path d="M250 430 C 360 430, 400 330, 520 330"/>
+    <path d="M620 330 C 720 330, 760 250, 870 250"/>
+  </g>
+  <g stroke="hsl(212 90% 72%)" stroke-width="3" fill="none">
+    <path d="M250 430 C 480 430, 640 250, 870 250"/>
+  </g>
+  <g font-family="'IBM Plex Mono',monospace" font-size="20" font-weight="600">
+    <circle cx="250" cy="430" r="12" fill="hsl(212 70% 62%)"/>
+    <rect x="455" y="305" width="130" height="50" rx="12" fill="hsl(212 30% 14%)"/>
+    <text x="520" y="336" text-anchor="middle" fill="hsl(212 20% 86%)" font-feature-settings="'zero' 1">CVE·2020</text>
+    <rect x="830" y="225" width="150" height="50" rx="12" fill="hsl(212 60% 20%)"/>
+    <text x="905" y="256" text-anchor="middle" fill="hsl(212 95% 82%)">yaml.load</text>
+  </g>
+
+  <text x="96" y="150" fill="hsl(212 22% 93%)" font-family="Fraunces,serif" font-size="92" font-weight="600">Sentinel Runtime</text>
+  <text x="100" y="210" fill="hsl(212 85% 74%)" font-size="27" font-weight="600" letter-spacing="3">RUNTIME SUPPLY-CHAIN INTELLIGENCE</text>
+  <text x="100" y="540" fill="hsl(212 16% 70%)" font-size="30" font-weight="500">loaded → vulnerable → reachable → exploitable</text>
+</svg>

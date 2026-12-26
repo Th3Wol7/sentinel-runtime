@@ -1,0 +1,178 @@
+import { useMemo } from "react";
+import { Finding, urgency } from "../data";
+
+type Kind = "app" | "pkg" | "cve" | "fn";
+type GNode = {
+  id: string;
+  kind: Kind;
+  title: string;
+  sub: string;
+  full: string;
+  x: number;
+  y: number;
+  reach?: boolean;
+};
+type GEdge = { from: string; to: string; type: "dep" | "vuln" | "infn" | "reaches" };
+
+const NODE_W = 152;
+const NODE_H = 44;
+const GAP = 16;
+const LABEL_Y = 12;
+const TOP = 30;
+const COLS: Record<Kind, number> = { app: 6, pkg: 178, cve: 350, fn: 522 };
+
+function lastSeg(s: string): string {
+  const p = s.split(".");
+  return p[p.length - 1] || s;
+}
+function firstSeg(s: string): string {
+  return s.split(".")[0] || s;
+}
+
+function layout(findings: Finding[]) {
+  const nodes = new Map<string, GNode>();
+  const edges: GEdge[] = [];
+  const add = (n: GNode) => {
+    if (!nodes.has(n.id)) nodes.set(n.id, n);
+    return n.id;
+  };
+
+  const app: GNode = { id: "app", kind: "app", title: "Application", sub: "service", full: "application", x: COLS.app, y: 0 };
+  add(app);
+
+  for (const f of findings) {
+    const pkg = add({
+      id: `pkg:${f.distribution}`,
+      kind: "pkg",
+      title: f.distribution,
+      sub: f.version,
+      full: `${f.distribution} ${f.version}`,
+      x: COLS.pkg,
+      y: 0,
+    });
+    const cve = add({
+      id: `cve:${f.cve}`,
+      kind: "cve",
+      title: f.cve,
+      sub: urgency(f.risk),
+      full: `${f.cve} — ${urgency(f.risk)} (risk ${f.risk})`,
+      x: COLS.cve,
+      y: 0,
+    });
+    edges.push({ from: app.id, to: pkg, type: "dep" });
+    edges.push({ from: pkg, to: cve, type: "vuln" });
+    for (const fn of f.functions) {
+      const fid = add({
+        id: `fn:${fn}`,
+        kind: "fn",
+        title: lastSeg(fn),
+        sub: firstSeg(fn),
+        full: fn,
+        x: COLS.fn,
+        y: 0,
+        reach: f.reachable === true,
+      });
+      edges.push({ from: cve, to: fid, type: "infn" });
+      if (f.reachable === true) edges.push({ from: app.id, to: fid, type: "reaches" });
+    }
+  }
+
+  // Vertically centre each column's stack within the tallest column.
+  const byCol: Record<Kind, GNode[]> = { app: [], pkg: [], cve: [], fn: [] };
+  for (const n of nodes.values()) byCol[n.kind].push(n);
+  const maxCount = Math.max(...Object.values(byCol).map((c) => c.length));
+  const totalH = TOP + maxCount * (NODE_H + GAP) - GAP + 10;
+  for (const col of Object.values(byCol)) {
+    const blockH = col.length * (NODE_H + GAP) - GAP;
+    const start = TOP + (totalH - TOP - 10 - blockH) / 2;
+    col.forEach((n, i) => (n.y = start + i * (NODE_H + GAP)));
+  }
+  return { nodes, edges, width: COLS.fn + NODE_W + 6, height: totalH };
+}
+
+function edgePath(a: GNode, b: GNode): string {
+  const x1 = a.x + NODE_W;
+  const y1 = a.y + NODE_H / 2;
+  const x2 = b.x;
+  const y2 = b.y + NODE_H / 2;
+  const dx = (x2 - x1) * 0.5; // smooth S-curve control handles
+  return `M${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+}
+
+export function AttackGraph({ findings, active }: { findings: Finding[]; active: string | null }) {
+  const { nodes, edges, width, height } = useMemo(() => layout(findings), [findings]);
+
+  // Which nodes/edges belong to the focused CVE's path.
+  const onNodes = useMemo(() => {
+    const s = new Set<string>();
+    if (!active) return s;
+    const f = findings.find((x) => x.cve === active);
+    if (!f) return s;
+    s.add("app");
+    s.add(`pkg:${f.distribution}`);
+    s.add(`cve:${f.cve}`);
+    for (const fn of f.functions) s.add(`fn:${fn}`);
+    return s;
+  }, [active, findings]);
+
+  if (findings.length === 0) {
+    return <p className="empty">No findings to graph.</p>;
+  }
+
+  const labels: [Kind, string][] = [
+    ["app", "APP"],
+    ["pkg", "PACKAGE"],
+    ["cve", "CVE"],
+    ["fn", "FUNCTION"],
+  ];
+
+  return (
+    <div className="graph-wrap">
+      <svg
+        className={`graph${active ? " focusing" : ""}`}
+        viewBox={`0 0 ${width} ${height}`}
+        role="img"
+        aria-label="Attack graph: application to vulnerable functions"
+      >
+        {labels.map(([k, t]) => (
+          <text key={k} className="col-label" x={COLS[k]} y={LABEL_Y}>
+            {t}
+          </text>
+        ))}
+
+        <g>
+          {edges.map((e, i) => {
+            const a = nodes.get(e.from)!;
+            const b = nodes.get(e.to)!;
+            const on = onNodes.has(e.from) && onNodes.has(e.to);
+            return (
+              <path
+                key={i}
+                className={`edge${e.type === "reaches" ? " reaches" : ""}${on ? " on" : ""}`}
+                d={edgePath(a, b)}
+              />
+            );
+          })}
+        </g>
+
+        {[...nodes.values()].map((n) => {
+          const on = onNodes.has(n.id);
+          const cls =
+            n.kind === "app" ? "node-box app" : n.reach ? "node-box reach" : "node-box";
+          return (
+            <g key={n.id} className={`node${on ? " on" : ""}`}>
+              <title>{n.full}</title>
+              <rect className={cls} x={n.x} y={n.y} width={NODE_W} height={NODE_H} rx={10} />
+              <text className="node-t" x={n.x + 13} y={n.y + 19}>
+                {n.title}
+              </text>
+              <text className="node-s" x={n.x + 13} y={n.y + 34}>
+                {n.sub}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+    </div>
+  );
+}
