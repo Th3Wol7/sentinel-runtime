@@ -53,7 +53,12 @@ def main():
     interp = runtime.value()["interpreters"]["head"]
     names = set()
     while int(interp) != 0:
-        modules = PyObjectPtr.from_pyobject_ptr(interp["modules"])
+        # <=3.10: interp.modules; >=3.11: moved into interp.imports.modules
+        try:
+            modules_ptr = interp["modules"]
+        except gdb.error:
+            modules_ptr = interp["imports"]["modules"]
+        modules = PyObjectPtr.from_pyobject_ptr(modules_ptr)
         for key, _value in modules.iteritems():
             top = str(key.proxyval(set())).split(".", 1)[0]
             if top:
