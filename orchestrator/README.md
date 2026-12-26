@@ -29,12 +29,20 @@ pip install -e ../agent -e ../reachability -e .
 ```bash
 sentinel-orchestrate --source ./app                    # scan THIS interpreter
 sentinel-orchestrate --source ./app --snapshot t.json  # a captured process
-sentinel-orchestrate --source ./app --core core.1234   # an ELF core dump
+sentinel-orchestrate --source ./app --core core.1234 --core-python python3.10-dbg
 sentinel-orchestrate --source ./app --json
 ```
 
-`--source` is the app tree analyzed for reachability. `--core` shells out to the
-Rust memory-parser (`--mp-bin`, default `sentinel-memory-parser`).
+`--source` is the app tree analyzed for reachability. For `--core`, the loaded
+module set is the **union** of two recovery sources:
+
+- Rust [`memory-parser`](../memory-parser) (`--mp-bin`) — file-backed mappings.
+- [`pycore`](../pycore) (`--core-python <python-that-made-the-core>`) — the
+  interpreter's in-memory `sys.modules`, catching modules with no file mapping.
+
+Either may be absent — a missing tool warns and is skipped; at least one must
+produce results. Verified on a real core: pycore alone recovered 105 loaded
+modules through this path.
 
 ## Example
 
@@ -56,7 +64,8 @@ pytest -q   # 3 tests: reachable high, unreachable deprioritized, no-source = un
 - Reachability's `reachable=False` means "no static path found," not proof of
   safety (see [`../reachability`](../reachability) dynamic-dispatch limits).
   When unsure, the risk score only deprioritizes — it never hides a finding.
-- The `--core` path needs the memory-parser binary built and on PATH.
+- The `--core` path uses the memory-parser binary (build it, put on PATH or
+  pass `--mp-bin`) and/or pycore (`--core-python`, needs gdb + python3-dbg).
 - Vuln `functions` come from the feed; the sample feed's symbols are
   illustrative. Real use needs a feed that maps each CVE to its vulnerable
   functions.

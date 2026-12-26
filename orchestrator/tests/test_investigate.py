@@ -55,6 +55,11 @@ def test_loaded_vulnerable_but_unreachable_is_deprioritized(tmp_path):
     assert row["risk"] < reachable_risk
 
 
+def test_merge_modules_unions_dedups_and_tolerates_none():
+    assert investigate.merge_modules(["a", "b"], ["b", "c"], None) == ["a", "b", "c"]
+    assert investigate.merge_modules(None, None) == []
+
+
 def test_without_source_reachability_is_unknown(tmp_path):
     rows = investigate.investigate(INSTALLED, LOADED, FEED, None, PKG_TO_DIST)
     assert rows[0]["reachable"] is None  # not analyzed

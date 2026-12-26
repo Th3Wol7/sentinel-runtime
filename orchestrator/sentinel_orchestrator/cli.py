@@ -2,11 +2,12 @@
 
     sentinel-orchestrate --source ./app                      # scan THIS interpreter
     sentinel-orchestrate --source ./app --snapshot t.json    # a captured process
-    sentinel-orchestrate --source ./app --core core.1234     # an ELF core dump
+    sentinel-orchestrate --source ./app --core core.1234 --core-python python3.10-dbg
     sentinel-orchestrate --source ./app --json
 
---source is the app tree used for reachability. --core shells out to the
-memory-parser (`--mp-bin`, default `sentinel-memory-parser`).
+--source is the app tree used for reachability. --core recovers loaded modules
+by unioning the Rust memory-parser (file-backed) with pycore (in-memory CPython
+sys.modules, enabled by --core-python). Either source may be absent.
 """
 from __future__ import annotations
 
@@ -24,18 +25,43 @@ from . import investigate
 _DEFAULT_FEED = Path(sentinel_agent.__file__).parent / "data" / "vulns.sample.json"
 
 
+def _agent_json(cmd: list[str], label: str) -> list[str] | None:
+    """Run a tool that prints a JSON module list; warn-and-skip on failure."""
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True)
+    except FileNotFoundError:
+        print(f"warning: {label} unavailable ({cmd[0]} not found) — skipping", file=sys.stderr)
+        return None
+    if proc.returncode != 0:
+        print(f"warning: {label} failed — skipping: {(proc.stderr or proc.stdout).strip()}", file=sys.stderr)
+        return None
+    return json.loads(proc.stdout)
+
+
+def _pycore_cli(args) -> str:
+    return args.pycore or str(Path(__file__).resolve().parents[2] / "pycore" / "cli.py")
+
+
 def _loaded_modules(args) -> list[str]:
     if args.snapshot:
         return json.loads(Path(args.snapshot).read_text(encoding="utf-8"))
     if args.core:
-        out = subprocess.run(
-            [args.mp_bin, "--core", args.core, "--format", "agent"],
-            capture_output=True,
-            text=True,
-        )
-        if out.returncode != 0:
-            raise SystemExit(f"memory-parser failed: {out.stderr.strip()}")
-        return json.loads(out.stdout)
+        # Union file-backed recovery (Rust) with in-memory CPython modules
+        # (pycore). Either may be absent; we warn and use whatever we get.
+        rust = _agent_json([args.mp_bin, "--core", args.core, "--format", "agent"], "memory-parser")
+        pyc = None
+        if args.core_python:
+            pyc = _agent_json(
+                [sys.executable, _pycore_cli(args), "--core", args.core,
+                 "--python", args.core_python, "--format", "agent"],
+                "pycore",
+            )
+        merged = investigate.merge_modules(rust, pyc)
+        if not merged:
+            raise SystemExit(
+                "no modules recovered from core — build the memory-parser or pass --core-python for pycore"
+            )
+        return merged
     return recover.current_loaded_modules()
 
 
@@ -43,8 +69,10 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="sentinel-orchestrate", description=__doc__)
     p.add_argument("--source", help="app source tree for reachability analysis")
     p.add_argument("--snapshot", help="JSON list of loaded modules from a target")
-    p.add_argument("--core", help="ELF core dump (via memory-parser)")
+    p.add_argument("--core", help="ELF core dump (unions memory-parser + pycore)")
     p.add_argument("--mp-bin", default="sentinel-memory-parser", help="memory-parser binary")
+    p.add_argument("--core-python", help="python binary that produced the core (enables pycore)")
+    p.add_argument("--pycore", help="path to pycore/cli.py (default: sibling in repo)")
     p.add_argument("--feed", default=str(_DEFAULT_FEED), help="offline vuln feed")
     p.add_argument("--json", action="store_true")
     args = p.parse_args(argv)

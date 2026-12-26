@@ -13,6 +13,15 @@ from sentinel_agent import recover, vulns
 from sentinel_reach import callgraph, reach
 
 
+def merge_modules(*lists: list[str] | None) -> list[str]:
+    """Union loaded-module lists from multiple recovery sources, de-duplicated."""
+    out: set[str] = set()
+    for lst in lists:
+        if lst:
+            out.update(lst)
+    return sorted(out)
+
+
 def investigate(
     installed: dict[str, str],
     loaded: list[str],

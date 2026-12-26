@@ -62,9 +62,11 @@ internet-facing + root + public exploit + KEV dominates a raw CVSS number.
 
 ## Integration — *[`orchestrator/`](../orchestrator/)*
 The orchestrator runs the live pipeline: recover loaded deps (agent /
-memory-parser) → match the CVE feed (agent) → check whether each vulnerable
-*function* is reachable (reachability engine) → compute the runtime risk score
-with the `reachable` verdict folded in. A loaded-but-unreachable critical CVE
+memory-parser / pycore) → match the CVE feed (agent) → check whether each
+vulnerable *function* is reachable (reachability engine) → compute the runtime
+risk score with the `reachable` verdict folded in. For a core dump it unions the
+Rust memory-parser (file-backed) with pycore (in-memory CPython `sys.modules`)
+for the most complete loaded set. A loaded-but-unreachable critical CVE
 is ranked below a loaded-and-reachable lesser one.
 
 ## Why Rust for the parser
