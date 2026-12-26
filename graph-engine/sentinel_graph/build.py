@@ -1,0 +1,59 @@
+"""Build a runtime attack graph from orchestrator findings.
+
+Spec chain: Application -> Dependency -> Loaded Module -> Vulnerable Function
+-> Exploit Path -> Affected Process -> Open Port -> Cloud Instance.
+
+We build the part grounded in data the pipeline actually produces today:
+
+    (Application) -DEPENDS_ON-> (Package) -HAS_VULNERABILITY-> (CVE)
+                                                       -IN_FUNCTION-> (Function)
+    (Application) -REACHES {risk}-> (Function)     # only when reachable
+
+The REACHES edge *is* the exploit path: it exists only for a vulnerable function
+the app can actually reach. Process / port / cloud nodes are added when that host
+context is supplied (`context=`), otherwise omitted rather than faked.
+"""
+from __future__ import annotations
+
+
+def build_graph(rows: list[dict], app: str = "application", context: dict | None = None) -> dict:
+    nodes: dict[str, dict] = {}
+    edges: list[dict] = []
+    seen_edges: set[tuple] = set()
+
+    def node(nid: str, label: str, **props) -> str:
+        nodes.setdefault(nid, {"id": nid, "label": label, **props})
+        return nid
+
+    def edge(src: str, dst: str, etype: str, **props) -> None:
+        key = (src, dst, etype)
+        if key not in seen_edges:
+            seen_edges.add(key)
+            edges.append({"source": src, "target": dst, "type": etype, **props})
+
+    app_id = node(f"app:{app}", "Application", name=app)
+
+    # Optional host context: Application -RUNS_ON-> Process -LISTENS_ON-> Port ...
+    proc_id = None
+    if context:
+        if "process" in context:
+            proc_id = node(f"proc:{context['process']}", "Process", name=str(context["process"]))
+            edge(app_id, proc_id, "RUNS_AS")
+        for port in context.get("ports", []):
+            pid = node(f"port:{port}", "Port", number=port)
+            edge(proc_id or app_id, pid, "LISTENS_ON")
+        if "cloud_instance" in context:
+            cid = node(f"cloud:{context['cloud_instance']}", "CloudInstance", id=str(context["cloud_instance"]))
+            edge(proc_id or app_id, cid, "HOSTED_ON")
+
+    for r in rows:
+        pkg = node(f"pkg:{r['distribution']}", "Package", version=r["version"], loaded=r["loaded"])
+        edge(app_id, pkg, "DEPENDS_ON")
+        cve = node(f"cve:{r['cve']}", "CVE", risk=r["risk"], reachable=r["reachable"])
+        edge(pkg, cve, "HAS_VULNERABILITY")
+        for fn in r.get("functions") or []:
+            fid = node(f"fn:{fn}", "Function", name=fn)
+            edge(cve, fid, "IN_FUNCTION")
+            if r["reachable"]:  # the exploit path: reachable vulnerable function
+                edge(app_id, fid, "REACHES", risk=r["risk"])
+    return {"nodes": list(nodes.values()), "edges": edges}

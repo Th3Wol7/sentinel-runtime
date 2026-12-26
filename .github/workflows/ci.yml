@@ -44,6 +44,20 @@ jobs:
       - run: pip install -e ./agent -e ./reachability -e ./orchestrator pytest
       - run: pytest -q orchestrator
 
+  graph-engine:
+    name: graph-engine (python)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: graph-engine
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - run: pytest -q
+
   pycore:
     name: pycore (gdb core walk)
     runs-on: ubuntu-latest

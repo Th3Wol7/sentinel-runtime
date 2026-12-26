@@ -1,0 +1,38 @@
+from sentinel_graph import build, export
+
+ROWS = [
+    {"distribution": "pyyaml", "version": "5.3", "cve": "CVE-2020-14343", "loaded": True,
+     "functions": ["yaml.load"], "reachable": True, "evidence": ["app:<module>", "yaml.load"], "risk": 100.0},
+    {"distribution": "jinja2", "version": "3.0.0", "cve": "CVE-2024-22195", "loaded": True,
+     "functions": ["jinja2.Template"], "reachable": False, "evidence": None, "risk": 40.0},
+]
+
+
+def test_graph_has_core_nodes_and_edges():
+    g = build.build_graph(ROWS, app="svc")
+    ids = {n["id"] for n in g["nodes"]}
+    assert {"app:svc", "pkg:pyyaml", "cve:CVE-2020-14343", "fn:yaml.load"} <= ids
+    types = {(e["source"], e["target"], e["type"]) for e in g["edges"]}
+    assert ("app:svc", "pkg:pyyaml", "DEPENDS_ON") in types
+    assert ("pkg:pyyaml", "cve:CVE-2020-14343", "HAS_VULNERABILITY") in types
+
+
+def test_reaches_edge_only_for_reachable_vuln():
+    g = build.build_graph(ROWS, app="svc")
+    reaches = {(e["source"], e["target"]) for e in g["edges"] if e["type"] == "REACHES"}
+    assert ("app:svc", "fn:yaml.load") in reaches  # reachable
+    assert ("app:svc", "fn:jinja2.Template") not in reaches  # not reachable -> no exploit path
+
+
+def test_context_adds_process_port_cloud():
+    g = build.build_graph(ROWS, context={"process": "gunicorn", "ports": [443], "cloud_instance": "i-abc"})
+    labels = {n["label"] for n in g["nodes"]}
+    assert {"Process", "Port", "CloudInstance"} <= labels
+
+
+def test_cypher_export_is_mergeable():
+    g = build.build_graph(ROWS, app="svc")
+    cy = export.to_cypher(g)
+    assert "MERGE (n:Application {id: \"app:svc\"})" in cy
+    assert "MERGE (a)-[r:REACHES]->(b)" in cy
+    assert cy.count(";") == len(g["nodes"]) + len(g["edges"])  # one statement each

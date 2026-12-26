@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sentinel-graph"
+version = "0.1.0"
+description = "Build a runtime attack graph from Sentinel findings; export JSON or Cypher"
+requires-python = ">=3.9"
+license = { text = "Apache-2.0" }
+dependencies = []  # stdlib only; no Neo4j driver needed to produce importable Cypher
+
+[project.scripts]
+sentinel-graph = "sentinel_graph.cli:main"
+
+[project.optional-dependencies]
+dev = ["pytest>=7"]
+
+[tool.setuptools]
+packages = ["sentinel_graph"]

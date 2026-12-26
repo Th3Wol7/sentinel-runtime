@@ -46,10 +46,13 @@ or not." The Python engine answers the static code-reachability gates (called? /
 reachable?) via an `ast` call graph; the runtime gates (internet / privilege /
 process) are host facts supplied by the agent and are future orchestration.
 
-### 4. Runtime Attack Graph (Neo4j)
+### 4. Runtime Attack Graph (Neo4j)  — *implemented in [`graph-engine/`](../graph-engine/)*
 Builds `Application → Dependency → Loaded Module → Vulnerable Function →
 Exploit Path → Affected Process → Open Port → Cloud Instance` as an interactive
-graph.
+graph. The engine builds the data-grounded core (app → package → CVE → function,
+with a `REACHES` exploit-path edge only for reachable vulns) from orchestrator
+findings and exports JSON (dashboard) or Cypher (Neo4j). Process/port/cloud
+nodes attach when host context is supplied.
 
 ### 5. AI Investigation Assistant
 Evidence retrieval, not a chatbot. "Why is this critical?" → function, process,

@@ -31,7 +31,8 @@ rest are documented skeletons being filled in. See each component's README.
 | CPython module recovery from core (gdb) | [`pycore/`](pycore/) | ✅ working, tested (CI) |
 | Reachability engine (static call-graph) | [`reachability/`](reachability/) | ✅ working, tested |
 | Orchestrator (loaded→vulnerable→reachable→risk) | [`orchestrator/`](orchestrator/) | ✅ working, tested |
-| Graph engine (Neo4j) | [`graph-engine/`](graph-engine/) | 📄 design |
+| Runtime execution tracer | [`reachability/`](reachability/) (`sentinel-trace`) | ✅ working, tested |
+| Attack graph (JSON + Neo4j Cypher) | [`graph-engine/`](graph-engine/) | ✅ working, tested |
 | Investigation dashboard (React) | [`dashboard/`](dashboard/) | 📄 design |
 | Plugins / benchmarks / paper | [`plugins/`](plugins/) · [`benchmarks/`](benchmarks/) · [`paper/`](paper/) | 📄 design |
 | Deploy (Docker / Helm) | [`docker/`](docker/) · [`helm/`](helm/) | 🧱 skeleton |
