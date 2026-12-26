@@ -27,7 +27,7 @@ rest are documented skeletons being filled in. See each component's README.
 | Component | Path | State |
 |-----------|------|-------|
 | Runtime agent (Python dep recovery + CVE correlation) | [`agent/`](agent/) | ✅ working, tested |
-| Memory parser (Rust) | [`memory-parser/`](memory-parser/) | 🧱 skeleton |
+| Memory parser (Rust) | [`memory-parser/`](memory-parser/) | ✅ working, tested (CI) |
 | Reachability engine | [`reachability/`](reachability/) | 📄 design |
 | Graph engine (Neo4j) | [`graph-engine/`](graph-engine/) | 📄 design |
 | Investigation dashboard (React) | [`dashboard/`](dashboard/) | 📄 design |

@@ -55,4 +55,7 @@ The **Runtime Risk Score** (see `agent/sentinel_agent/vulns.py`). Loaded +
 internet-facing + root + public exploit + KEV dominates a raw CVSS number.
 
 ## Why Rust for the parser
-Speed and memory safety for direct memory parsing of large dumps.
+Speed and memory safety for direct memory parsing of large dumps. Implemented in
+[`memory-parser/`](../memory-parser/): recovers loaded deps from `/proc/<pid>/maps`
+(or a saved dump) without injecting into the target, and emits a snapshot the
+agent consumes — so acquisition → recovery → CVE correlation is one pipeline.

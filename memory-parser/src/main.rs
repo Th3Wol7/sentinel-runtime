@@ -1,24 +1,146 @@
-//! Sentinel Runtime memory parser (skeleton).
+//! sentinel-memory-parser: recover loaded dependencies from a process's memory
+//! map, without injecting into it. Chosen for Rust's speed + memory safety when
+//! this grows to parsing full core dumps.
 //!
-//! Direct memory parsing of process/core-dump memory lives here; chosen for
-//! Rust's speed + memory safety. Today it only lists a process's mapped regions
-//! from /proc/<pid>/maps on Linux — enough to prove the binary builds and runs.
-//! Real memory acquisition + runtime module reconstruction is next.
+//!   sentinel-memory-parser [PID]                 # default PID: self
+//!   sentinel-memory-parser --maps FILE           # a saved /proc/<pid>/maps or dump
+//!   sentinel-memory-parser 1234 --format agent   # JSON array for `sentinel-agent scan --snapshot`
+//!   sentinel-memory-parser 1234 --format json    # full recovery object
+//!
+//! Pipeline: `sentinel-memory-parser 1234 --format agent > t.json`
+//!           `sentinel-agent scan --snapshot t.json`
 
-use std::env;
+mod maps;
+mod recover;
+
 use std::fs;
+use std::process::ExitCode;
 
-fn main() {
-    let pid = env::args().nth(1).unwrap_or_else(|| "self".to_string());
-    let path = format!("/proc/{pid}/maps");
-    match fs::read_to_string(&path) {
-        Ok(maps) => {
-            let count = maps.lines().count();
-            println!("sentinel-memory-parser: {count} mapped regions in {path}");
+enum Format {
+    Human,
+    Json,
+    Agent,
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut pid = String::from("self");
+    let mut maps_file: Option<String> = None;
+    let mut format = Format::Human;
+
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--maps" => {
+                i += 1;
+                match args.get(i) {
+                    Some(f) => maps_file = Some(f.clone()),
+                    None => return fail("--maps needs a file path"),
+                }
+            }
+            "--format" => {
+                i += 1;
+                format = match args.get(i).map(String::as_str) {
+                    Some("human") => Format::Human,
+                    Some("json") => Format::Json,
+                    Some("agent") => Format::Agent,
+                    _ => return fail("--format must be human|json|agent"),
+                };
+            }
+            "-h" | "--help" => {
+                print!("{}", HELP);
+                return ExitCode::SUCCESS;
+            }
+            other if other.starts_with('-') => return fail(&format!("unknown flag: {other}")),
+            other => pid = other.to_string(),
         }
-        Err(e) => {
-            eprintln!("sentinel-memory-parser: cannot read {path}: {e}");
-            eprintln!("(Linux only; pass a PID, e.g. `sentinel-memory-parser 1234`)");
+        i += 1;
+    }
+
+    let source = maps_file.unwrap_or_else(|| format!("/proc/{pid}/maps"));
+    let contents = match fs::read_to_string(&source) {
+        Ok(c) => c,
+        Err(e) => return fail(&format!("cannot read {source}: {e}")),
+    };
+
+    let r = recover::recover(&maps::mapped_paths(&contents));
+    match format {
+        Format::Agent => println!("{}", json_array(&r.python_top_level)),
+        Format::Json => println!("{}", full_json(&pid, &source, &r)),
+        Format::Human => print_human(&source, &r),
+    }
+    ExitCode::SUCCESS
+}
+
+fn print_human(source: &str, r: &recover::Recovered) {
+    println!("source: {source}");
+    println!(
+        "loaded: {} python top-level imports, {} shared objects, {} distributions (dist-info)",
+        r.python_top_level.len(),
+        r.shared_objects.len(),
+        r.distributions.len()
+    );
+    println!("\npython imports actually loaded in memory:");
+    for name in &r.python_top_level {
+        println!("  {name}");
+    }
+}
+
+fn fail(msg: &str) -> ExitCode {
+    eprintln!("sentinel-memory-parser: {msg}");
+    ExitCode::FAILURE
+}
+
+const HELP: &str = "sentinel-memory-parser [PID] [--maps FILE] [--format human|json|agent]\n";
+
+fn json_string(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
         }
+    }
+    out.push('"');
+    out
+}
+
+fn json_array(items: &[String]) -> String {
+    let parts: Vec<String> = items.iter().map(|s| json_string(s)).collect();
+    format!("[{}]", parts.join(","))
+}
+
+fn full_json(pid: &str, source: &str, r: &recover::Recovered) -> String {
+    format!(
+        "{{\"pid\":{},\"source\":{},\"python_top_level\":{},\"shared_objects\":{},\"distributions\":{}}}",
+        json_string(pid),
+        json_string(source),
+        json_array(&r.python_top_level),
+        json_array(&r.shared_objects),
+        json_array(&r.distributions),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn json_escapes_quotes_and_backslashes() {
+        assert_eq!(json_string("a\"b\\c"), "\"a\\\"b\\\\c\"");
+    }
+
+    #[test]
+    fn agent_format_is_a_json_string_array() {
+        assert_eq!(
+            json_array(&["requests".into(), "yaml".into()]),
+            "[\"requests\",\"yaml\"]"
+        );
     }
 }

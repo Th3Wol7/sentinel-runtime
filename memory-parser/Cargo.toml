@@ -2,7 +2,7 @@
 name = "sentinel-memory-parser"
 version = "0.1.0"
 edition = "2021"
-description = "Direct memory parsing for Sentinel Runtime (skeleton)"
+description = "Direct memory parsing for Sentinel Runtime: recover loaded deps from process memory maps"
 license = "Apache-2.0"
 
 [[bin]]
