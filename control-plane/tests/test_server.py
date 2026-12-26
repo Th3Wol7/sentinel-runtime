@@ -1,10 +1,12 @@
 """Real HTTP: control plane + the agent fleet client talking to each other."""
 import json
 import threading
+import time
 import urllib.error
 import urllib.request
 
 import pytest
+from sentinel_control import totp
 from sentinel_control.server import make_server
 from sentinel_control.store import Store
 
@@ -121,6 +123,31 @@ def test_unauthenticated_and_viewer_cannot_create_users(server):
     vtok = _call(server, "/v1/login", "POST", body={"username": "val", "password": "pw"})["token"]
     with pytest.raises(urllib.error.HTTPError) as e:
         _call(server, "/v1/users", "POST", vtok, {"username": "evil", "password": "pw", "role": "admin"})
+    assert e.value.code == 403
+
+
+def test_mfa_enrollment_then_required_at_login(server):
+    _call(server, "/v1/users", "POST", ADMIN, {"username": "mia", "password": "pw", "role": "viewer"})
+    tok = _call(server, "/v1/login", "POST", body={"username": "mia", "password": "pw"})["token"]
+    secret = _call(server, "/v1/mfa/setup", "POST", tok)["secret"]
+    _call(server, "/v1/mfa/enable", "POST", tok, {"code": totp._code_at(secret, int(time.time()) // 30)})
+
+    # Password alone no longer suffices.
+    with pytest.raises(urllib.error.HTTPError) as e:
+        _call(server, "/v1/login", "POST", body={"username": "mia", "password": "pw"})
+    assert e.value.code == 401
+
+    # Password + current code works.
+    code = totp._code_at(secret, int(time.time()) // 30)
+    assert _call(server, "/v1/login", "POST", body={"username": "mia", "password": "pw", "code": code})["role"] == "viewer"
+
+
+def test_api_key_authenticates_with_its_role(server):
+    key = _call(server, "/v1/apikeys", "POST", ADMIN, {"name": "ci", "role": "viewer"})["key"]
+    assert "agents" in _call(server, "/v1/agents", token=key)  # viewer read works
+    state = fleet.enroll(server, ENROLL, "web-01")
+    with pytest.raises(urllib.error.HTTPError) as e:
+        _call(server, f"/v1/agents/{state['agent_id']}", "DELETE", token=key)  # viewer cannot delete
     assert e.value.code == 403
 
 

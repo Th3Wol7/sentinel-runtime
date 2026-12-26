@@ -8,6 +8,7 @@ import {
   healthWord,
   listAgents,
   login,
+  MfaRequired,
   removeAgent,
   Role,
   timeAgo,
@@ -32,6 +33,8 @@ export function Fleet() {
   const [server, setServer] = useState("http://localhost:8787");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [needMfa, setNeedMfa] = useState(false);
+  const [mfaCode, setMfaCode] = useState("");
   const [agents, setAgents] = useState<Agent[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [detail, setDetail] = useState<{ agent: Agent; results: AgentReport[] } | null>(null);
@@ -77,12 +80,23 @@ export function Fleet() {
       setError("Enter the control plane address, a username, and a password.");
       return;
     }
+    if (needMfa && !mfaCode.trim()) {
+      setError("Enter the 6-digit code from your authenticator app.");
+      return;
+    }
     try {
-      setConn(await login(server.trim(), username.trim(), password));
+      setConn(await login(server.trim(), username.trim(), password, needMfa ? mfaCode.trim() : undefined));
       setPassword("");
+      setMfaCode("");
+      setNeedMfa(false);
       setError(null);
     } catch (e) {
-      setError((e as Error).message);
+      if (e instanceof MfaRequired) {
+        setNeedMfa(true);
+        setError(e.message === "mfa" ? "This account requires a verification code." : e.message);
+      } else {
+        setError((e as Error).message);
+      }
     }
   }
   function signOut() {
@@ -142,6 +156,19 @@ export function Fleet() {
                 onKeyDown={(e) => e.key === "Enter" && signIn()}
               />
             </label>
+            {needMfa && (
+              <label className="field">
+                <span className="small">Verification code</span>
+                <input
+                  className="input num"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  value={mfaCode}
+                  onChange={(e) => setMfaCode(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && signIn()}
+                />
+              </label>
+            )}
             <button className="btn" onClick={signIn}>
               Sign in
             </button>

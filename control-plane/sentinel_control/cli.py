@@ -48,7 +48,18 @@ def main(argv: list[str] | None = None) -> int:
         except ValueError:
             pass  # already exists
 
-    httpd = make_server(store, admin, enroll, args.host, args.port, args.tls_cert, args.tls_key, origins)
+    # Optional external auth: OIDC/OAuth (any provider incl. Entra ID / AD) and LDAP/AD.
+    auth = {
+        "oidc_userinfo": os.environ.get("SENTINEL_OIDC_USERINFO_URL"),
+        "oidc_admin_group": os.environ.get("SENTINEL_OIDC_ADMIN_GROUP"),
+        "oidc_groups_claim": os.environ.get("SENTINEL_OIDC_GROUPS_CLAIM", "groups"),
+        "oidc_email_claim": os.environ.get("SENTINEL_OIDC_EMAIL_CLAIM", "email"),
+        "ldap_url": os.environ.get("SENTINEL_LDAP_URL"),
+        "ldap_user_dn": os.environ.get("SENTINEL_LDAP_USER_DN", "uid={username},ou=people,dc=example,dc=com"),
+        "ldap_role": os.environ.get("SENTINEL_LDAP_ROLE", "viewer"),
+    }
+
+    httpd = make_server(store, admin, enroll, args.host, args.port, args.tls_cert, args.tls_key, origins, auth)
     scheme = "https" if args.tls_cert else "http"
     print(f"control plane listening on {scheme}://{args.host}:{args.port}")
     try:

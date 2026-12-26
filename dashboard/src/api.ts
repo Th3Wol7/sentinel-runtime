@@ -52,12 +52,27 @@ async function send(server: string, path: string, method: string, token?: string
   return parse(res);
 }
 
-export async function login(server: string, username: string, password: string): Promise<Conn> {
-  const out = (await send(server, "/v1/login", "POST", undefined, { username, password })) as {
-    token: string;
-    username: string;
-    role: Role;
-  };
+// Thrown when the account has MFA enabled and no/invalid code was supplied.
+export class MfaRequired extends Error {}
+
+export async function login(server: string, username: string, password: string, code?: string): Promise<Conn> {
+  let res: Response;
+  try {
+    res = await fetch(base(server) + "/v1/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, password, ...(code ? { code } : {}) }),
+    });
+  } catch {
+    throw new Error("Could not reach the control plane at that address.");
+  }
+  if (res.status === 401) {
+    const b = (await res.json().catch(() => ({}))) as { mfa_required?: boolean };
+    if (b.mfa_required) throw new MfaRequired(code ? "That verification code was not accepted." : "mfa");
+    throw new Error("Those credentials were not accepted.");
+  }
+  if (!res.ok) throw new Error(`The control plane returned an error (${res.status}).`);
+  const out = (await res.json()) as { token: string; username: string; role: Role };
   return { server: base(server), token: out.token, username: out.username, role: out.role };
 }
 

@@ -1,16 +1,17 @@
 """Control-plane HTTP API (stdlib http.server).
 
-Auth model:
-  - Enrollment presents the shared enroll token (header X-Enroll-Token).
-  - Agents use their per-agent bearer token from enrollment.
-  - Humans log in with username + password (`POST /v1/login`) and get a session
-    bearer token carrying their role. RBAC: `viewer` reads the fleet, `admin`
-    manages it (config, upgrade, remove, and user administration).
-  - The bootstrap admin token (SENTINEL_ADMIN_TOKEN) always acts as role=admin
-    for break-glass and seeding.
+Authn (any of):
+  - username + password  -> session token (local accounts, with optional TOTP MFA)
+  - username + password  -> session token (LDAP / Active Directory, if configured)
+  - OIDC / OAuth access token (validated via the provider's userinfo endpoint)
+  - API key (long-lived, for scripts)
+  - the bootstrap admin token (break-glass, always admin)
+  - agents use their per-agent enroll token
 
-Transport is plain HTTP by default; pass a TLS cert/key to serve HTTPS. Tokens
-and passwords are secrets, so terminate TLS in any real deployment.
+Authz: RBAC with roles viewer < admin. Every admin mutation is audited.
+
+Transport is plain HTTP by default; pass a TLS cert/key for HTTPS. Secrets go
+over the wire, so terminate TLS in any real deployment.
 """
 from __future__ import annotations
 
@@ -20,10 +21,12 @@ import re
 import ssl
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from . import ldapauth, oidc, totp
 from .store import Store, rank
 
 _AGENT_ID = r"(?P<id>[0-9a-f]{16})"
 _USER = r"(?P<name>[A-Za-z0-9._@-]+)"
+_KEY_ID = r"(?P<kid>[0-9a-f]{12})"
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -33,9 +36,10 @@ class _Handler(BaseHTTPRequestHandler):
     store: Store
     admin_token: str
     enroll_token: str
-    allowed_origins: object  # "*" or a set/list of origins
+    allowed_origins: object
+    auth: dict  # external auth config (oidc / ldap)
 
-    def log_message(self, *args):  # quiet by default
+    def log_message(self, *args):
         pass
 
     def _cors(self) -> dict:
@@ -46,7 +50,7 @@ class _Handler(BaseHTTPRequestHandler):
             return {"Access-Control-Allow-Origin": origin, "Vary": "Origin"}
         return {}
 
-    def do_OPTIONS(self):  # CORS preflight so a browser dashboard can call the API
+    def do_OPTIONS(self):
         self.send_response(204)
         for k, v in self._cors().items():
             self.send_header(k, v)
@@ -55,7 +59,6 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", "0")
         self.end_headers()
 
-    # ---- plumbing ----
     def _body(self) -> dict:
         length = int(self.headers.get("Content-Length", 0))
         if not length:
@@ -83,10 +86,23 @@ class _Handler(BaseHTTPRequestHandler):
             return None
         if hmac.compare_digest(tok, self.admin_token):
             return {"username": "root", "role": "admin"}
-        return self.store.resolve_session(tok)
+        session = self.store.resolve_session(tok)
+        if session:
+            return session
+        key = self.store.resolve_api_key(tok)
+        if key:
+            return {"username": key["username"], "role": key["role"]}
+        cfg = self.auth
+        if cfg.get("oidc_userinfo"):
+            claims = oidc.validate(tok, cfg["oidc_userinfo"])
+            if claims:
+                return {
+                    "username": oidc.principal(claims, cfg.get("oidc_email_claim", "email")),
+                    "role": oidc.role_for(claims, cfg.get("oidc_admin_group"), cfg.get("oidc_groups_claim", "groups")),
+                }
+        return None
 
     def _auth(self, min_role: str) -> dict | None:
-        """Return the principal if authorized, else send the error and return None."""
         p = self._principal()
         if not p:
             self._send(401, {"error": "authentication required"})
@@ -95,6 +111,26 @@ class _Handler(BaseHTTPRequestHandler):
             self._send(403, {"error": f"{min_role} role required"})
             return None
         return p
+
+    def _login(self) -> None:
+        body = self._body()
+        username = body.get("username", "")
+        password = body.get("password", "")
+        role = self.store.verify_user(username, password)
+        local = role is not None
+        if role is None and self.auth.get("ldap_url") and password:
+            if ldapauth.authenticate(username, password, url=self.auth["ldap_url"], user_dn=self.auth["ldap_user_dn"]):
+                role = self.auth.get("ldap_role", "viewer")
+        if not role:
+            return self._send(401, {"error": "invalid username or password"})
+        if local and self.store.mfa_enabled(username):
+            code = body.get("code")
+            if not code:
+                return self._send(401, {"error": "a verification code is required", "mfa_required": True})
+            if not totp.verify(self.store.get_user(username)["mfa_secret"], code):
+                return self._send(401, {"error": "invalid verification code", "mfa_required": True})
+        token = self.store.create_session(username, role)
+        return self._send(200, {"token": token, "username": username, "role": role})
 
     # ---- routing ----
     def do_GET(self):
@@ -108,6 +144,10 @@ class _Handler(BaseHTTPRequestHandler):
             if not self._auth("admin"):
                 return
             return self._send(200, {"users": self.store.list_users()})
+        if self.path == "/v1/apikeys":
+            if not self._auth("admin"):
+                return
+            return self._send(200, {"api_keys": self.store.list_api_keys()})
         if self.path == "/v1/audit":
             if not self._auth("admin"):
                 return
@@ -124,13 +164,33 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         if self.path == "/v1/login":
-            body = self._body()
-            username = body.get("username", "")
-            role = self.store.verify_user(username, body.get("password", ""))
-            if not role:
-                return self._send(401, {"error": "invalid username or password"})
-            token = self.store.create_session(username, role)
-            return self._send(200, {"token": token, "username": username, "role": role})
+            return self._login()
+
+        if self.path == "/v1/mfa/setup":
+            p = self._auth("viewer")
+            if not p:
+                return
+            if not self.store.get_user(p["username"]):
+                return self._send(400, {"error": "MFA is only available for local accounts"})
+            secret = totp.generate_secret()
+            self.store.set_mfa_secret(p["username"], secret)
+            return self._send(200, {"secret": secret, "otpauth_uri": totp.provisioning_uri(secret, p["username"])})
+
+        if self.path in ("/v1/mfa/enable", "/v1/mfa/disable"):
+            p = self._auth("viewer")
+            if not p:
+                return
+            u = self.store.get_user(p["username"])
+            enabling = self.path.endswith("enable")
+            if enabling and not (u and u.get("mfa_secret")):
+                return self._send(400, {"error": "run MFA setup first"})
+            if not enabling and not self.store.mfa_enabled(p["username"]):
+                return self._send(400, {"error": "MFA is not enabled"})
+            if not totp.verify(u["mfa_secret"], self._body().get("code", "")):
+                return self._send(400, {"error": "invalid verification code"})
+            self.store.enable_mfa(p["username"]) if enabling else self.store.disable_mfa(p["username"])
+            self.store.audit(p["username"], "enable_mfa" if enabling else "disable_mfa", p["username"])
+            return self._send(200, {"ok": True})
 
         if self.path == "/v1/enroll":
             if not hmac.compare_digest(self.headers.get("X-Enroll-Token", ""), self.enroll_token):
@@ -150,6 +210,18 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._send(400, {"error": str(e)})
             self.store.audit(p["username"], "create_user", body.get("username", ""))
             return self._send(201, {"ok": True})
+
+        if self.path == "/v1/apikeys":
+            p = self._auth("admin")
+            if not p:
+                return
+            body = self._body()
+            try:
+                kid, key = self.store.create_api_key(p["username"], body.get("name", "key"), body.get("role", "viewer"))
+            except ValueError as e:
+                return self._send(400, {"error": str(e)})
+            self.store.audit(p["username"], "create_api_key", kid)
+            return self._send(201, {"id": kid, "key": key})  # shown once
 
         m = re.fullmatch(rf"/v1/agents/{_AGENT_ID}/(?P<action>heartbeat|results)", self.path)
         if m:
@@ -201,6 +273,15 @@ class _Handler(BaseHTTPRequestHandler):
             self.store.remove(m["id"])
             self.store.audit(p["username"], "remove_agent", m["id"])
             return self._send(200, {"ok": True})
+        m = re.fullmatch(rf"/v1/apikeys/{_KEY_ID}", self.path)
+        if m:
+            p = self._auth("admin")
+            if not p:
+                return
+            if not self.store.delete_api_key(m["kid"]):
+                return self._send(404, {"error": "unknown api key"})
+            self.store.audit(p["username"], "delete_api_key", m["kid"])
+            return self._send(200, {"ok": True})
         m = re.fullmatch(rf"/v1/users/{_USER}", self.path)
         if m:
             p = self._auth("admin")
@@ -222,11 +303,18 @@ def make_server(
     tls_cert: str | None = None,
     tls_key: str | None = None,
     allowed_origins: object = (),
+    auth: dict | None = None,
 ) -> ThreadingHTTPServer:
     handler = type(
         "Handler",
         (_Handler,),
-        {"store": store, "admin_token": admin_token, "enroll_token": enroll_token, "allowed_origins": allowed_origins},
+        {
+            "store": store,
+            "admin_token": admin_token,
+            "enroll_token": enroll_token,
+            "allowed_origins": allowed_origins,
+            "auth": auth or {},
+        },
     )
     httpd = ThreadingHTTPServer((host, port), handler)
     if tls_cert and tls_key:

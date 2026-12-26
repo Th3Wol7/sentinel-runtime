@@ -50,6 +50,29 @@ def test_sessions_resolve_and_expire():
     assert s.resolve_session(expired) is None  # past expiry
 
 
+def test_mfa_lifecycle():
+    s = Store()
+    s.create_user("alice", "pw")
+    assert not s.mfa_enabled("alice")
+    s.set_mfa_secret("alice", "SECRET")
+    assert not s.mfa_enabled("alice")  # pending until confirmed
+    assert s.enable_mfa("alice") and s.mfa_enabled("alice")
+    assert s.get_user("alice")["mfa_secret"] == "SECRET"
+    s.disable_mfa("alice")
+    assert not s.mfa_enabled("alice") and s.get_user("alice")["mfa_secret"] is None
+
+
+def test_api_key_lifecycle():
+    s = Store()
+    s.create_user("alice", "pw", "admin")
+    kid, key = s.create_api_key("alice", "ci-runner", "viewer")
+    assert s.resolve_api_key(key) == {"username": "alice", "role": "viewer", "api_key": kid}
+    assert s.resolve_api_key("not-a-key") is None
+    assert any(k["id"] == kid for k in s.list_api_keys())
+    assert s.delete_api_key(kid)
+    assert s.resolve_api_key(key) is None
+
+
 def test_audit_records_newest_first():
     s = Store()
     s.audit("alice", "create_user", "bob")

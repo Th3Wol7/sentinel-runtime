@@ -26,20 +26,30 @@ sentinel-fleet run --interval 30      # heartbeat + periodic scan upload
 
 Enrollment stores the per-agent token in `~/.sentinel/agent.json`.
 
-## Accounts & RBAC
+## Authentication & RBAC
 
-Humans sign in with a username + password and get a session token carrying a
-role. Two roles: **viewer** reads the fleet; **admin** manages it and other
-accounts. Passwords are stored as PBKDF2-HMAC-SHA256 hashes (per-user salt).
-Every admin mutation is written to an audit log.
+A request authenticates as a principal (username + role) via any of:
 
-Seed the first admin at startup:
+| Method | How |
+|--------|-----|
+| **Local account** | username + password → session token (PBKDF2-HMAC-SHA256, per-user salt) |
+| **MFA (TOTP)** | local accounts may enroll a TOTP authenticator; then login also needs a 6-digit code |
+| **LDAP / Active Directory** | username + password bound against your directory (`SENTINEL_LDAP_URL`, `SENTINEL_LDAP_USER_DN`) |
+| **OAuth / OIDC** | the provider's access token, validated via its userinfo endpoint (`SENTINEL_OIDC_USERINFO_URL`); roles mapped from a group claim |
+| **API key** | long-lived key for scripts (admin creates it, with a role) |
+| **Bootstrap token** | `SENTINEL_ADMIN_TOKEN`, always admin, for break-glass |
+
+RBAC: **viewer** reads the fleet; **admin** manages it and accounts. Every admin
+mutation is audited.
 
 ```bash
+# local admin to sign in with
 SENTINEL_ADMIN_USER=admin SENTINEL_ADMIN_PASSWORD=... sentinel-control ...
+# optional directory / SSO
+SENTINEL_LDAP_URL=ldaps://dc.corp:636 SENTINEL_LDAP_USER_DN='{username}@corp.local' ...
+SENTINEL_OIDC_USERINFO_URL=https://accounts.google.com/.../userinfo \
+  SENTINEL_OIDC_ADMIN_GROUP=sentinel-admins ...
 ```
-
-The bootstrap `SENTINEL_ADMIN_TOKEN` still works as role=admin for break-glass.
 
 ## API
 
@@ -69,8 +79,9 @@ removal (revokes token, signals the agent to deregister).
 ## Tests
 
 ```bash
-pytest -q   # registry, accounts/RBAC/sessions/audit, and a real HTTP lifecycle
-            # (agent client + login + role enforcement) — 18 tests
+pytest -q   # 31: registry, accounts/RBAC/sessions/audit, TOTP MFA, API keys,
+            # LDAP simple-bind (mock directory), OIDC (mock userinfo), and a real
+            # HTTP lifecycle driven by the agent client + login + role enforcement
 ```
 
 ## Known limits

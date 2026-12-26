@@ -59,7 +59,8 @@ class Store:
               agent_id TEXT, ts REAL, payload TEXT
             );
             CREATE TABLE IF NOT EXISTS users (
-              username TEXT PRIMARY KEY, salt TEXT, pw_hash TEXT, role TEXT, created_at REAL
+              username TEXT PRIMARY KEY, salt TEXT, pw_hash TEXT, role TEXT, created_at REAL,
+              mfa_secret TEXT, mfa_enabled INTEGER DEFAULT 0
             );
             CREATE TABLE IF NOT EXISTS sessions (
               token_hash TEXT PRIMARY KEY, username TEXT, role TEXT, expires REAL
@@ -67,8 +68,21 @@ class Store:
             CREATE TABLE IF NOT EXISTS audit (
               id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, actor TEXT, action TEXT, target TEXT
             );
+            CREATE TABLE IF NOT EXISTS api_keys (
+              id TEXT PRIMARY KEY, key_hash TEXT, name TEXT, role TEXT, owner TEXT,
+              created_at REAL, last_used REAL
+            );
             """
         )
+        # Migrate older registries that predate the MFA columns.
+        for ddl in (
+            "ALTER TABLE users ADD COLUMN mfa_secret TEXT",
+            "ALTER TABLE users ADD COLUMN mfa_enabled INTEGER DEFAULT 0",
+        ):
+            try:
+                self._db.execute(ddl)
+            except sqlite3.OperationalError:
+                pass
         self._db.commit()
 
     # ---- users & RBAC ----
@@ -147,6 +161,73 @@ class Store:
         with self._lock:
             rows = self._db.execute("SELECT ts,actor,action,target FROM audit ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
         return [dict(r) for r in rows]
+
+    # ---- MFA (TOTP) ----
+    def get_user(self, username: str) -> dict | None:
+        with self._lock:
+            row = self._db.execute("SELECT * FROM users WHERE username=?", (username,)).fetchone()
+        return dict(row) if row else None
+
+    def set_mfa_secret(self, username: str, secret: str) -> bool:
+        with self._lock:
+            cur = self._db.execute(
+                "UPDATE users SET mfa_secret=?, mfa_enabled=0 WHERE username=?", (secret, username)
+            )
+            self._db.commit()
+            return cur.rowcount > 0
+
+    def enable_mfa(self, username: str) -> bool:
+        with self._lock:
+            cur = self._db.execute(
+                "UPDATE users SET mfa_enabled=1 WHERE username=? AND mfa_secret IS NOT NULL", (username,)
+            )
+            self._db.commit()
+            return cur.rowcount > 0
+
+    def disable_mfa(self, username: str) -> None:
+        with self._lock:
+            self._db.execute("UPDATE users SET mfa_enabled=0, mfa_secret=NULL WHERE username=?", (username,))
+            self._db.commit()
+
+    def mfa_enabled(self, username: str) -> bool:
+        u = self.get_user(username)
+        return bool(u and u.get("mfa_enabled"))
+
+    # ---- API keys ----
+    def create_api_key(self, owner: str, name: str, role: str = "viewer") -> tuple[str, str]:
+        if role not in ROLES:
+            raise ValueError(f"unknown role: {role}")
+        kid = secrets.token_hex(6)
+        key = f"{kid}.{secrets.token_urlsafe(32)}"
+        with self._lock:
+            self._db.execute(
+                "INSERT INTO api_keys (id,key_hash,name,role,owner,created_at,last_used) VALUES (?,?,?,?,?,?,?)",
+                (kid, _hash(key), name, role, owner, time.time(), None),
+            )
+            self._db.commit()
+        return kid, key
+
+    def resolve_api_key(self, key: str) -> dict | None:
+        with self._lock:
+            row = self._db.execute("SELECT * FROM api_keys WHERE key_hash=?", (_hash(key),)).fetchone()
+            if not row:
+                return None
+            self._db.execute("UPDATE api_keys SET last_used=? WHERE id=?", (time.time(), row["id"]))
+            self._db.commit()
+            return {"username": row["owner"], "role": row["role"], "api_key": row["id"]}
+
+    def list_api_keys(self) -> list[dict]:
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT id,name,role,owner,created_at,last_used FROM api_keys ORDER BY created_at"
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def delete_api_key(self, kid: str) -> bool:
+        with self._lock:
+            cur = self._db.execute("DELETE FROM api_keys WHERE id=?", (kid,))
+            self._db.commit()
+            return cur.rowcount > 0
 
     # ---- enrollment & auth ----
     def enroll(self, name: str, version: str) -> tuple[str, str]:
