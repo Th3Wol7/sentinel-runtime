@@ -100,7 +100,7 @@ jobs:
       - name: DaemonSet fans out across both nodes
         run: |
           set -euo pipefail
-          test "$(kubectl get nodes --no-headers | wc -l)" -eq 2
+          test "$(kubectl get nodes --no-headers | wc -l)" -eq 3
           test "$(kubectl get ds sentinel-agent -o jsonpath='{.status.desiredNumberScheduled}')" -eq 2
           kubectl rollout status ds/sentinel-agent --timeout=120s
       - name: Smoke test + helpers

@@ -1,6 +1,8 @@
-# Two nodes so the agent DaemonSet fans out (one pod per node).
+# Control-plane (tainted) + two schedulable workers, so the agent DaemonSet
+# fans out to both workers (desiredNumberScheduled == 2).
 kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4
 nodes:
   - role: control-plane
+  - role: worker
   - role: worker
