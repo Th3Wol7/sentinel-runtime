@@ -1,0 +1,7 @@
+image:
+  repository: sentinel-agent
+  tag: "0.1.0"
+  pullPolicy: IfNotPresent
+
+# How often the agent re-scans loaded runtime deps (seconds).
+scanIntervalSeconds: 300

@@ -1,0 +1,6 @@
+apiVersion: v2
+name: sentinel-runtime
+description: Sentinel Runtime agent (skeleton chart; deploys the agent as a per-node DaemonSet)
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

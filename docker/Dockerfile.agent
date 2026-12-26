@@ -1,0 +1,9 @@
+# Sentinel Runtime agent — runs the Python runtime dependency recovery CLI.
+FROM python:3.12-slim
+
+WORKDIR /app
+COPY agent/ /app/agent/
+RUN pip install --no-cache-dir /app/agent
+
+ENTRYPOINT ["sentinel-agent"]
+CMD ["scan"]

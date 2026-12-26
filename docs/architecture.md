@@ -1,0 +1,58 @@
+# Architecture
+
+```
+            Linux Agent
+                 │
+      Memory Acquisition Engine        (RAM, core dumps, container & k8s memory,
+                 │                      Python / Java / Go / Node / .NET runtimes)
+          Memory Parser (Rust)
+                 │
+   Runtime Dependency Reconstruction   (loaded / not-loaded / executed / injected)
+                 │
+    Function Reachability Analyzer     (vuln fn → called? → reachable? → internet? → priv?)
+                 │
+   CVE + EPSS + KEV Correlation Engine
+                 │
+         Risk Prioritization Engine    (Runtime Risk Score, not raw CVSS)
+                 │
+      Attack Graph Construction (Neo4j)
+                 │
+         React Investigation UI
+```
+
+## Components
+
+### 1. Memory Acquisition Engine
+Acquires memory from RAM, core dumps, container memory, Kubernetes pods, and
+language runtimes (CPython, JVM, Go, Node, .NET). Instead of `pip freeze`, it
+reconstructs everything actually resident in memory.
+
+### 2. Runtime Dependency Recovery  — *implemented in [`agent/`](../agent/)*
+Recovers hidden imports, reflection, dynamic loading, plugin systems and
+monkey-patched modules. Classifies each dependency: **Loaded / Not Loaded /
+Executed / Never Executed / Removed / Injected.** The current Python agent
+implements Loaded vs Not Loaded from live `sys.modules` (or a captured snapshot)
+mapped against installed distributions.
+
+### 3. Reachability Engine
+For each vulnerable **function** (not just library): called? reachable from the
+call graph? internet-reachable? privileged? in the current process? part of a
+viable exploit chain? Turns "library vulnerable" into "practically exploitable
+or not."
+
+### 4. Runtime Attack Graph (Neo4j)
+Builds `Application → Dependency → Loaded Module → Vulnerable Function →
+Exploit Path → Affected Process → Open Port → Cloud Instance` as an interactive
+graph.
+
+### 5. AI Investigation Assistant
+Evidence retrieval, not a chatbot. "Why is this critical?" → function, process,
+memory address, loaded module, container, call stack, CVE, EPSS, KEV — each with
+a citation back to collected evidence.
+
+### 6. Exploit Prioritization
+The **Runtime Risk Score** (see `agent/sentinel_agent/vulns.py`). Loaded +
+internet-facing + root + public exploit + KEV dominates a raw CVSS number.
+
+## Why Rust for the parser
+Speed and memory safety for direct memory parsing of large dumps.
