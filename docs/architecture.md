@@ -22,6 +22,13 @@
 
 ## Components
 
+### 0. Control Plane & Agent Fleet  — *implemented in [`control-plane/`](../control-plane/)*
+Endpoint agents enroll (auto-registration with a shared token), receive a
+per-agent bearer token, heartbeat (liveness → health), pull remote config, and
+upload scan results. Admins list fleet health, push config, queue upgrades, and
+remove agents (which revokes the token). Stdlib HTTP + SQLite, optional TLS. The
+agent client (`sentinel-fleet`) reuses the recovery in component 2.
+
 ### 1. Memory Acquisition Engine
 Acquires memory from RAM, core dumps, container memory, Kubernetes pods, and
 language runtimes (CPython, JVM, Go, Node, .NET). Instead of `pip freeze`, it

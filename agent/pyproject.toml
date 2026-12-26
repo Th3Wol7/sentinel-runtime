@@ -12,6 +12,7 @@ dependencies = []  # stdlib only by design — the agent must run anywhere with 
 
 [project.scripts]
 sentinel-agent = "sentinel_agent.cli:main"
+sentinel-fleet = "sentinel_agent.fleet:main"
 
 [project.optional-dependencies]
 dev = ["pytest>=7"]

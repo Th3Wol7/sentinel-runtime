@@ -1,0 +1,48 @@
+"""sentinel-control: run the control plane.
+
+    SENTINEL_ADMIN_TOKEN=... SENTINEL_ENROLL_TOKEN=... \
+      sentinel-control --db agents.db --host 0.0.0.0 --port 8787
+
+Tokens come from the environment so they never land in argv or logs. Pass
+--tls-cert/--tls-key to serve HTTPS.
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import secrets
+
+from .server import make_server
+from .store import Store
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="sentinel-control", description=__doc__)
+    p.add_argument("--db", default=":memory:")
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=8787)
+    p.add_argument("--tls-cert")
+    p.add_argument("--tls-key")
+    args = p.parse_args(argv)
+
+    admin = os.environ.get("SENTINEL_ADMIN_TOKEN")
+    enroll = os.environ.get("SENTINEL_ENROLL_TOKEN")
+    if not admin or not enroll:
+        admin = admin or secrets.token_urlsafe(24)
+        enroll = enroll or secrets.token_urlsafe(24)
+        print("No tokens in env; generated ephemeral ones for this run:")
+        print(f"  SENTINEL_ADMIN_TOKEN={admin}")
+        print(f"  SENTINEL_ENROLL_TOKEN={enroll}")
+
+    httpd = make_server(Store(args.db), admin, enroll, args.host, args.port, args.tls_cert, args.tls_key)
+    scheme = "https" if args.tls_cert else "http"
+    print(f"control plane listening on {scheme}://{args.host}:{args.port}")
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        httpd.shutdown()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

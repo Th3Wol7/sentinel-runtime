@@ -27,6 +27,7 @@ rest are documented skeletons being filled in. See each component's README.
 | Component | Path | State |
 |-----------|------|-------|
 | Runtime agent (Python dep recovery + CVE correlation) | [`agent/`](agent/) | ✅ working, tested |
+| Control plane + agent fleet (enroll/heartbeat/config/results) | [`control-plane/`](control-plane/) | ✅ working, tested |
 | Memory parser (Rust) | [`memory-parser/`](memory-parser/) | ✅ working, tested (CI) |
 | CPython module recovery from core (gdb) | [`pycore/`](pycore/) | ✅ working, tested (CI) |
 | Reachability engine (static call-graph) | [`reachability/`](reachability/) | ✅ working, tested |
