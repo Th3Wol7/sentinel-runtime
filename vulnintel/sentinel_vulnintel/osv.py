@@ -9,6 +9,8 @@ from __future__ import annotations
 import json
 import urllib.request
 
+from . import version
+
 # Our ecosystem labels -> the names OSV expects.
 OSV_ECOSYSTEM = {
     "PyPI": "PyPI",
@@ -20,20 +22,8 @@ OSV_ECOSYSTEM = {
 }
 
 
-def _vtuple(v: str) -> tuple[int, ...]:
-    # shortcut: numeric dotted compare after stripping a leading 'v' and any
-    # pre-release suffix; good across PyPI/Go/npm/NuGet, upgrade to per-ecosystem
-    # ordering (semver, Maven) if a feed needs it.
-    v = v.lstrip("vV").split("-")[0].split("+")[0]
-    out = []
-    for piece in v.split("."):
-        num = "".join(c for c in piece if c.isdigit())
-        out.append(int(num) if num else 0)
-    return tuple(out)
-
-
-def _below(version: str, fixed: str) -> bool:
-    return _vtuple(version) < _vtuple(fixed)
+def _below(ver: str, fixed: str) -> bool:
+    return version.less(ver, fixed)
 
 
 def match_offline(name: str, version: str, ecosystem: str, feed: dict) -> list[dict]:

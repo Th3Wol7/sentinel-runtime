@@ -65,6 +65,25 @@ def test_without_source_reachability_is_unknown(tmp_path):
     assert rows[0]["reachable"] is None  # not analyzed
 
 
+def test_business_criticality_changes_risk():
+    base = investigate.vulns.risk_score("MEDIUM", True, 0.1, False)
+    crit = investigate.vulns.risk_score("MEDIUM", True, 0.1, False, None, {"criticality": "critical"})
+    low = investigate.vulns.risk_score("MEDIUM", True, 0.1, False, None, {"criticality": "low"})
+    assert crit > base > low
+
+
+def test_multi_ecosystem_components_merge_into_the_view(tmp_path):
+    (tmp_path / "app.py").write_text(REACHES_YAML_LOAD)
+    comp_feed = {"npm": {"lodash": [{"id": "CVE-2021-23337", "fixed": "4.17.21", "severity": "HIGH"}]}}
+    rows = investigate.investigate(
+        INSTALLED, LOADED, FEED, str(tmp_path), PKG_TO_DIST,
+        components=[{"name": "lodash", "version": "4.17.20", "ecosystem": "npm"}],
+        comp_feed=comp_feed,
+    )
+    npm = [r for r in rows if r.get("ecosystem") == "npm"]
+    assert npm and npm[0]["cve"] == "CVE-2021-23337"  # Node dependency now in the ranked view
+
+
 def test_host_context_raises_risk(tmp_path):
     (tmp_path / "app.py").write_text(NEVER_CALLS_YAML_LOAD)  # reachable=False -> deprioritized
     base = investigate.investigate(INSTALLED, LOADED, FEED, str(tmp_path), PKG_TO_DIST)[0]

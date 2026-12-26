@@ -16,7 +16,12 @@ context is supplied (`context=`), otherwise omitted rather than faked.
 from __future__ import annotations
 
 
-def build_graph(rows: list[dict], app: str = "application", context: dict | None = None) -> dict:
+_PROCESS_EVENTS = {"process_created", "process_terminated", "privilege_escalation", "file_opened", "user_login"}
+
+
+def build_graph(
+    rows: list[dict], app: str = "application", context: dict | None = None, events: list[dict] | None = None
+) -> dict:
     nodes: dict[str, dict] = {}
     edges: list[dict] = []
     seen_edges: set[tuple] = set()
@@ -45,6 +50,23 @@ def build_graph(rows: list[dict], app: str = "application", context: dict | None
         if "cloud_instance" in context:
             cid = node(f"cloud:{context['cloud_instance']}", "CloudInstance", id=str(context["cloud_instance"]))
             edge(proc_id or app_id, cid, "HOSTED_ON")
+
+    # Process tree + network graph from timeline events.
+    for e in events or []:
+        kind, subject = e.get("kind"), e.get("subject", "")
+        pid = subject.split(":", 1)[0]
+        if kind in _PROCESS_EVENTS:
+            proc = node(f"proc:{pid}", "Process", name=subject)
+            detail = e.get("detail", "") or ""
+            if detail.startswith("ppid="):
+                ppid = detail[5:].split()[0]
+                edge(node(f"proc:{ppid}", "Process", name=ppid), proc, "PARENT_OF")
+            if kind == "privilege_escalation":
+                edge(proc, app_id, "ESCALATED_ON")
+        elif kind == "network_connection":
+            proc = node(f"proc:{pid}", "Process", name=subject)
+            conn = node(f"net:{e.get('detail', '')}", "Connection", endpoint=e.get("detail", ""))
+            edge(proc, conn, "CONNECTS_TO")
 
     for r in rows:
         pkg = node(f"pkg:{r['distribution']}", "Package", version=r["version"], loaded=r["loaded"])

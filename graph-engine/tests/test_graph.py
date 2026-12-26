@@ -24,6 +24,21 @@ def test_reaches_edge_only_for_reachable_vuln():
     assert ("app:svc", "fn:jinja2.Template") not in reaches  # not reachable -> no exploit path
 
 
+def test_events_build_process_tree_and_network():
+    events = [
+        {"kind": "process_created", "subject": "20:bash", "detail": "ppid=10"},
+        {"kind": "network_connection", "subject": "20:bash", "detail": "tcp 203.0.113.9:443"},
+        {"kind": "privilege_escalation", "subject": "20:bash", "detail": "euid 1000 -> 0"},
+    ]
+    g = build.build_graph(ROWS, app="svc", events=events)
+    types = {(e["source"], e["target"], e["type"]) for e in g["edges"]}
+    assert ("proc:10", "proc:20", "PARENT_OF") in types          # process tree
+    assert any(e["type"] == "CONNECTS_TO" for e in g["edges"])    # network graph
+    assert ("proc:20", "app:svc", "ESCALATED_ON") in types
+    labels = {n["label"] for n in g["nodes"]}
+    assert {"Process", "Connection"} <= labels
+
+
 def test_context_adds_process_port_cloud():
     g = build.build_graph(ROWS, context={"process": "gunicorn", "ports": [443], "cloud_instance": "i-abc"})
     labels = {n["label"] for n in g["nodes"]}

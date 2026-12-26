@@ -113,6 +113,8 @@ def risk_score(
             score += 10
         if context.get("privileged"):
             score += 10
+        # Business criticality of the affected asset.
+        score += {"critical": 20, "high": 10, "normal": 0, "low": -10}.get(context.get("criticality"), 0)
     return min(max(round(score, 1), 0.0), 100.0)
 
 

@@ -30,6 +30,8 @@ def investigate(
     pkg_to_dist: dict[str, list[str]] | None = None,
     executed: set[str] | None = None,
     context: dict | None = None,
+    components: list[dict] | None = None,
+    comp_feed: dict | None = None,
 ) -> list[dict]:
     classified = recover.classify(installed, loaded, pkg_to_dist)
 
@@ -79,5 +81,27 @@ def investigate(
                     ),
                 }
             )
+    # Merge multi-ecosystem components (Go/Java/.NET/Node from `runtimes`) into
+    # the same risk-ranked view, correlated and enriched by vulnintel.
+    if components:
+        from sentinel_vulnintel import correlate
+
+        for v in correlate.enrich(components, feed=comp_feed):
+            rows.append(
+                {
+                    "distribution": v["name"],
+                    "version": v["version"],
+                    "cve": v["cve"],
+                    "loaded": True,  # a recovered dependency is in use
+                    "functions": [],
+                    "reachable": None,
+                    "evidence": None,
+                    "context": context or {},
+                    "ecosystem": v["ecosystem"],
+                    "maturity": v.get("maturity"),
+                    "risk": vulns.risk_score(v["severity"], True, v["epss"], v["kev"], None, context),
+                }
+            )
+
     rows.sort(key=lambda r: r["risk"], reverse=True)
     return rows

@@ -3,7 +3,15 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
-from sentinel_vulnintel import advisories, correlate, epss, kev, osv
+from sentinel_vulnintel import advisories, correlate, epss, kev, osv, version
+
+
+def test_version_ordering_handles_multidigit_and_prereleases():
+    assert version.less("1.9.0", "1.10.0")        # multi-digit, not string compare
+    assert version.less("1.0.0-rc1", "1.0.0")     # pre-release below release
+    assert not version.less("1.0.0", "1.0.0-rc1")
+    assert version.less("v1.2", "1.2.1")          # leading v + padding
+    assert not version.less("2.0.0", "2.0.0")
 
 FEED = {
     "Go": {"github.com/pkg/errors": [{"id": "GO-2023-1", "fixed": "0.9.2", "severity": "HIGH"}]},

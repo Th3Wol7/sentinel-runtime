@@ -41,7 +41,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -e ./agent -e ./reachability -e ./orchestrator pytest
+      - run: pip install -e ./agent -e ./reachability -e ./vulnintel -e ./orchestrator pytest
       - run: pytest -q orchestrator
 
   dashboard:
