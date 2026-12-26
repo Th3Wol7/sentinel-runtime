@@ -163,13 +163,17 @@ jobs:
             --selector=app.kubernetes.io/component=controller --timeout=180s
       - name: Install chart (dashboard + ingress, no agent)
         run: |
-          helm install sentinel ./helm \
-            --set agent.enabled=false \
-            --set dashboard.enabled=true \
-            --set ingress.enabled=true \
-            --set ingress.className=nginx \
-            --set ingress.host=sentinel.local \
-            --wait --timeout 180s
+          set -euo pipefail
+          # The admission webhook endpoint lags the controller pod becoming Ready.
+          for _ in $(seq 1 40); do
+            [ -n "$(kubectl -n ingress-nginx get endpoints ingress-nginx-controller-admission -o jsonpath='{.subsets[*].addresses[*].ip}' 2>/dev/null)" ] && break || sleep 3
+          done
+          for _ in $(seq 1 5); do
+            helm upgrade --install sentinel ./helm \
+              --set agent.enabled=false --set dashboard.enabled=true \
+              --set ingress.enabled=true --set ingress.className=nginx --set ingress.host=sentinel.local \
+              --wait --timeout 180s && break || { echo "install retry"; sleep 10; }
+          done
       - name: Route test (/ -> dashboard, /healthz -> control plane)
         run: |
           set -euo pipefail
