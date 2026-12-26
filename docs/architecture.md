@@ -73,6 +73,12 @@ and privilege escalation (from diffing process-state snapshots), plus user login
 and privileged sessions (from the control-plane audit log). Snapshot diffing is
 a pure function; the live collector reads `/proc`.
 
+### 4c. Reporting  — *implemented in [`reporting/`](../reporting/)*
+Produces executive, technical, and incident reports from findings (and timeline
+events) in Markdown, HTML, CSV, and PDF — with a stdlib PDF writer so PDF export
+needs no dependency. JSON export is the orchestrator's `--json`; graph export is
+the graph engine; the control-plane API is programmatic access.
+
 ### 5. AI Investigation Assistant
 Evidence retrieval, not a chatbot. "Why is this critical?" → function, process,
 memory address, loaded module, container, call stack, CVE, EPSS, KEV — each with

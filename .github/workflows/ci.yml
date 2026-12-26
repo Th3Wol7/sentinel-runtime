@@ -212,6 +212,20 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: pytest -q
 
+  reporting:
+    name: reporting (python)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: reporting
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - run: pytest -q
+
   graph-engine:
     name: graph-engine (python)
     runs-on: ubuntu-latest
