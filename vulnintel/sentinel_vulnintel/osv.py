@@ -54,6 +54,11 @@ def parse_response(obj: dict, ecosystem: str) -> list[dict]:
                 "summary": v.get("summary", "") or (v.get("details", "")[:120]),
                 "severity": _severity(v),
                 "ecosystem": ecosystem,
+                "aliases": v.get("aliases", []) or [],
+                "references": [
+                    {"type": r.get("type", ""), "url": r.get("url", "")}
+                    for r in (v.get("references", []) or [])
+                ],
             }
         )
     return out

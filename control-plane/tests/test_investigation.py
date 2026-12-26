@@ -1,5 +1,29 @@
 """Evidence index, search, and investigation notes — no network."""
+from sentinel_control import ingest
 from sentinel_control.store import Store
+
+
+def test_mappers_turn_pipeline_output_into_evidence():
+    findings = [{"distribution": "pyyaml", "version": "5.3", "cve": "CVE-2020-14343", "risk": 100, "reachable": True, "loaded": True}]
+    events = [
+        {"kind": "privilege_escalation", "subject": "10:nginx", "detail": "euid 1000 -> 0", "host": "n1"},
+        {"kind": "module_injected", "subject": "10:nginx", "detail": "/tmp/evil.so (deleted)", "host": "n1"},
+    ]
+    comps = [{"name": "lodash", "version": "4.17.20", "ecosystem": "npm"}]
+
+    f = {e["kind"]: e for e in ingest.from_findings(findings)}
+    assert f["cve"]["key"] == "CVE-2020-14343" and f["package"]["key"] == "pyyaml 5.3"
+    ev = ingest.from_events(events)
+    assert {e["kind"] for e in ev} == {"process", "library"}
+    assert ingest.from_components(comps)[0]["key"] == "lodash 4.17.20"
+
+
+def test_batch_ingest_is_searchable():
+    s = Store()
+    items = ingest.from_findings([{"distribution": "pyyaml", "version": "5.3", "cve": "CVE-2020-14343"}])
+    assert s.add_evidence_batch("inc1", items, "orchestrator") == 2
+    assert s.search_evidence("CVE-2020", case="inc1")
+    assert s.search_evidence("pyyaml", kind="package")
 
 
 def test_evidence_search_filters_and_dedups():

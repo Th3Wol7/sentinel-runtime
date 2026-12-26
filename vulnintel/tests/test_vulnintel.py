@@ -3,7 +3,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
-from sentinel_vulnintel import correlate, epss, kev, osv
+from sentinel_vulnintel import advisories, correlate, epss, kev, osv
 
 FEED = {
     "Go": {"github.com/pkg/errors": [{"id": "GO-2023-1", "fixed": "0.9.2", "severity": "HIGH"}]},
@@ -23,7 +23,9 @@ def test_offline_matches_each_ecosystem():
 def test_osv_response_parsing():
     resp = {"vulns": [{"id": "CVE-X", "summary": "bad", "database_specific": {"severity": "critical"}}]}
     rows = osv.parse_response(resp, "Go")
-    assert rows == [{"id": "CVE-X", "summary": "bad", "severity": "CRITICAL", "ecosystem": "Go"}]
+    assert rows == [
+        {"id": "CVE-X", "summary": "bad", "severity": "CRITICAL", "ecosystem": "Go", "aliases": [], "references": []}
+    ]
 
 
 def test_epss_and_kev_parsing():
@@ -49,6 +51,44 @@ def test_enrich_multi_ecosystem_with_epss_and_kev():
     assert by_cve["CVE-2021-23337"]["kev"] is True and by_cve["CVE-2021-23337"]["epss"] == 0.9
     assert by_cve["GO-2023-1"]["ecosystem"] == "Go"
     assert rows[0]["cve"] == "CVE-2021-23337"  # KEV + high EPSS sorts first
+
+
+def test_advisories_poc_and_maturity():
+    vuln = {
+        "references": [
+            {"type": "ADVISORY", "url": "https://vendor.example/advisory/123"},
+            {"type": "FIX", "url": "https://github.com/org/repo/commit/abc"},
+            {"type": "WEB", "url": "https://www.exploit-db.com/exploits/50000"},
+        ]
+    }
+    assert advisories.advisory_links(vuln) == ["https://vendor.example/advisory/123"]
+    assert advisories.has_public_poc(vuln)                 # exploit-db link
+    assert advisories.maturity(vuln) == "poc"
+    assert advisories.maturity(vuln, kev=True) == "active"  # KEV outranks PoC
+    assert advisories.maturity({"references": []}) == "theoretical"
+
+
+def test_osv_parse_carries_references_and_aliases():
+    resp = {"vulns": [{"id": "CVE-X", "aliases": ["GHSA-aaa"], "references": [{"type": "ADVISORY", "url": "u"}]}]}
+    row = osv.parse_response(resp, "npm")[0]
+    assert row["aliases"] == ["GHSA-aaa"] and row["references"][0]["url"] == "u"
+
+
+def test_enrich_attaches_maturity_and_sorts_active_first():
+    # Online path: inject two OSV-shaped vulns via a mock server would be heavy;
+    # exercise enrich with an offline feed carrying references instead.
+    feed = {
+        "npm": {
+            "lodash": [
+                {"id": "CVE-LOW", "fixed": "9", "references": []},
+                {"id": "CVE-POC", "fixed": "9", "references": [{"type": "EXPLOIT", "url": "x"}]},
+            ]
+        }
+    }
+    rows = correlate.enrich([{"name": "lodash", "version": "1.0.0", "ecosystem": "npm"}], feed=feed, kev={"CVE-LOW"})
+    assert rows[0]["cve"] == "CVE-LOW" and rows[0]["maturity"] == "active"  # KEV first
+    poc_row = next(r for r in rows if r["cve"] == "CVE-POC")
+    assert poc_row["poc"] is True and poc_row["maturity"] == "poc"
 
 
 # --- live fetch against mock servers ---

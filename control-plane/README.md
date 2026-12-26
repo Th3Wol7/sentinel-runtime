@@ -73,9 +73,17 @@ SENTINEL_OIDC_USERINFO_URL=https://accounts.google.com/.../userinfo \
 | POST | `/v1/assist` | **viewer**+ | evidence-grounded AI answer (server-side key) |
 | GET | `/healthz` | none | liveness |
 
-Agent scans are auto-indexed as searchable evidence. `/v1/assist` runs the
-[assistant](../assistant) server-side using `SENTINEL_AI_*` env (503 if
-unconfigured), so the LLM key never reaches the browser.
+Agent scans are auto-indexed as searchable evidence. Push the rest with
+`sentinel-ingest` (maps findings → CVE/package, timeline events → process/library,
+components → package, then `POST /v1/evidence/batch`):
+
+```bash
+sentinel-ingest --server http://host:8787 --token "$ADMIN" --case inc1 \
+  --findings findings.json --events events.json --components comps.json
+```
+
+`/v1/assist` runs the [assistant](../assistant) server-side using `SENTINEL_AI_*`
+env (503 if unconfigured), so the LLM key never reaches the browser.
 
 ## Checklist coverage (Agent Management)
 

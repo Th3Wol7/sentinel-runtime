@@ -294,6 +294,11 @@ class Store:
             )
             self._db.commit()
 
+    def add_evidence_batch(self, case_id: str, items: list[dict], source: str = "") -> int:
+        for it in items:
+            self.add_evidence(case_id, it.get("kind", "note"), it.get("key", ""), it.get("data", {}), source)
+        return len(items)
+
     def search_evidence(self, q: str, kind: str | None = None, case: str | None = None, limit: int = 50) -> list[dict]:
         sql = "SELECT id,case_id,kind,key,data,source,ts FROM evidence WHERE (key LIKE ? OR data LIKE ?)"
         args: list = [f"%{q}%", f"%{q}%"]

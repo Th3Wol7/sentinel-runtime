@@ -1,7 +1,7 @@
 """Correlate components (any ecosystem) with CVEs and enrich with EPSS + KEV."""
 from __future__ import annotations
 
-from . import osv
+from . import advisories, osv
 
 
 def enrich(
@@ -22,6 +22,7 @@ def enrich(
         vulns = osv.query(name, version, ecosystem) if online else osv.match_offline(name, version, ecosystem, feed or {})
         for v in vulns:
             cve = v["id"]
+            kev_flag = cve in kev or bool(v.get("kev", False))
             rows.append(
                 {
                     "name": name,
@@ -31,10 +32,15 @@ def enrich(
                     "summary": v.get("summary", ""),
                     "severity": v.get("severity", "MEDIUM"),
                     "epss": round(epss.get(cve, float(v.get("epss", 0.0))), 4),
-                    "kev": cve in kev or bool(v.get("kev", False)),
+                    "kev": kev_flag,
+                    "advisories": advisories.advisory_links(v),
+                    "poc": advisories.has_public_poc(v),
+                    "maturity": advisories.maturity(v, kev_flag),
                 }
             )
-    rows.sort(key=lambda r: (r["kev"], r["epss"]), reverse=True)
+    # KEV first, then public-PoC, then EPSS.
+    _rank = {"active": 2, "poc": 1, "theoretical": 0}
+    rows.sort(key=lambda r: (_rank[r["maturity"]], r["epss"]), reverse=True)
     return rows
 
 

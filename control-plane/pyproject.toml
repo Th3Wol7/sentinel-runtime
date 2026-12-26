@@ -12,6 +12,7 @@ dependencies = []  # stdlib only (http.server, sqlite3, ssl)
 
 [project.scripts]
 sentinel-control = "sentinel_control.cli:main"
+sentinel-ingest = "sentinel_control.ingest_cli:main"
 
 [project.optional-dependencies]
 dev = ["pytest>=7"]

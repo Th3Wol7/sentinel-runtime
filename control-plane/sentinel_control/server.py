@@ -247,6 +247,14 @@ class _Handler(BaseHTTPRequestHandler):
             b = self._body()
             self.store.add_evidence(b.get("case", "default"), b.get("kind", "note"), b.get("key", ""), b.get("data", {}), b.get("source", p["username"]))
             return self._send(201, {"ok": True})
+        if self.path == "/v1/evidence/batch":
+            p = self._auth("admin")
+            if not p:
+                return
+            b = self._body()
+            n = self.store.add_evidence_batch(b.get("case", "default"), b.get("items", []), b.get("source", p["username"]))
+            self.store.audit(p["username"], "ingest_evidence", f"{n} items -> {b.get('case', 'default')}")
+            return self._send(201, {"ingested": n})
         if self.path == "/v1/notes":
             p = self._auth("viewer")  # any signed-in investigator can annotate
             if not p:

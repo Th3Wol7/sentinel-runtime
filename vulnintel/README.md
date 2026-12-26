@@ -22,6 +22,11 @@ sentinel-vulnintel -i comps.json --online --epss --kev --json
 | OSV.dev | CVE correlation for every ecosystem (`osv.query` / `match_offline`) |
 | FIRST EPSS | probability of exploitation in the next 30 days (`epss.fetch`) |
 | CISA KEV | CVEs confirmed exploited in the wild (`kev.fetch`) |
+| OSV references | vendor/security advisory links and public-PoC detection (`advisories`) |
+
+Each row also carries `advisories` (advisory URLs), `poc` (a public exploit was
+found), and `maturity` (`active` = KEV, `poc` = public exploit, `theoretical`),
+and rows are ranked by maturity then EPSS.
 
 These feed the agent's runtime risk score (EPSS, KEV).
 

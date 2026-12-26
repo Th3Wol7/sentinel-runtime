@@ -14,8 +14,10 @@ npm run build     # type-check + production build to dist/
 ## Views
 
 - **Analysis** — renders a bundled sample with zero backend, or **Open report**
-  loads `sentinel-orchestrate --json`. Select a vulnerability to trace its path;
-  the exploit-path edge is drawn only for reachable ones.
+  loads `sentinel-orchestrate --json`. Fast filter (press `/`) with saved views;
+  the graph **scroll-zooms and drag-pans**. Select a vulnerability to trace its
+  path; the exploit-path edge is drawn only for reachable ones. Keyboard: `1`/`2`/`3`
+  switch tabs.
 - **Investigate** — search the evidence index (processes / components /
   vulnerabilities / containers), add case notes, and ask the **AI assistant**
   (answers grounded in case evidence with citations; the LLM key stays

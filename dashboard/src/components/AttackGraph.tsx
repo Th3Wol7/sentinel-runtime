@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Finding, urgency } from "../data";
 
 type Kind = "app" | "pkg" | "cve" | "fn";
@@ -116,6 +116,38 @@ export function AttackGraph({ findings, active }: { findings: Finding[]; active:
     return s;
   }, [active, findings]);
 
+  // Pan + zoom.
+  const svgRef = useRef<SVGSVGElement>(null);
+  const [t, setT] = useState({ s: 1, x: 0, y: 0 });
+  const drag = useRef<{ x: number; y: number; tx: number; ty: number } | null>(null);
+
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    function onWheel(e: WheelEvent) {
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+      setT((p) => {
+        const s = Math.min(5, Math.max(0.4, p.s * factor));
+        const cx = width / 2;
+        const cy = height / 2;
+        return { s, x: cx - (cx - p.x) * (s / p.s), y: cy - (cy - p.y) * (s / p.s) };
+      });
+    }
+    svg.addEventListener("wheel", onWheel, { passive: false });
+    return () => svg.removeEventListener("wheel", onWheel);
+  }, [width, height]);
+
+  function onDown(e: React.MouseEvent) {
+    drag.current = { x: e.clientX, y: e.clientY, tx: t.x, ty: t.y };
+  }
+  function onMove(e: React.MouseEvent) {
+    if (!drag.current || !svgRef.current) return;
+    const k = width / svgRef.current.getBoundingClientRect().width;
+    setT((p) => ({ ...p, x: drag.current!.tx + (e.clientX - drag.current!.x) * k, y: drag.current!.ty + (e.clientY - drag.current!.y) * k }));
+  }
+  const endDrag = () => (drag.current = null);
+
   if (findings.length === 0) {
     return <p className="empty">No findings to graph.</p>;
   }
@@ -129,20 +161,31 @@ export function AttackGraph({ findings, active }: { findings: Finding[]; active:
 
   return (
     <div className="graph-wrap">
+      {(t.s !== 1 || t.x !== 0 || t.y !== 0) && (
+        <button className="btn btn-sm graph-reset" onClick={() => setT({ s: 1, x: 0, y: 0 })}>
+          Reset view
+        </button>
+      )}
       <svg
-        className={`graph${active ? " focusing" : ""}`}
+        ref={svgRef}
+        className={`graph${active ? " focusing" : ""}${drag.current ? " grabbing" : ""}`}
         viewBox={`0 0 ${width} ${height}`}
         role="img"
         aria-label="Attack graph: application to vulnerable functions"
+        onMouseDown={onDown}
+        onMouseMove={onMove}
+        onMouseUp={endDrag}
+        onMouseLeave={endDrag}
       >
-        {labels.map(([k, t]) => (
+        {labels.map(([k, lbl]) => (
           <text key={k} className="col-label" x={COLS[k]} y={LABEL_Y}>
-            {t}
+            {lbl}
           </text>
         ))}
 
-        <g>
-          {edges.map((e, i) => {
+        <g transform={`translate(${t.x} ${t.y}) scale(${t.s})`}>
+          <g>
+            {edges.map((e, i) => {
             const a = nodes.get(e.from)!;
             const b = nodes.get(e.to)!;
             const on = onNodes.has(e.from) && onNodes.has(e.to);
@@ -171,8 +214,9 @@ export function AttackGraph({ findings, active }: { findings: Finding[]; active:
                 {n.sub}
               </text>
             </g>
-          );
-        })}
+            );
+          })}
+        </g>
       </svg>
     </div>
   );

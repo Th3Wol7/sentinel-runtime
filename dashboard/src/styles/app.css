@@ -293,10 +293,26 @@
 
 /* ---- Relationship view (graph) ---- */
 .graph-wrap {
+  position: relative;
   width: 100%;
   min-width: 0;
   max-width: 100%;
   overflow: hidden;
+}
+.graph-reset {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 2;
+}
+.graph {
+  cursor: grab;
+}
+.graph.grabbing {
+  cursor: grabbing;
+}
+.filter-input {
+  max-width: 190px;
 }
 .graph {
   width: 100%;
