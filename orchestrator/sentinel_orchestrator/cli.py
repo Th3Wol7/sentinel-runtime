@@ -74,14 +74,20 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--core-python", help="python binary that produced the core (enables pycore)")
     p.add_argument("--pycore", help="path to pycore/cli.py (default: sibling in repo)")
     p.add_argument("--feed", default=str(_DEFAULT_FEED), help="offline vuln feed")
+    p.add_argument("--executed", help="JSON list of executed functions from sentinel-trace")
     p.add_argument("--json", action="store_true")
     args = p.parse_args(argv)
+
+    executed = None
+    if args.executed:
+        executed = set(json.loads(Path(args.executed).read_text(encoding="utf-8")))
 
     rows = investigate.investigate(
         recover.installed_distributions(),
         _loaded_modules(args),
         vulns.load_feed(args.feed),
         args.source,
+        executed=executed,
     )
 
     if args.json:

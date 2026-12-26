@@ -63,3 +63,15 @@ def test_merge_modules_unions_dedups_and_tolerates_none():
 def test_without_source_reachability_is_unknown(tmp_path):
     rows = investigate.investigate(INSTALLED, LOADED, FEED, None, PKG_TO_DIST)
     assert rows[0]["reachable"] is None  # not analyzed
+
+
+def test_runtime_observation_overrides_static_miss(tmp_path):
+    # Statically, yaml.load is never called here — static would say unreachable.
+    (tmp_path / "app.py").write_text("import yaml\ndef d():return yaml.safe_dump({})\nd()\n")
+    rows = investigate.investigate(
+        INSTALLED, LOADED, FEED, str(tmp_path), PKG_TO_DIST, executed={"yaml.load"}
+    )
+    r = rows[0]
+    assert r["reachable"] is True
+    assert "observed" in r["evidence"][0]
+    assert r["risk"] >= 90  # runtime-confirmed vuln ranks top

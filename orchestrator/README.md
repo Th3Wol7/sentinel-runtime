@@ -30,8 +30,13 @@ pip install -e ../agent -e ../reachability -e .
 sentinel-orchestrate --source ./app                    # scan THIS interpreter
 sentinel-orchestrate --source ./app --snapshot t.json  # a captured process
 sentinel-orchestrate --source ./app --core core.1234 --core-python python3.10-dbg
+sentinel-orchestrate --source ./app --executed executed.json   # runtime evidence
 sentinel-orchestrate --source ./app --json
 ```
+
+`--executed` takes a `sentinel-trace` output (functions actually observed
+running). A runtime-observed vulnerable function is treated as definitively
+reachable, overriding the static verdict — this closes the dynamic-dispatch gap.
 
 `--source` is the app tree analyzed for reachability. For `--core`, the loaded
 module set is the **union** of two recovery sources:

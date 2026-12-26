@@ -12,6 +12,7 @@ dependencies = []  # stdlib `ast` only
 
 [project.scripts]
 sentinel-reach = "sentinel_reach.cli:main"
+sentinel-trace = "sentinel_reach.trace:main"
 
 [project.optional-dependencies]
 dev = ["pytest>=7"]

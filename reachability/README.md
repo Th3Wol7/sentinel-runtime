@@ -37,7 +37,7 @@ as the orchestrator lands.
 ## Tests
 
 ```bash
-pytest -q   # 5 tests: reachable vuln, dead-code vuln, local-chain, entry pruning, matching
+pytest -q   # 8 tests: static reachability (5), escape analysis, runtime tracer (2)
 ```
 
 ## Dynamic dispatch
@@ -51,11 +51,16 @@ Fully resolving dynamic dispatch is undecidable, so this is best-effort:
 - **Still unresolved:** `getattr(obj, name)()`, instance-method calls bound at
   runtime (`self.x()` where `x` varies), `import *`, and name reassignment. A
   target reachable only through these reads as *not reachable*.
-- **The complete fix is runtime evidence.** Static analysis guesses; a runtime
-  tracer (`sys.monitoring` / `sys.settrace`, or the memory forensics in
-  [`../memory-parser`](../memory-parser)) *observes* which functions executed.
-  Merging observed-executed with static-reachable is precise in both directions
-  and is the intended next step.
+- **The complete fix is runtime evidence — now implemented** (`sentinel-trace`).
+  It *observes* which functions executed via `sys.setprofile` (Python **and** C
+  calls), so a `getattr`-dispatched `yaml.load` that static analysis misses is
+  caught. The orchestrator treats an observed-executed function as definitively
+  reachable, overriding the static verdict.
+
+  ```bash
+  sentinel-trace ./app.py --target yaml.load      # EXECUTED: yaml.load
+  sentinel-trace ./app.py --json > executed.json  # feed the orchestrator
+  ```
 
 Treat `not reachable` as "no static path found," not proof of safety.
 

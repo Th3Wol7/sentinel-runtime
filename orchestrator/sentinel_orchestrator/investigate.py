@@ -28,6 +28,7 @@ def investigate(
     feed: dict,
     source_dir: str | None = None,
     pkg_to_dist: dict[str, list[str]] | None = None,
+    executed: set[str] | None = None,
 ) -> list[dict]:
     classified = recover.classify(installed, loaded, pkg_to_dist)
 
@@ -35,6 +36,7 @@ def investigate(
     if source_dir:
         cg = callgraph.build(source_dir)
         seen, parent = reach.reachable(cg)
+    executed = set(executed) if executed else None
 
     rows: list[dict] = []
     for item in classified:
@@ -43,7 +45,13 @@ def investigate(
             funcs = v.get("functions", [])
             reachable: bool | None = None
             evidence = None
-            if seen is not None and funcs:
+            # Runtime observation is ground truth: if we saw the function run, it
+            # is reachable, no matter what static analysis concluded.
+            if executed and funcs:
+                hit = next((fn for fn in funcs if reach.find_match(fn, executed)), None)
+                if hit:
+                    reachable, evidence = True, [f"observed executing {hit}"]
+            if reachable is None and seen is not None and funcs:
                 reachable = False
                 for fn in funcs:
                     path = reach.path_to(fn, seen, parent)
