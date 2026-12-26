@@ -9,6 +9,12 @@
 //! Core dumps are untrusted input, so every read is bounds-checked: malformed
 //! or truncated files return an `Err`, never a panic.
 
+use std::collections::HashSet;
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
+use std::path::Path;
+use std::sync::Mutex;
+
 const NT_FILE: u32 = 0x4649_4c45; // "FILE"
 const PT_NOTE: u32 = 4;
 const PT_LOAD: u32 = 1;
@@ -45,6 +51,10 @@ fn align4(n: usize) -> Option<usize> {
 /// segment contents — a heuristic that surfaces libraries/modules referenced in
 /// memory but missing from the `NT_FILE` note (e.g. dlopen'd-then-unlinked, or
 /// paths living in anonymous mappings). Noisier and slower; off by default.
+// In-memory variant (whole file in a slice). The CLI uses the streaming
+// `mapped_paths_from_core_file` below; this stays as an embeddable API and is
+// exercised by the unit tests.
+#[allow(dead_code)]
 pub fn mapped_paths_from_core(bytes: &[u8], scan_memory: bool) -> Result<Vec<String>, String> {
     if bytes.get(0..4) != Some(b"\x7fELF") {
         return Err("not an ELF file".into());
@@ -96,6 +106,7 @@ pub fn mapped_paths_from_core(bytes: &[u8], scan_memory: bool) -> Result<Vec<Str
 /// Carve path-like ASCII strings out of raw memory. Keeps only runs that start
 /// with `/` and look like a library or Python module path, so the downstream
 /// [`crate::recover`] logic can parse them the same way as `NT_FILE` paths.
+#[allow(dead_code)] // in-memory carve, used by mapped_paths_from_core + tests
 fn carve_paths(data: &[u8]) -> Vec<String> {
     let mut out = Vec::new();
     let mut run: Vec<u8> = Vec::new();
@@ -110,6 +121,7 @@ fn carve_paths(data: &[u8]) -> Vec<String> {
     out
 }
 
+#[allow(dead_code)] // pairs with carve_paths (in-memory)
 fn flush_run(run: &mut Vec<u8>, out: &mut Vec<String>) {
     if run.first() == Some(&b'/') && run.len() >= 4 {
         if let Ok(s) = std::str::from_utf8(run) {
@@ -188,6 +200,205 @@ fn parse_nt_file(desc: &[u8], is64: bool, le: bool) -> Vec<String> {
         buf = &buf[end + 1..];
     }
     out
+}
+
+// ---- streaming, from a file: scales to arbitrarily large cores ----
+//
+// `mapped_paths_from_core` loads the whole file; for a 32-64 GB core that is
+// not viable. Here we read only the ELF header, the program-header table, and
+// the (small) NT_FILE note by seeking — so NT_FILE recovery is O(header) in
+// memory and time regardless of core size. PT_LOAD carving (opt-in) streams
+// each segment in bounded chunks, optionally across threads, optionally
+// resumable via a checkpoint.
+
+struct Phdr {
+    ptype: u32,
+    offset: u64,
+    filesz: u64,
+}
+
+fn read_at(f: &mut File, off: u64, len: usize) -> Result<Vec<u8>, String> {
+    f.seek(SeekFrom::Start(off)).map_err(|e| e.to_string())?;
+    let mut b = vec![0u8; len];
+    f.read_exact(&mut b).map_err(|e| e.to_string())?;
+    Ok(b)
+}
+
+fn read_headers(f: &mut File) -> Result<(bool, bool, Vec<Phdr>), String> {
+    let h = read_at(f, 0, 64)?;
+    if h.get(0..4) != Some(b"\x7fELF") {
+        return Err("not an ELF file".into());
+    }
+    let is64 = match h.get(4) {
+        Some(2) => true,
+        Some(1) => false,
+        _ => return Err("unsupported ELF class".into()),
+    };
+    let le = match h.get(5) {
+        Some(1) => true,
+        Some(2) => false,
+        _ => return Err("unsupported ELF data encoding".into()),
+    };
+    let (phoff_o, phentsize_o, phnum_o) = if is64 { (32, 54, 56) } else { (28, 42, 44) };
+    let phoff = uword_at(&h, phoff_o, is64, le).ok_or("truncated ELF header")?;
+    let phentsize = u16_at(&h, phentsize_o, le).ok_or("truncated ELF header")? as usize;
+    let phnum = u16_at(&h, phnum_o, le).ok_or("truncated ELF header")? as usize;
+    let table = read_at(f, phoff, phentsize.checked_mul(phnum).ok_or("program header overflow")?)?;
+    let (off_o, sz_o) = if is64 { (8, 32) } else { (4, 16) };
+    let mut phdrs = Vec::with_capacity(phnum);
+    for i in 0..phnum {
+        let ph = &table[i * phentsize..i * phentsize + phentsize];
+        phdrs.push(Phdr {
+            ptype: u32_at(ph, 0, le).ok_or("truncated program header")?,
+            offset: uword_at(ph, off_o, is64, le).ok_or("truncated program header")?,
+            filesz: uword_at(ph, sz_o, is64, le).ok_or("truncated program header")?,
+        });
+    }
+    Ok((is64, le, phdrs))
+}
+
+fn flush_run_set(run: &mut Vec<u8>, out: &mut HashSet<String>) {
+    if run.first() == Some(&b'/') && run.len() >= 4 {
+        if let Ok(s) = std::str::from_utf8(run) {
+            if looks_like_lib(s) {
+                out.insert(s.to_string());
+            }
+        }
+    }
+    run.clear();
+}
+
+/// Carve path strings from one segment, reading it in bounded chunks so memory
+/// stays flat no matter how large the segment is.
+fn carve_segment(f: &mut File, off: u64, size: u64, out: &mut HashSet<String>) -> Result<(), String> {
+    f.seek(SeekFrom::Start(off)).map_err(|e| e.to_string())?;
+    let mut remaining = size;
+    let mut run: Vec<u8> = Vec::new();
+    let mut buf = vec![0u8; 1 << 20];
+    while remaining > 0 {
+        let want = remaining.min(buf.len() as u64) as usize;
+        let n = f.read(&mut buf[..want]).map_err(|e| e.to_string())?;
+        if n == 0 {
+            break;
+        }
+        remaining -= n as u64;
+        for &b in &buf[..n] {
+            if b.is_ascii_graphic() {
+                run.push(b);
+                if run.len() > 8192 {
+                    run.clear(); // paths are < PATH_MAX; cap the run
+                }
+            } else {
+                flush_run_set(&mut run, out);
+            }
+        }
+    }
+    flush_run_set(&mut run, out);
+    Ok(())
+}
+
+/// Scan PT_LOAD segments across `threads` workers, each with its own file handle.
+fn scan_loads(path: &Path, loads: &[(u64, u64)], threads: usize) -> HashSet<String> {
+    let queue = Mutex::new(loads.to_vec());
+    let results = Mutex::new(HashSet::new());
+    std::thread::scope(|s| {
+        for _ in 0..threads.max(1) {
+            s.spawn(|| {
+                let mut f = match File::open(path) {
+                    Ok(f) => f,
+                    Err(_) => return,
+                };
+                loop {
+                    let job = queue.lock().unwrap().pop();
+                    let (off, size) = match job {
+                        Some(j) => j,
+                        None => break,
+                    };
+                    let mut local = HashSet::new();
+                    let _ = carve_segment(&mut f, off, size, &mut local);
+                    results.lock().unwrap().extend(local);
+                }
+            });
+        }
+    });
+    results.into_inner().unwrap()
+}
+
+/// Resumable single-threaded scan: after each segment the checkpoint is
+/// rewritten, so an interrupted job restarts where it left off.
+fn scan_loads_resumable(path: &Path, loads: &[(u64, u64)], checkpoint: &Path) -> Result<HashSet<String>, String> {
+    let (mut done, mut found) = read_checkpoint(checkpoint);
+    let mut f = File::open(path).map_err(|e| e.to_string())?;
+    for &(off, size) in loads {
+        if done.contains(&off) {
+            continue;
+        }
+        carve_segment(&mut f, off, size, &mut found)?;
+        done.insert(off);
+        write_checkpoint(checkpoint, &done, &found)?;
+    }
+    Ok(found)
+}
+
+fn read_checkpoint(path: &Path) -> (HashSet<u64>, HashSet<String>) {
+    let mut done = HashSet::new();
+    let mut found = HashSet::new();
+    if let Ok(text) = std::fs::read_to_string(path) {
+        for line in text.lines() {
+            if let Some(rest) = line.strip_prefix("#done ") {
+                done = rest.split(',').filter_map(|x| x.parse().ok()).collect();
+            } else if !line.is_empty() {
+                found.insert(line.to_string());
+            }
+        }
+    }
+    (done, found)
+}
+
+fn write_checkpoint(path: &Path, done: &HashSet<u64>, found: &HashSet<String>) -> Result<(), String> {
+    let offsets: Vec<String> = done.iter().map(|o| o.to_string()).collect();
+    let mut text = format!("#done {}\n", offsets.join(","));
+    for p in found {
+        text.push_str(p);
+        text.push('\n');
+    }
+    std::fs::write(path, text).map_err(|e| e.to_string())
+}
+
+/// Recover mapped paths from a core file without loading the whole file.
+pub fn mapped_paths_from_core_file(
+    path: &Path,
+    scan_memory: bool,
+    threads: usize,
+    checkpoint: Option<&Path>,
+) -> Result<Vec<String>, String> {
+    let mut f = File::open(path).map_err(|e| e.to_string())?;
+    let (is64, le, phdrs) = read_headers(&mut f)?;
+
+    let mut seen = HashSet::new();
+    let mut paths = Vec::new();
+    for ph in phdrs.iter().filter(|p| p.ptype == PT_NOTE) {
+        let region = read_at(&mut f, ph.offset, ph.filesz as usize)?;
+        for p in nt_file_paths(&region, is64, le) {
+            if seen.insert(p.clone()) {
+                paths.push(p);
+            }
+        }
+    }
+
+    if scan_memory {
+        let loads: Vec<(u64, u64)> = phdrs.iter().filter(|p| p.ptype == PT_LOAD).map(|p| (p.offset, p.filesz)).collect();
+        let carved = match checkpoint {
+            Some(cp) => scan_loads_resumable(path, &loads, cp)?,
+            None => scan_loads(path, &loads, threads),
+        };
+        for p in carved {
+            if seen.insert(p.clone()) {
+                paths.push(p);
+            }
+        }
+    }
+    Ok(paths)
 }
 
 #[cfg(test)]
@@ -375,5 +586,60 @@ mod tests {
         d.extend_from_slice(&u64::MAX.to_le_bytes());
         d.extend_from_slice(&4096u64.to_le_bytes());
         assert!(parse_nt_file(&d, true, true).is_empty());
+    }
+
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static TMP: AtomicU64 = AtomicU64::new(0);
+
+    fn tmp_file(data: &[u8]) -> std::path::PathBuf {
+        let n = TMP.fetch_add(1, Ordering::Relaxed);
+        let mut p = std::env::temp_dir();
+        p.push(format!("sentinel-core-{}-{}.bin", std::process::id(), n));
+        std::fs::write(&p, data).unwrap();
+        p
+    }
+
+    #[test]
+    fn streaming_file_parser_matches_in_memory() {
+        let path = tmp_file(&LE64.note_core(&PATHS));
+        let got = mapped_paths_from_core_file(&path, false, 1, None).unwrap();
+        assert_eq!(got, PATHS);
+        std::fs::remove_file(&path).ok();
+    }
+
+    fn pt_load_core() -> Vec<u8> {
+        let note = LE64.note(&LE64.desc(&["/usr/lib/x86_64-linux-gnu/libc.so.6"]));
+        let mem = b"....\x00/tmp/venv/lib/python3.11/site-packages/stealth/__init__.py\x00....";
+        LE64.core(&[(PT_NOTE, &note), (PT_LOAD, mem)])
+    }
+
+    #[test]
+    fn multithreaded_scan_finds_pt_load_paths() {
+        let path = tmp_file(&pt_load_core());
+        let got = mapped_paths_from_core_file(&path, true, 4, None).unwrap();
+        assert!(got.iter().any(|p| p.contains("stealth")));
+        std::fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn resume_skips_already_processed_segments() {
+        let path = tmp_file(&pt_load_core());
+        let mut f = std::fs::File::open(&path).unwrap();
+        let (_, _, phdrs) = read_headers(&mut f).unwrap();
+        let load_off = phdrs.iter().find(|p| p.ptype == PT_LOAD).unwrap().offset;
+
+        let cp = tmp_file(format!("#done {}\n", load_off).as_bytes());
+        let got = mapped_paths_from_core_file(&path, true, 1, Some(&cp)).unwrap();
+        assert!(!got.iter().any(|p| p.contains("stealth"))); // segment marked done -> skipped
+
+        let fresh = tmp_file(b"");
+        let got2 = mapped_paths_from_core_file(&path, true, 1, Some(&fresh)).unwrap();
+        assert!(got2.iter().any(|p| p.contains("stealth")));
+        let saved = std::fs::read_to_string(&fresh).unwrap();
+        assert!(saved.contains("#done") && saved.contains("stealth")); // checkpoint written
+
+        for p in [&path, &cp, &fresh] {
+            std::fs::remove_file(p).ok();
+        }
     }
 }
