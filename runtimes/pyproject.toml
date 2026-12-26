@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sentinel-runtimes"
+version = "0.1.0"
+description = "Recover dependencies from Go, Java, .NET, and Node runtimes"
+requires-python = ">=3.9"
+license = { text = "Apache-2.0" }
+dependencies = []  # stdlib only
+
+[project.scripts]
+sentinel-runtimes = "sentinel_runtimes.cli:main"
+
+[project.optional-dependencies]
+dev = ["pytest>=7"]
+
+[tool.setuptools]
+packages = ["sentinel_runtimes"]

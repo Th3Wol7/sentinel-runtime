@@ -45,6 +45,12 @@ Executed / Never Executed / Removed / Injected.** The current Python agent
 implements Loaded vs Not Loaded from live `sys.modules` (or a captured snapshot)
 mapped against installed distributions.
 
+#### Multi-runtime discovery — *implemented in [`runtimes/`](../runtimes/)*
+Beyond CPython (the agent) and native shared objects (the memory-parser), the
+runtimes component recovers dependencies for **Go** (from `.go.buildinfo` in the
+binary), **Java** (classpath + mapped JARs), **.NET** (`*.deps.json`), and
+**Node** (`package-lock.json`).
+
 ### 3. Reachability Engine  — *code-reachability implemented in [`reachability/`](../reachability/)*
 For each vulnerable **function** (not just library): called? reachable from the
 call graph? internet-reachable? privileged? in the current process? part of a
