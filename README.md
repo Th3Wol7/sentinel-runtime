@@ -31,6 +31,7 @@ rest are documented skeletons being filled in. See each component's README.
 | Memory parser (Rust) | [`memory-parser/`](memory-parser/) | ✅ working, tested (CI) |
 | CPython module recovery from core (gdb) | [`pycore/`](pycore/) | ✅ working, tested (CI) |
 | Multi-runtime dep discovery (Go/Java/.NET/Node) | [`runtimes/`](runtimes/) | ✅ working, tested |
+| Vulnerability intelligence (OSV multi-eco + EPSS + KEV) | [`vulnintel/`](vulnintel/) | ✅ working, tested |
 | Reachability engine (static call-graph) | [`reachability/`](reachability/) | ✅ working, tested |
 | Orchestrator (loaded→vulnerable→reachable→risk) | [`orchestrator/`](orchestrator/) | ✅ working, tested |
 | Runtime execution tracer | [`reachability/`](reachability/) (`sentinel-trace`) | ✅ working, tested |

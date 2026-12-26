@@ -29,6 +29,7 @@ def investigate(
     source_dir: str | None = None,
     pkg_to_dist: dict[str, list[str]] | None = None,
     executed: set[str] | None = None,
+    context: dict | None = None,
 ) -> list[dict]:
     classified = recover.classify(installed, loaded, pkg_to_dist)
 
@@ -67,12 +68,14 @@ def investigate(
                     "functions": funcs,
                     "reachable": reachable,
                     "evidence": evidence,
+                    "context": context or {},
                     "risk": vulns.risk_score(
                         v.get("severity", "MEDIUM"),
                         loaded_flag,
                         v.get("epss", 0.0),
                         v.get("kev", False),
                         reachable,
+                        context,
                     ),
                 }
             )

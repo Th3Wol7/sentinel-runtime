@@ -80,13 +80,21 @@ def _osv_severity(vuln: dict) -> str:
 
 
 def risk_score(
-    severity: str, loaded: bool, epss: float, kev: bool, reachable: bool | None = None
+    severity: str,
+    loaded: bool,
+    epss: float,
+    kev: bool,
+    reachable: bool | None = None,
+    context: dict | None = None,
 ) -> float:
     """Runtime Risk Score (0-100). Loaded + KEV + high EPSS dominate CVSS alone.
 
     `reachable` is the reachability-engine verdict for the vulnerable function:
     True boosts, False (analyzed, no static path) strongly deprioritizes — this
     is the false positive the platform exists to kill. None = not analyzed.
+
+    `context` is the host situation (from `hostcontext`): an internet-exposed,
+    root, or privileged-container process is a far more attractive target.
     """
     score = _SEVERITY_BASE.get(severity.upper(), 10)
     if loaded:
@@ -98,6 +106,13 @@ def risk_score(
         score += 15
     elif reachable is False:
         score -= 25
+    if context:
+        if context.get("internet_exposed"):
+            score += 15
+        if context.get("root"):
+            score += 10
+        if context.get("privileged"):
+            score += 10
     return min(max(round(score, 1), 0.0), 100.0)
 
 

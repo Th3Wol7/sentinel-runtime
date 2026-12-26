@@ -65,6 +65,17 @@ def test_without_source_reachability_is_unknown(tmp_path):
     assert rows[0]["reachable"] is None  # not analyzed
 
 
+def test_host_context_raises_risk(tmp_path):
+    (tmp_path / "app.py").write_text(NEVER_CALLS_YAML_LOAD)  # reachable=False -> deprioritized
+    base = investigate.investigate(INSTALLED, LOADED, FEED, str(tmp_path), PKG_TO_DIST)[0]
+    exposed = investigate.investigate(
+        INSTALLED, LOADED, FEED, str(tmp_path), PKG_TO_DIST,
+        context={"internet_exposed": True, "root": True},
+    )[0]
+    assert exposed["risk"] > base["risk"]
+    assert exposed["context"]["root"] is True
+
+
 def test_runtime_observation_overrides_static_miss(tmp_path):
     # Statically, yaml.load is never called here — static would say unreachable.
     (tmp_path / "app.py").write_text("import yaml\ndef d():return yaml.safe_dump({})\nd()\n")

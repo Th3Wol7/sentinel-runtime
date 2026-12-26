@@ -75,6 +75,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--pycore", help="path to pycore/cli.py (default: sibling in repo)")
     p.add_argument("--feed", default=str(_DEFAULT_FEED), help="offline vuln feed")
     p.add_argument("--executed", help="JSON list of executed functions from sentinel-trace")
+    p.add_argument("--context", help="host-context JSON; default: collect from this host")
+    p.add_argument("--no-context", action="store_true", help="ignore host context")
     p.add_argument("--json", action="store_true")
     args = p.parse_args(argv)
 
@@ -82,12 +84,22 @@ def main(argv: list[str] | None = None) -> int:
     if args.executed:
         executed = set(json.loads(Path(args.executed).read_text(encoding="utf-8")))
 
+    if args.no_context:
+        context = None
+    elif args.context:
+        context = json.loads(Path(args.context).read_text(encoding="utf-8"))
+    else:
+        from sentinel_agent import hostcontext
+
+        context = hostcontext.collect()  # internet-exposed / root / privileged
+
     rows = investigate.investigate(
         recover.installed_distributions(),
         _loaded_modules(args),
         vulns.load_feed(args.feed),
         args.source,
         executed=executed,
+        context=context,
     )
 
     if args.json:
