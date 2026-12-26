@@ -1,0 +1,18 @@
+{{- if and .Values.controlPlane.enabled .Values.controlPlane.persistence.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ .Release.Name }}-control-data
+  labels:
+    app.kubernetes.io/name: {{ .Chart.Name }}
+    app.kubernetes.io/component: control-plane
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: {{ .Values.controlPlane.persistence.size }}
+  {{- with .Values.controlPlane.persistence.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+{{- end }}

@@ -1,19 +1,46 @@
-# Skeleton: runs the agent on every node so it can observe local runtimes.
+{{- if .Values.agent.enabled }}
+{{- $secret := .Values.controlPlane.existingSecret | default (printf "%s-control" .Release.Name) }}
+# Runs on every node; enrolls with the in-cluster control plane and reports.
 apiVersion: apps/v1
 kind: DaemonSet
 metadata:
   name: {{ .Release.Name }}-agent
+  labels:
+    app.kubernetes.io/name: {{ .Chart.Name }}
+    app.kubernetes.io/component: agent
+    app.kubernetes.io/instance: {{ .Release.Name }}
 spec:
   selector:
     matchLabels:
-      app: {{ .Release.Name }}-agent
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: agent
   template:
     metadata:
       labels:
-        app: {{ .Release.Name }}-agent
+        app.kubernetes.io/name: {{ .Chart.Name }}
+        app.kubernetes.io/component: agent
+        app.kubernetes.io/instance: {{ .Release.Name }}
     spec:
       containers:
         - name: agent
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
-          imagePullPolicy: {{ .Values.image.pullPolicy }}
-          args: ["scan", "--json"]
+          image: "{{ .Values.agent.image.repository }}:{{ .Values.agent.image.tag }}"
+          imagePullPolicy: {{ .Values.agent.image.pullPolicy }}
+          command: ["sh", "-c"]
+          args:
+            - >
+              sentinel-fleet --state /tmp/agent.json enroll
+              --server "http://{{ .Release.Name }}-control:{{ .Values.controlPlane.port }}"
+              --enroll-token "$ENROLL_TOKEN" --name "$NODE_NAME" &&
+              sentinel-fleet --state /tmp/agent.json run
+              --interval {{ .Values.agent.heartbeatSeconds }}
+          env:
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: ENROLL_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret }}
+                  key: enroll-token
+{{- end }}

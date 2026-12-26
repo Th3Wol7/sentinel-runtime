@@ -1,7 +1,38 @@
-image:
-  repository: sentinel-agent
-  tag: "0.1.0"
-  pullPolicy: IfNotPresent
+# Control plane: the server agents enroll with (Deployment + Service + Secret).
+controlPlane:
+  enabled: true
+  image:
+    repository: sentinel-control
+    tag: "0.1.0"
+    pullPolicy: IfNotPresent
+  replicas: 1
+  port: 8787
+  service:
+    type: ClusterIP
+  # Origins allowed to call the API from a browser (the dashboard). Comma-separated.
+  corsOrigins: ""
+  # Tokens: set inline, or point existingSecret at a Secret with keys
+  # admin-token / enroll-token. If left blank, strong tokens are generated at
+  # install and preserved across upgrades.
+  existingSecret: ""
+  adminToken: ""
+  enrollToken: ""
+  # SQLite agent registry. emptyDir is lost on pod restart; enable a PVC to keep
+  # the fleet across restarts.
+  persistence:
+    enabled: false
+    size: 1Gi
+    storageClass: ""
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { cpu: 500m, memory: 256Mi }
 
-# How often the agent re-scans loaded runtime deps (seconds).
-scanIntervalSeconds: 300
+# Agent: runs on every node, enrolls with the in-cluster control plane, and
+# heartbeats + reports what's loaded.
+agent:
+  enabled: true
+  image:
+    repository: sentinel-agent
+    tag: "0.1.0"
+    pullPolicy: IfNotPresent
+  heartbeatSeconds: 30

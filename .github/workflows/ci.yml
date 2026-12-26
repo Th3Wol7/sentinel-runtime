@@ -58,6 +58,22 @@ jobs:
       - run: npm ci
       - run: npm run build
 
+  helm:
+    name: helm (lint + template)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.15.4
+      - run: helm lint helm
+      - run: helm template sentinel helm > /dev/null
+      # PVC appears only when persistence is enabled.
+      - run: "! helm template sentinel helm | grep -q PersistentVolumeClaim"
+      - run: helm template sentinel helm --set controlPlane.persistence.enabled=true | grep -q PersistentVolumeClaim
+      # Disabling the agent drops the DaemonSet.
+      - run: "! helm template sentinel helm --set agent.enabled=false | grep -q 'kind: DaemonSet'"
+
   control-plane:
     name: control-plane (python)
     runs-on: ubuntu-latest

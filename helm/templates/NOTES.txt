@@ -1,0 +1,26 @@
+Sentinel Runtime is installed.
+
+{{- if .Values.controlPlane.enabled }}
+
+Control plane service (in-cluster):
+  http://{{ .Release.Name }}-control.{{ .Release.Namespace }}.svc:{{ .Values.controlPlane.port }}
+
+{{- if not .Values.controlPlane.existingSecret }}
+Read the generated tokens:
+  kubectl -n {{ .Release.Namespace }} get secret {{ .Release.Name }}-control \
+    -o jsonpath='{.data.admin-token}' | base64 -d ; echo
+{{- end }}
+
+Reach it from your machine:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ .Release.Name }}-control {{ .Values.controlPlane.port }}:{{ .Values.controlPlane.port }}
+
+Then connect the dashboard Fleet view to http://localhost:{{ .Values.controlPlane.port }}
+with the admin token above. For the browser to call the API, set
+controlPlane.corsOrigins to your dashboard origin.
+{{- end }}
+
+{{- if not .Values.controlPlane.persistence.enabled }}
+
+Note: the agent registry uses emptyDir and is lost if the control-plane pod
+restarts. Set controlPlane.persistence.enabled=true for a durable PVC.
+{{- end }}

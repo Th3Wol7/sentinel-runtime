@@ -37,7 +37,7 @@ rest are documented skeletons being filled in. See each component's README.
 | Investigation dashboard (React) | [`dashboard/`](dashboard/) | ✅ working, builds (CI) |
 | Investigation dashboard (React) | [`dashboard/`](dashboard/) | 📄 design |
 | Plugins / benchmarks / paper | [`plugins/`](plugins/) · [`benchmarks/`](benchmarks/) · [`paper/`](paper/) | 📄 design |
-| Deploy (Docker / Helm) | [`docker/`](docker/) · [`helm/`](helm/) | 🧱 skeleton |
+| Deploy (Docker / Helm) | [`docker/`](docker/) · [`helm/`](helm/) | 🟡 control plane + agent fleet (CI-linted) |
 
 ## Quick start — the working slice
 
