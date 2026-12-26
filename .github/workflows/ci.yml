@@ -75,7 +75,7 @@ jobs:
       - run: "! helm template sentinel helm --set agent.enabled=false | grep -q 'kind: DaemonSet'"
       # Ingress + dashboard render only when enabled.
       - run: "! helm template sentinel helm | grep -q 'kind: Ingress'"
-      - run: helm template sentinel helm --set dashboard.enabled=true --set ingress.enabled=true --set ingress.className=nginx | grep -q 'kind: Ingress'
+      - run: "helm template sentinel helm --set dashboard.enabled=true --set ingress.enabled=true --set ingress.className=nginx | grep -q 'kind: Ingress'"
       - run: helm template sentinel helm --set dashboard.enabled=true | grep -q sentinel-dashboard
 
   kind-e2e:
