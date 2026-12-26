@@ -31,6 +31,25 @@ kubectl get secret sentinel-control -o jsonpath='{.data.admin-token}' | base64 -
 | `controlPlane.service.type` | `ClusterIP` | set `LoadBalancer`/`NodePort` to expose |
 | `agent.enabled` | `true` | run the per-node DaemonSet |
 | `agent.heartbeatSeconds` | `30` | heartbeat interval |
+| `dashboard.enabled` | `false` | serve the static UI (nginx) in-cluster |
+| `ingress.enabled` | `false` | expose dashboard at `/` and API at `/v1`, `/healthz` |
+| `ingress.host` / `ingress.className` | `sentinel.local` / `""` | ingress host + class |
+
+## Dashboard behind an Ingress
+
+```bash
+docker build -f docker/Dockerfile.dashboard -t sentinel-dashboard:0.1.0 .
+helm install sentinel ./helm \
+  --set dashboard.enabled=true \
+  --set ingress.enabled=true --set ingress.className=nginx \
+  --set ingress.host=sentinel.example.com
+```
+
+The Ingress serves the dashboard at `/` and routes `/v1` + `/healthz` to the
+control plane, so the Fleet view calls the API **same-origin** — enter the
+ingress URL as the control-plane address, no CORS needed. (Both are verified on
+a real kind cluster in CI: PVC durability across a pod restart, token
+preservation across `helm upgrade`, and ingress routing to both services.)
 
 ## Connect the dashboard
 

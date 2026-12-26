@@ -64,10 +64,25 @@ def upload_scan(state: dict) -> None:
 
 
 def run(state: dict, interval: float, state_path: Path, scan_every: int = 10) -> None:
-    """Heartbeat loop. Honors remote commands: 'remove' deregisters, 'upgrade' is logged."""
+    """Heartbeat loop. Survives control-plane outages (retries); exits only when
+    the control plane removes this agent. Honors 'upgrade' by logging it."""
     beat = 0
     while True:
-        resp = heartbeat(state)
+        try:
+            resp = heartbeat(state)
+        except urllib.error.HTTPError as exc:
+            if exc.code == 401:
+                Path(state_path).unlink(missing_ok=True)
+                print("control plane no longer recognizes this agent; exiting")
+                return
+            print(f"heartbeat error {exc.code}; retrying")
+            time.sleep(interval)
+            continue
+        except urllib.error.URLError as exc:
+            print(f"control plane unreachable ({exc.reason}); retrying")
+            time.sleep(interval)
+            continue
+
         command = resp.get("command")
         if command and command.get("action") == "remove":
             Path(state_path).unlink(missing_ok=True)
@@ -76,7 +91,10 @@ def run(state: dict, interval: float, state_path: Path, scan_every: int = 10) ->
         if command and command.get("action") == "upgrade":
             print(f"upgrade requested to version {command.get('version')} (current {__version__})")
         if beat % scan_every == 0:
-            upload_scan(state)
+            try:
+                upload_scan(state)
+            except urllib.error.URLError:
+                pass  # transient; next cycle retries
         beat += 1
         time.sleep(interval)
 

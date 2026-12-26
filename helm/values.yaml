@@ -36,3 +36,19 @@ agent:
     tag: "0.1.0"
     pullPolicy: IfNotPresent
   heartbeatSeconds: 30
+
+# Dashboard: static UI served by nginx.
+dashboard:
+  enabled: false
+  image:
+    repository: sentinel-dashboard
+    tag: "0.1.0"
+    pullPolicy: IfNotPresent
+  replicas: 1
+
+# Ingress: serves the dashboard at / and routes the API (/v1, /healthz) to the
+# control plane, so the dashboard calls it same-origin (no CORS needed).
+ingress:
+  enabled: false
+  className: ""
+  host: sentinel.local

@@ -10,6 +10,10 @@ metadata:
     app.kubernetes.io/instance: {{ .Release.Name }}
 spec:
   replicas: {{ .Values.controlPlane.replicas }}
+  # Recreate (not rolling): a single replica on a ReadWriteOnce PVC must not have
+  # two pods trying to attach the registry volume at once.
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app.kubernetes.io/instance: {{ .Release.Name }}

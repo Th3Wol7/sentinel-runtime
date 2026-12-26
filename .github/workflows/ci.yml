@@ -73,6 +73,10 @@ jobs:
       - run: helm template sentinel helm --set controlPlane.persistence.enabled=true | grep -q PersistentVolumeClaim
       # Disabling the agent drops the DaemonSet.
       - run: "! helm template sentinel helm --set agent.enabled=false | grep -q 'kind: DaemonSet'"
+      # Ingress + dashboard render only when enabled.
+      - run: "! helm template sentinel helm | grep -q 'kind: Ingress'"
+      - run: helm template sentinel helm --set dashboard.enabled=true --set ingress.enabled=true --set ingress.className=nginx | grep -q 'kind: Ingress'
+      - run: helm template sentinel helm --set dashboard.enabled=true | grep -q sentinel-dashboard
 
   kind-e2e:
     name: kind e2e (deploy + smoke)
@@ -88,31 +92,89 @@ jobs:
           cluster_name: sentinel
       - name: Load images into kind
         run: kind load docker-image sentinel-control:0.1.0 sentinel-agent:0.1.0 --name sentinel
-      - name: Install chart
-        run: helm install sentinel ./helm --wait --timeout 180s
-      - name: Smoke test (control plane up, agent enrolls and reports)
+      - name: Install chart (durable PVC)
+        run: helm install sentinel ./helm --set controlPlane.persistence.enabled=true --wait --timeout 180s
+      - name: PVC bound
+        run: kubectl get pvc sentinel-control-data -o jsonpath='{.status.phase}' | grep -q Bound
+      - name: Smoke test + helpers
         run: |
           set -euo pipefail
-          kubectl rollout status deploy/sentinel-control --timeout=120s
+          pf() { pkill -f "port-forward svc/sentinel-control" || true; kubectl port-forward svc/sentinel-control 8787:8787 >/tmp/pf.log 2>&1 & sleep 5; }
+          agents() { curl -fsS -H "Authorization: Bearer $ADMIN" http://localhost:8787/v1/agents; }
           ADMIN=$(kubectl get secret sentinel-control -o jsonpath='{.data.admin-token}' | base64 -d)
-          kubectl port-forward svc/sentinel-control 8787:8787 >/tmp/pf.log 2>&1 &
-          sleep 5
+          echo "ADMIN=$ADMIN" >> "$GITHUB_ENV"
+          pf
           curl -fsS http://localhost:8787/healthz
           N=0
-          for _ in $(seq 1 30); do
-            N=$(curl -fsS -H "Authorization: Bearer $ADMIN" http://localhost:8787/v1/agents | jq '.agents | length')
-            echo "enrolled agents: $N"
-            [ "$N" -ge 1 ] && break || sleep 5
-          done
+          for _ in $(seq 1 30); do N=$(agents | jq '.agents | length'); echo "agents: $N"; [ "$N" -ge 1 ] && break || sleep 5; done
           [ "$N" -ge 1 ]
-          AID=$(curl -fsS -H "Authorization: Bearer $ADMIN" http://localhost:8787/v1/agents | jq -r '.agents[0].id')
-          curl -fsS -H "Authorization: Bearer $ADMIN" "http://localhost:8787/v1/agents/$AID" | jq -e '.agent.health'
+          AID=$(agents | jq -r '.agents[0].id'); echo "AID=$AID" >> "$GITHUB_ENV"
+
+          # --- Durability: the registry survives a control-plane pod restart ---
+          kubectl delete pod -l app.kubernetes.io/component=control-plane --wait=true
+          kubectl rollout status deploy/sentinel-control --timeout=120s
+          pf
+          curl -fsS -H "Authorization: Bearer $ADMIN" "http://localhost:8787/v1/agents/$AID" | jq -e --arg id "$AID" '.agent.id == $id'
+          echo "durability OK: agent $AID survived the restart"
+      - name: Upgrade preserves tokens
+        run: |
+          set -euo pipefail
+          helm upgrade sentinel ./helm --set controlPlane.persistence.enabled=true --set agent.heartbeatSeconds=45 --wait --timeout 180s
+          AFTER=$(kubectl get secret sentinel-control -o jsonpath='{.data.admin-token}' | base64 -d)
+          [ "$AFTER" = "$ADMIN" ]
+          echo "upgrade OK: admin token unchanged across helm upgrade"
       - name: Diagnostics on failure
         if: failure()
         run: |
-          kubectl get pods -o wide || true
+          kubectl get pods,pvc -o wide || true
           kubectl logs -l app.kubernetes.io/component=control-plane --tail=100 || true
           kubectl logs -l app.kubernetes.io/component=agent --tail=100 || true
+
+  kind-ingress:
+    name: kind ingress (dashboard + api routing)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build images
+        run: |
+          docker build -f docker/Dockerfile.control   -t sentinel-control:0.1.0   .
+          docker build -f docker/Dockerfile.dashboard -t sentinel-dashboard:0.1.0 .
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: sentinel
+          config: .github/kind-ingress.yaml
+      - name: Load images into kind
+        run: kind load docker-image sentinel-control:0.1.0 sentinel-dashboard:0.1.0 --name sentinel
+      - name: Install ingress-nginx
+        run: |
+          kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-v1.11.3/deploy/static/provider/kind/deploy.yaml
+          kubectl wait --namespace ingress-nginx --for=condition=ready pod \
+            --selector=app.kubernetes.io/component=controller --timeout=180s
+      - name: Install chart (dashboard + ingress, no agent)
+        run: |
+          helm install sentinel ./helm \
+            --set agent.enabled=false \
+            --set dashboard.enabled=true \
+            --set ingress.enabled=true \
+            --set ingress.className=nginx \
+            --set ingress.host=sentinel.local \
+            --wait --timeout 180s
+      - name: Route test (/ -> dashboard, /healthz -> control plane)
+        run: |
+          set -euo pipefail
+          for _ in $(seq 1 24); do
+            curl -fsS -H "Host: sentinel.local" http://localhost/healthz >/dev/null 2>&1 && break || sleep 5
+          done
+          curl -fsS -H "Host: sentinel.local" http://localhost/healthz | jq -e '.ok'
+          curl -fsS -H "Host: sentinel.local" http://localhost/ | grep -q "Sentinel Runtime"
+          echo "ingress OK: API and dashboard reachable on one host"
+      - name: Diagnostics on failure
+        if: failure()
+        run: |
+          kubectl get pods,ingress -A -o wide || true
+          kubectl logs -l app.kubernetes.io/component=dashboard --tail=60 || true
+          kubectl logs -l app.kubernetes.io/component=control-plane --tail=60 || true
+          kubectl logs -n ingress-nginx -l app.kubernetes.io/component=controller --tail=80 || true
 
   control-plane:
     name: control-plane (python)
