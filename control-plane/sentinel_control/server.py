@@ -130,6 +130,7 @@ class _Handler(BaseHTTPRequestHandler):
             if not totp.verify(self.store.get_user(username)["mfa_secret"], code):
                 return self._send(401, {"error": "invalid verification code", "mfa_required": True})
         token = self.store.create_session(username, role)
+        self.store.audit(username, "login", role)  # feeds the incident timeline
         return self._send(200, {"token": token, "username": username, "role": role})
 
     # ---- routing ----

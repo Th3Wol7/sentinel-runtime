@@ -198,6 +198,20 @@ jobs:
       - run: pip install -e ./agent -e ./control-plane pytest
       - run: pytest -q control-plane
 
+  timeline:
+    name: timeline (python)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: timeline
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - run: pytest -q
+
   graph-engine:
     name: graph-engine (python)
     runs-on: ubuntu-latest

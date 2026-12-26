@@ -66,6 +66,13 @@ React + Vite UI that renders the risk-ranked findings and the attack graph from
 `sentinel-orchestrate --json`. Hovering a finding traces its path; the `REACHES`
 edge is shown only for reachable vulnerabilities.
 
+### 4b. Timeline Reconstruction  — *implemented in [`timeline/`](../timeline/)*
+Reconstructs a time-ordered sequence of incident events: library loaded,
+process created/terminated, network connection, file opened, module injected,
+and privilege escalation (from diffing process-state snapshots), plus user login
+and privileged sessions (from the control-plane audit log). Snapshot diffing is
+a pure function; the live collector reads `/proc`.
+
 ### 5. AI Investigation Assistant
 Evidence retrieval, not a chatbot. "Why is this critical?" → function, process,
 memory address, loaded module, container, call stack, CVE, EPSS, KEV — each with
