@@ -18,8 +18,14 @@ cargo build --release
 sentinel-memory-parser                 # scan this process (/proc/self/maps)
 sentinel-memory-parser 1234            # scan PID 1234
 sentinel-memory-parser --maps dump.txt # a saved /proc/<pid>/maps
+sentinel-memory-parser --core core.1234 # an ELF core dump (crash forensics)
 sentinel-memory-parser 1234 --format json
 ```
+
+Core dumps are read via their `NT_FILE` note (the kernel's record of file-backed
+mappings), so a crashed process yields the same recovery as a live one — handy
+when the process is already gone. Works on a dump captured on any Linux box,
+regardless of the host you run the parser on.
 
 ## Pipeline with the agent
 
@@ -42,8 +48,10 @@ against them in two commands.
 
 ## Known limits (shortcuts)
 
-- Linux `/proc` + maps-format only; core-dump and Windows/macOS acquisition not
-  built yet. On non-Linux, pass a saved maps file with `--maps`.
+- Reads live processes via `/proc` (Linux) and ELF core dumps via their
+  `NT_FILE` note (any OS can parse a Linux dump). Live Windows/macOS acquisition
+  isn't built; pass a saved maps file or a core dump instead.
 - Recovers *file-backed* mappings. Purely in-memory / anonymous-mapped code
-  (some JITs, packed binaries) needs real memory-region scanning — future work.
+  (some JITs, packed binaries) needs scanning of `PT_LOAD` segment contents —
+  future work; today only the `NT_FILE` note is read.
 - Minimal hand-rolled JSON output (no serde dependency); fine for string lists.

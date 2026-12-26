@@ -1,0 +1,239 @@
+//! Recover mapped file paths from an ELF **core dump**.
+//!
+//! A core dump is an ELF file whose `PT_NOTE` segment carries an `NT_FILE`
+//! note: the kernel's record of every file-backed mapping (path + address
+//! range) at crash time — exactly the evidence `/proc/<pid>/maps` gives for a
+//! live process. We extract those paths and hand them to the same
+//! [`crate::recover`] logic, so a dump and a live process share one code path.
+//!
+//! Core dumps are untrusted input, so every read is bounds-checked: malformed
+//! or truncated files return an `Err`, never a panic.
+
+const NT_FILE: u32 = 0x4649_4c45; // "FILE"
+const PT_NOTE: u32 = 4;
+
+fn u16_at(b: &[u8], o: usize, le: bool) -> Option<u16> {
+    let s = b.get(o..o + 2)?;
+    let a = [s[0], s[1]];
+    Some(if le { u16::from_le_bytes(a) } else { u16::from_be_bytes(a) })
+}
+
+fn u32_at(b: &[u8], o: usize, le: bool) -> Option<u32> {
+    let s = b.get(o..o + 4)?;
+    let a = [s[0], s[1], s[2], s[3]];
+    Some(if le { u32::from_le_bytes(a) } else { u32::from_be_bytes(a) })
+}
+
+fn uword_at(b: &[u8], o: usize, is64: bool, le: bool) -> Option<u64> {
+    if is64 {
+        let s = b.get(o..o + 8)?;
+        let a: [u8; 8] = s.try_into().ok()?;
+        Some(if le { u64::from_le_bytes(a) } else { u64::from_be_bytes(a) })
+    } else {
+        u32_at(b, o, le).map(u64::from)
+    }
+}
+
+fn align4(n: usize) -> Option<usize> {
+    n.checked_add(3).map(|x| x & !3)
+}
+
+/// Extract mapped file paths from ELF core-dump bytes.
+pub fn mapped_paths_from_core(bytes: &[u8]) -> Result<Vec<String>, String> {
+    if bytes.get(0..4) != Some(b"\x7fELF") {
+        return Err("not an ELF file".into());
+    }
+    let is64 = match bytes.get(4) {
+        Some(2) => true,
+        Some(1) => false,
+        _ => return Err("unsupported ELF class".into()),
+    };
+    let le = match bytes.get(5) {
+        Some(1) => true,
+        Some(2) => false,
+        _ => return Err("unsupported ELF data encoding".into()),
+    };
+
+    // ELF header field offsets differ between ELF32 and ELF64.
+    let (phoff_o, phentsize_o, phnum_o) = if is64 { (32, 54, 56) } else { (28, 42, 44) };
+    let phoff = uword_at(bytes, phoff_o, is64, le).ok_or("truncated ELF header")? as usize;
+    let phentsize = u16_at(bytes, phentsize_o, le).ok_or("truncated ELF header")? as usize;
+    let phnum = u16_at(bytes, phnum_o, le).ok_or("truncated ELF header")? as usize;
+
+    let mut paths = Vec::new();
+    for i in 0..phnum {
+        let ph = phoff
+            .checked_add(i.checked_mul(phentsize).ok_or("program header overflow")?)
+            .ok_or("program header overflow")?;
+        if u32_at(bytes, ph, le).ok_or("truncated program header")? != PT_NOTE {
+            continue;
+        }
+        let (off_o, sz_o) = if is64 { (ph + 8, ph + 32) } else { (ph + 4, ph + 16) };
+        let p_offset = uword_at(bytes, off_o, is64, le).ok_or("truncated program header")? as usize;
+        let p_filesz = uword_at(bytes, sz_o, is64, le).ok_or("truncated program header")? as usize;
+        let end = p_offset.checked_add(p_filesz).ok_or("note region overflow")?;
+        let region = bytes.get(p_offset..end).ok_or("note region out of bounds")?;
+        paths.extend(nt_file_paths(region, is64, le));
+    }
+    Ok(paths)
+}
+
+/// Walk the notes in a `PT_NOTE` region, parsing any `NT_FILE` note.
+fn nt_file_paths(region: &[u8], is64: bool, le: bool) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut pos = 0usize;
+    while pos + 12 <= region.len() {
+        // namesz, descsz, type are each u32 regardless of ELF class.
+        let namesz = u32_at(region, pos, le).unwrap() as usize;
+        let descsz = u32_at(region, pos + 4, le).unwrap() as usize;
+        let ntype = u32_at(region, pos + 8, le).unwrap();
+        let (Some(name_pad), Some(desc_pad)) = (align4(namesz), align4(descsz)) else {
+            break;
+        };
+        let name = region.get(pos + 12..pos + 12 + namesz);
+        let desc_start = pos + 12 + name_pad;
+        if ntype == NT_FILE && name.is_some_and(|n| n.starts_with(b"CORE")) {
+            if let Some(desc) = region.get(desc_start..desc_start.saturating_add(descsz)) {
+                out.extend(parse_nt_file(desc, is64, le));
+            }
+        }
+        match (12usize).checked_add(name_pad).and_then(|x| x.checked_add(desc_pad)) {
+            Some(adv) if adv > 0 => pos += adv,
+            _ => break,
+        }
+    }
+    out
+}
+
+/// NT_FILE desc layout: `count`, `page_size`, then `count` × (start,end,off)
+/// address words, then `count` NUL-terminated file paths. Word size follows the
+/// ELF class.
+fn parse_nt_file(desc: &[u8], is64: bool, le: bool) -> Vec<String> {
+    let w = if is64 { 8 } else { 4 };
+    let count = match uword_at(desc, 0, is64, le) {
+        Some(c) => c as usize,
+        None => return Vec::new(),
+    };
+    let header = 2 * w;
+    let entries = match count.checked_mul(3).and_then(|x| x.checked_mul(w)) {
+        Some(v) => v,
+        None => return Vec::new(),
+    };
+    let strings_start = match header.checked_add(entries) {
+        Some(v) => v,
+        None => return Vec::new(),
+    };
+    let mut buf = match desc.get(strings_start..) {
+        Some(b) => b,
+        None => return Vec::new(),
+    };
+    let mut out = Vec::new();
+    for _ in 0..count {
+        let Some(end) = buf.iter().position(|&b| b == 0) else {
+            break;
+        };
+        if let Ok(s) = std::str::from_utf8(&buf[..end]) {
+            out.push(s.to_string());
+        }
+        buf = &buf[end + 1..];
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn desc64(paths: &[&str]) -> Vec<u8> {
+        let mut d = Vec::new();
+        d.extend_from_slice(&(paths.len() as u64).to_le_bytes()); // count
+        d.extend_from_slice(&4096u64.to_le_bytes()); // page_size
+        for i in 0..paths.len() as u64 {
+            d.extend_from_slice(&(i * 0x1000).to_le_bytes()); // start
+            d.extend_from_slice(&(i * 0x1000 + 0x1000).to_le_bytes()); // end
+            d.extend_from_slice(&0u64.to_le_bytes()); // file offset
+        }
+        for p in paths {
+            d.extend_from_slice(p.as_bytes());
+            d.push(0);
+        }
+        d
+    }
+
+    fn note64(desc: &[u8]) -> Vec<u8> {
+        let mut n = Vec::new();
+        n.extend_from_slice(&5u32.to_le_bytes()); // namesz "CORE\0"
+        n.extend_from_slice(&(desc.len() as u32).to_le_bytes());
+        n.extend_from_slice(&NT_FILE.to_le_bytes());
+        n.extend_from_slice(b"CORE\0");
+        while n.len() % 4 != 0 {
+            n.push(0);
+        }
+        n.extend_from_slice(desc);
+        while n.len() % 4 != 0 {
+            n.push(0);
+        }
+        n
+    }
+
+    fn core64(note: &[u8]) -> Vec<u8> {
+        let mut e = vec![0u8; 64];
+        e[0..4].copy_from_slice(b"\x7fELF");
+        e[4] = 2; // ELF64
+        e[5] = 1; // little-endian
+        e[6] = 1;
+        e[16..18].copy_from_slice(&4u16.to_le_bytes()); // ET_CORE
+        e[32..40].copy_from_slice(&64u64.to_le_bytes()); // e_phoff
+        e[54..56].copy_from_slice(&56u16.to_le_bytes()); // e_phentsize
+        e[56..58].copy_from_slice(&1u16.to_le_bytes()); // e_phnum
+        let note_off = 64 + 56;
+        let mut ph = vec![0u8; 56];
+        ph[0..4].copy_from_slice(&PT_NOTE.to_le_bytes());
+        ph[8..16].copy_from_slice(&(note_off as u64).to_le_bytes()); // p_offset
+        ph[32..40].copy_from_slice(&(note.len() as u64).to_le_bytes()); // p_filesz
+        e.extend_from_slice(&ph);
+        e.extend_from_slice(note);
+        e
+    }
+
+    const PATHS: [&str; 2] = [
+        "/usr/lib/x86_64-linux-gnu/libc.so.6",
+        "/opt/venv/lib/python3.11/site-packages/requests/__init__.py",
+    ];
+
+    #[test]
+    fn parses_paths_from_synthetic_core() {
+        let core = core64(&note64(&desc64(&PATHS)));
+        let got = mapped_paths_from_core(&core).expect("parse");
+        assert_eq!(got, PATHS);
+    }
+
+    #[test]
+    fn recovered_paths_flow_into_dependency_recovery() {
+        let core = core64(&note64(&desc64(&PATHS)));
+        let paths = mapped_paths_from_core(&core).unwrap();
+        let r = crate::recover::recover(&paths);
+        assert!(r.shared_objects.contains(&"libc.so.6".to_string()));
+        assert!(r.python_top_level.contains(&"requests".to_string()));
+    }
+
+    #[test]
+    fn rejects_non_elf() {
+        assert!(mapped_paths_from_core(b"not elf at all").is_err());
+    }
+
+    #[test]
+    fn truncated_core_errors_without_panicking() {
+        let core = core64(&note64(&desc64(&PATHS)));
+        assert!(mapped_paths_from_core(&core[..70]).is_err());
+    }
+
+    #[test]
+    fn nt_file_with_absurd_count_does_not_overflow() {
+        // count = u64::MAX but no string data -> empty, no panic/overflow.
+        let mut d = Vec::new();
+        d.extend_from_slice(&u64::MAX.to_le_bytes());
+        d.extend_from_slice(&4096u64.to_le_bytes());
+        assert!(parse_nt_file(&d, true, true).is_empty());
+    }
+}

@@ -3,13 +3,15 @@
 //! this grows to parsing full core dumps.
 //!
 //!   sentinel-memory-parser [PID]                 # default PID: self
-//!   sentinel-memory-parser --maps FILE           # a saved /proc/<pid>/maps or dump
+//!   sentinel-memory-parser --maps FILE           # a saved /proc/<pid>/maps
+//!   sentinel-memory-parser --core FILE           # an ELF core dump (crash forensics)
 //!   sentinel-memory-parser 1234 --format agent   # JSON array for `sentinel-agent scan --snapshot`
 //!   sentinel-memory-parser 1234 --format json    # full recovery object
 //!
 //! Pipeline: `sentinel-memory-parser 1234 --format agent > t.json`
 //!           `sentinel-agent scan --snapshot t.json`
 
+mod core;
 mod maps;
 mod recover;
 
@@ -26,6 +28,7 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut pid = String::from("self");
     let mut maps_file: Option<String> = None;
+    let mut core_file: Option<String> = None;
     let mut format = Format::Human;
 
     let mut i = 0;
@@ -36,6 +39,13 @@ fn main() -> ExitCode {
                 match args.get(i) {
                     Some(f) => maps_file = Some(f.clone()),
                     None => return fail("--maps needs a file path"),
+                }
+            }
+            "--core" => {
+                i += 1;
+                match args.get(i) {
+                    Some(f) => core_file = Some(f.clone()),
+                    None => return fail("--core needs a file path"),
                 }
             }
             "--format" => {
@@ -57,13 +67,26 @@ fn main() -> ExitCode {
         i += 1;
     }
 
-    let source = maps_file.unwrap_or_else(|| format!("/proc/{pid}/maps"));
-    let contents = match fs::read_to_string(&source) {
-        Ok(c) => c,
-        Err(e) => return fail(&format!("cannot read {source}: {e}")),
+    let (source, paths) = if let Some(cf) = core_file {
+        match fs::read(&cf) {
+            Ok(bytes) => match core::mapped_paths_from_core(&bytes) {
+                Ok(p) => (cf, p),
+                Err(e) => return fail(&format!("core parse: {e}")),
+            },
+            Err(e) => return fail(&format!("cannot read {cf}: {e}")),
+        }
+    } else {
+        let source = maps_file.unwrap_or_else(|| format!("/proc/{pid}/maps"));
+        match fs::read_to_string(&source) {
+            Ok(c) => {
+                let p = maps::mapped_paths(&c);
+                (source, p)
+            }
+            Err(e) => return fail(&format!("cannot read {source}: {e}")),
+        }
     };
 
-    let r = recover::recover(&maps::mapped_paths(&contents));
+    let r = recover::recover(&paths);
     match format {
         Format::Agent => println!("{}", json_array(&r.python_top_level)),
         Format::Json => println!("{}", full_json(&pid, &source, &r)),
@@ -91,7 +114,8 @@ fn fail(msg: &str) -> ExitCode {
     ExitCode::FAILURE
 }
 
-const HELP: &str = "sentinel-memory-parser [PID] [--maps FILE] [--format human|json|agent]\n";
+const HELP: &str =
+    "sentinel-memory-parser [PID] [--maps FILE | --core FILE] [--format human|json|agent]\n";
 
 fn json_string(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
