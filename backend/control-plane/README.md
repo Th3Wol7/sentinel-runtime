@@ -1,8 +1,9 @@
 # control-plane — agent fleet management
 
 The server endpoint agents enroll with, heartbeat to, pull config from, and
-upload results to. Stdlib only (`http.server` + `sqlite3` + token auth, optional
-TLS) — no framework dependency.
+upload results to. A Flask (WSGI) app over a `sqlite3` registry, with token auth
+and optional TLS. Served by a threaded Werkzeug server; front it with a
+production WSGI server (gunicorn/waitress) for scale.
 
 ## Run
 
