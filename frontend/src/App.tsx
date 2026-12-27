@@ -146,6 +146,7 @@ export function App() {
               onOpenReport={() => fileRef.current?.click()}
               onLoadSample={() => { setFindings(SAMPLE); setSource("Sample data"); setActive(null); }}
               onOpenCve={openCve}
+              onFindings={(f, name) => { setFindings(f); setSource(name); setActive(null); setView("vulns"); }}
             />
           )}
           {view === "vulns" && <Vulnerabilities findings={shown} active={active} onActivate={setActive} />}

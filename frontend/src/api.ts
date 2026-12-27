@@ -142,3 +142,31 @@ export function timeAgo(ts: number | null): string {
 export function healthWord(h: Health): string {
   return { healthy: "Healthy", stale: "Falling behind", offline: "Offline", pending: "Awaiting first report" }[h];
 }
+
+// ---- server-side capture analysis ----
+export type AnalyzeResult = { mode: string; findings: unknown[]; recovered: unknown };
+
+export async function analyzeCapture(c: Conn, file: File): Promise<AnalyzeResult> {
+  const form = new FormData();
+  form.append("file", file);
+  let res: Response;
+  try {
+    res = await fetch(base(c.server) + "/v1/analyze", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${c.token}` }, // no Content-Type: the browser sets the multipart boundary
+      body: form,
+    });
+  } catch {
+    throw new Error("Could not reach the control plane to analyze this capture.");
+  }
+  return parse(res) as Promise<AnalyzeResult>;
+}
+
+// ---- live vuln-feed status ----
+export type FeedStatus = { osv: boolean; epss: boolean; kev: boolean };
+
+export async function fetchFeeds(server?: string): Promise<FeedStatus> {
+  const res = await fetch(base(server || defaultServer()) + "/v1/feeds");
+  if (!res.ok) throw new Error("feed status unavailable");
+  return res.json();
+}

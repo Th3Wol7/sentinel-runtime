@@ -1,13 +1,16 @@
+import { useRef, useState } from "react";
 import {
   makeStyles, tokens, shorthands,
-  Card, CardHeader, Button, Badge, Text, Title1, Title3, Subtitle2, Body1, Caption1, Divider, InfoLabel,
+  Card, CardHeader, Button, Badge, Spinner, Text, Title1, Title3, Subtitle2, Body1, Caption1, Divider, InfoLabel, MessageBar, MessageBarBody,
 } from "@fluentui/react-components";
 import {
   Memory16Regular, BoxMultiple20Regular, Flowchart20Regular, Share20Regular,
   Cube20Regular, Target20Regular, ArrowRight16Regular, DocumentArrowUp20Regular,
-  Server20Regular, Clock20Regular, Open16Regular, CheckmarkCircle16Filled,
+  Server20Regular, Clock20Regular, Open16Regular, ScanType20Regular,
 } from "@fluentui/react-icons";
 import { Finding, HostContext, urgency } from "../data";
+import { analyzeCapture, loadConn } from "../api";
+import { FeedStatus } from "./FeedStatus";
 
 const useStyles = makeStyles({
   hero: { marginBottom: tokens.spacingVerticalXL },
@@ -33,11 +36,31 @@ const useStyles = makeStyles({
 
 type View = "vulns" | "graph" | "timeline" | "fleet" | "investigate" | "help";
 
-export function Home({ findings, source, onNavigate, onOpenReport, onLoadSample, onOpenCve }: {
+export function Home({ findings, source, onNavigate, onOpenReport, onLoadSample, onOpenCve, onFindings }: {
   findings: Finding[]; source: string;
   onNavigate: (v: View) => void; onOpenReport: () => void; onLoadSample: () => void; onOpenCve: (cve: string) => void;
+  onFindings: (f: Finding[], source: string) => void;
 }) {
   const styles = useStyles();
+  const conn = loadConn();
+  const captureRef = useRef<HTMLInputElement>(null);
+  const [analyzing, setAnalyzing] = useState(false);
+  const [note, setNote] = useState<{ intent: "error" | "success"; text: string } | null>(null);
+
+  async function onCapture(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = ""; // allow re-selecting the same file
+    if (!file) return;
+    if (!conn) { setNote({ intent: "error", text: "Sign in on the Fleet screen to analyze a capture on the server." }); return; }
+    setAnalyzing(true); setNote(null);
+    try {
+      const r = await analyzeCapture(conn, file);
+      const f = r.findings as Finding[];
+      onFindings(f, file.name);
+      setNote({ intent: "success", text: `Analyzed ${file.name} (${r.mode}) — recovered the runtime SBOM and found ${f.length} known-vulnerable loaded ${f.length === 1 ? "package" : "packages"}.` });
+    } catch (err) { setNote({ intent: "error", text: (err as Error).message }); }
+    finally { setAnalyzing(false); }
+  }
   const total = findings.length;
   const loaded = findings.filter((f) => f.loaded).length;
   const reachable = findings.filter((f) => f.reachable === true).length;
@@ -125,15 +148,38 @@ export function Home({ findings, source, onNavigate, onOpenReport, onLoadSample,
         <div>
           <Card style={{ marginBottom: tokens.spacingHorizontalL }}>
             <Subtitle2 block>Get your data in</Subtitle2>
-            <Caption1 className={styles.dim}>Three ways to bring a workload into the platform.</Caption1>
+            <Caption1 className={styles.dim}>Submit a capture and the platform analyzes it — or load an existing report.</Caption1>
+
+            {note && (
+              <MessageBar intent={note.intent} style={{ marginTop: tokens.spacingVerticalM }}>
+                <MessageBarBody>{note.text}</MessageBarBody>
+              </MessageBar>
+            )}
 
             <div className={styles.intakeCard} style={{ marginTop: tokens.spacingVerticalM }}>
+              <ScanType20Regular className={styles.intakeIcon} />
+              <div className={styles.grow}>
+                <Text weight="semibold">Analyze a capture</Text>
+                <Body1 block className={styles.dim}>
+                  Upload a memory capture and the server recovers its runtime SBOM and correlates it: a core dump, a
+                  Windows minidump, a <code>/proc</code> maps file, or a captured module snapshot (JSON).
+                </Body1>
+                <input ref={captureRef} type="file" accept=".json,.dmp,.core,.bin,.map,.maps,.dump" onChange={onCapture} style={{ display: "none" }} />
+                <Button size="small" appearance="primary" icon={analyzing ? <Spinner size="tiny" /> : <ScanType20Regular />}
+                        disabled={analyzing} onClick={() => captureRef.current?.click()} style={{ marginTop: tokens.spacingVerticalS }}>
+                  {analyzing ? "Analyzing…" : "Analyze a capture…"}
+                </Button>
+                {!conn && <Caption1 className={styles.dim} style={{ display: "block", marginTop: tokens.spacingVerticalXS }}>Requires sign-in on the Fleet screen.</Caption1>}
+              </div>
+            </div>
+
+            <div className={styles.intakeCard}>
               <DocumentArrowUp20Regular className={styles.intakeIcon} />
               <div className={styles.grow}>
                 <Text weight="semibold">Open an analysis report</Text>
-                <Body1 block className={styles.dim}>A findings file from the analyzer (loaded deps, reachability, risk).</Body1>
+                <Body1 block className={styles.dim}>Already have a findings file? Open it locally — no sign-in, works offline.</Body1>
                 <code className={styles.cli}>sentinel-orchestrate --source ./app --json &gt; findings.json</code>
-                <Button size="small" appearance="primary" onClick={onOpenReport} style={{ marginTop: tokens.spacingVerticalS }}>Open report…</Button>
+                <Button size="small" onClick={onOpenReport} style={{ marginTop: tokens.spacingVerticalS }}>Open report…</Button>
                 <Button size="small" appearance="subtle" onClick={onLoadSample} style={{ marginTop: tokens.spacingVerticalS, marginLeft: tokens.spacingHorizontalS }}>Load sample</Button>
               </div>
             </div>
@@ -157,12 +203,10 @@ export function Home({ findings, source, onNavigate, onOpenReport, onLoadSample,
             </div>
 
             <Divider style={{ margin: `${tokens.spacingVerticalM} 0` }} />
-            <div className={styles.feed}>
-              <CheckmarkCircle16Filled style={{ color: tokens.colorPaletteGreenForeground1 }} />
-              <Caption1 className={styles.dim}>
-                Works <strong>offline</strong> (bundled OSV vuln feed) and <strong>online</strong> (live OSV · EPSS · CISA KEV). No keys needed to analyze; an AI key only enables the assistant.
-              </Caption1>
-            </div>
+            <FeedStatus />
+            <Caption1 className={styles.dim} style={{ display: "block", marginTop: tokens.spacingVerticalXS }}>
+              No keys needed to analyze; an AI key only enables the assistant.
+            </Caption1>
             <Button appearance="subtle" icon={<Open16Regular />} iconPosition="after" onClick={() => onNavigate("help")} style={{ alignSelf: "flex-start", marginTop: tokens.spacingVerticalS }}>
               Read the user manual
             </Button>
