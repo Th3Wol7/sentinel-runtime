@@ -1,5 +1,5 @@
-"""LLM providers: Anthropic (Claude), OpenAI, Google (Gemini), OpenRouter, and
-any local OpenAI-compatible server (Ollama, llama.cpp, vLLM). stdlib only.
+"""Pluggable LLM providers: the major hosted APIs and any local
+OpenAI-compatible server (Ollama, llama.cpp, vLLM). stdlib only.
 
 Config is a dict: {provider, api_key, model, base_url?}. `build_request` is pure
 (testable); `complete` performs the HTTP call.

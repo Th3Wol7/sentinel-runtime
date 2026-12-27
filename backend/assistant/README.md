@@ -5,8 +5,8 @@ citations — not a chatbot. It retrieves the most relevant evidence, puts just
 that in front of the model, and instructs it to cite item numbers and say
 "Insufficient evidence" rather than hallucinate.
 
-Works with **Claude (Anthropic), OpenAI, Google Gemini, OpenRouter, and any
-local OpenAI-compatible server** (Ollama, llama.cpp, vLLM). Stdlib only.
+Works with **the major hosted LLM APIs and any local OpenAI-compatible
+server** (Ollama, llama.cpp, vLLM) — selected via `SENTINEL_AI_PROVIDER`. Stdlib only.
 
 ## Use
 

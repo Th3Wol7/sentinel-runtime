@@ -1,2 +1,2 @@
-"""Evidence-grounded AI investigation assistant (Claude / OpenAI / Gemini / OpenRouter / local)."""
+"""Evidence-grounded AI investigation assistant (pluggable hosted or local LLM providers)."""
 __version__ = "0.1.0"

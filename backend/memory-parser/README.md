@@ -60,6 +60,22 @@ sentinel-memory-parser --core core --diff base.txt              # what loaded/un
   what loaded (`+`) or unloaded (`-`), for detecting runtime change between two
   captures.
 
+## Windows capture (native)
+
+On Windows the parser captures a live process natively via
+`dbghelp!MiniDumpWriteDump` (raw FFI, no extra crates), then analyzes the
+minidump it writes — so capture and analysis share one format:
+
+```bash
+sentinel-memory-parser 1234 --capture-dump proc.dmp   # capture live PID 1234, then analyze
+sentinel-memory-parser --dump proc.dmp                # analyze an existing minidump (any OS)
+```
+
+`--capture-dump` needs rights to open the target (same user, or Administrator for
+another user's / an elevated process). `--dump` is pure byte parsing, so a dump
+captured on Windows can be read back on any OS — the Windows analogue of a Linux
+core. Recovered DLLs appear under `shared_objects`.
+
 ## Pipeline with the agent
 
 `--format agent` emits a JSON array of loaded top-level import names, exactly
@@ -76,14 +92,16 @@ against them in two commands.
 ## What it recovers
 
 - `python_top_level` — import names whose package files are mapped (loaded).
-- `shared_objects` — native `*.so` libraries mapped in.
+- `shared_objects` — native `*.so` / `*.dll` libraries mapped in.
 - `distributions` — package names from `*.dist-info` / `*.egg-info` (installed).
 
 ## Known limits (shortcuts)
 
-- Reads live processes via `/proc` (Linux) and ELF core dumps via their
-  `NT_FILE` note (any OS can parse a Linux dump). Live Windows/macOS acquisition
-  isn't built; pass a saved maps file or a core dump instead.
+- Live acquisition: `/proc` on Linux, native `MiniDumpWriteDump` on Windows.
+  macOS live capture isn't built — pass a saved maps file or a core/minidump
+  instead (offline parsing is cross-platform).
+- `--dump` reads the whole minidump into memory. shortcut: fine for normal
+  dumps; upgrade to seek-based reads if multi-GB full-memory dumps are routine.
 - `NT_FILE` recovers *file-backed* mappings; `--scan-memory` carves path
   strings from `PT_LOAD` memory. Neither reconstructs loaded modules from
   in-memory interpreter structures (e.g. walking CPython's module table) —
@@ -95,8 +113,10 @@ against them in two commands.
 
 ## Tested
 
-`cargo test` (20 unit tests: maps, recovery, core NT_FILE round-trip across all
+`cargo test` (27 unit tests: maps, recovery, core NT_FILE round-trip across all
 four ELF class × endianness combos, PT_LOAD carving, malformed/overflow safety,
 streaming file parser, multi-threaded scan, resumable checkpoint, incremental
-baseline) plus a CI step that generates a **real** kernel core dump with `gcore`
-and confirms the parser recovers `libc` from it.
+baseline, minidump parse + overflow safety) plus CI steps that generate a
+**real** Linux kernel core with `gcore` (confirms `libc` recovery) and, on a
+Windows runner, capture a **real** live minidump of the test process via
+`MiniDumpWriteDump` and confirm `ntdll.dll` is recovered.

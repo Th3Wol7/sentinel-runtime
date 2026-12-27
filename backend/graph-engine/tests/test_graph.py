@@ -45,6 +45,17 @@ def test_context_adds_process_port_cloud():
     assert {"Process", "Port", "CloudInstance"} <= labels
 
 
+def test_context_adds_container_graph():
+    g = build.build_graph(
+        ROWS, context={"process": "gunicorn", "container": "c0ffee", "pod": "web-7", "cloud_instance": "i-abc"}
+    )
+    labels = {n["label"] for n in g["nodes"]}
+    assert "Container" in labels
+    types = {(e["source"], e["target"], e["type"]) for e in g["edges"]}
+    assert ("proc:gunicorn", "container:c0ffee", "RUNS_IN") in types
+    assert ("container:c0ffee", "cloud:i-abc", "HOSTED_ON") in types  # container nests on the instance
+
+
 def test_cypher_export_is_mergeable():
     g = build.build_graph(ROWS, app="svc")
     cy = export.to_cypher(g)

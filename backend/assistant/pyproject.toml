@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "sentinel-assistant"
 version = "0.1.0"
-description = "Evidence-grounded AI investigation assistant (Claude/OpenAI/Gemini/OpenRouter/local)"
+description = "Evidence-grounded AI investigation assistant (pluggable hosted or local LLM providers)"
 requires-python = ">=3.9"
 license = { text = "Apache-2.0" }
 dependencies = []  # stdlib only; providers are called over plain HTTP

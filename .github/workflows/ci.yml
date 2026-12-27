@@ -166,8 +166,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-gnu
       - run: cargo test
       - run: cargo build --release
+      - name: Cross-compile for ARM64 (aarch64)
+        run: |
+          sudo apt-get update && sudo apt-get install -y gcc-aarch64-linux-gnu
+          cargo build --release --target aarch64-unknown-linux-gnu
+        env:
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
       - name: Recover from a real kernel core dump
         run: |
           set -euo pipefail
@@ -183,6 +191,17 @@ jobs:
           echo "$OUT" | grep -q '"shared_objects":\[[^]]*libc' \
             || { echo "FAIL: libc not recovered from real core"; exit 1; }
           "$BIN" --core /tmp/core."$PID" --scan-memory --format json > /dev/null
+
+  memory-parser-windows:
+    name: memory-parser (windows native capture)
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: backend/memory-parser
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test   # includes the live MiniDumpWriteDump self-capture test
 
   # ---- Frontend ----
   frontend:
@@ -206,6 +225,27 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker compose -f docker-compose.yml config -q
+
+  docker-multiarch:
+    name: docker (amd64 + arm64 build)
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        image:
+          - { file: infra/docker/Dockerfile.control,   tag: sentinel-control }
+          - { file: infra/docker/Dockerfile.agent,     tag: sentinel-agent }
+          - { file: infra/docker/Dockerfile.dashboard, tag: sentinel-dashboard }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3      # emulate arm64 on an amd64 runner
+      - uses: docker/setup-buildx-action@v3
+      - name: Build ${{ matrix.image.tag }} for linux/amd64 + linux/arm64
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.image.file }}
+          platforms: linux/amd64,linux/arm64
+          push: false                           # validate both arches build; no registry needed
 
   helm:
     name: helm (lint + template)

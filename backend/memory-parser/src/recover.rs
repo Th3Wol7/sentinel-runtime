@@ -18,12 +18,12 @@ pub struct Recovered {
 }
 
 fn basename(p: &str) -> &str {
-    p.rsplit('/').next().unwrap_or(p)
+    p.rsplit(['/', '\\']).next().unwrap_or(p) // handle Windows paths too
 }
 
 fn is_shared_object(p: &str) -> bool {
     let b = basename(p);
-    b.ends_with(".so") || b.contains(".so.")
+    b.ends_with(".so") || b.contains(".so.") || b.to_ascii_lowercase().ends_with(".dll")
 }
 
 fn after_site_packages(p: &str) -> Option<&str> {
@@ -135,5 +135,11 @@ mod tests {
     fn strip_version_keeps_hyphenated_names() {
         assert_eq!(strip_version("ruamel-yaml-0.17.21"), "ruamel-yaml");
         assert_eq!(strip_version("requests"), "requests");
+    }
+
+    #[test]
+    fn recovers_windows_dlls_as_shared_objects() {
+        let r = recover(&[r"C:\Windows\System32\ntdll.dll".to_string()]);
+        assert!(r.shared_objects.contains(&"ntdll.dll".to_string()));
     }
 }

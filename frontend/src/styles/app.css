@@ -132,6 +132,9 @@
   min-width: 0; /* allow the cell to shrink below its content's intrinsic width */
 }
 .gb-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   padding: 7px 12px;
   font-size: 12.5px;
   font-weight: 600;
@@ -139,6 +142,24 @@
   background: linear-gradient(180deg, var(--band) 0%, var(--band-2) 100%);
   border-bottom: 1px solid var(--line);
   border-radius: 3px 3px 0 0;
+}
+.gb-tools {
+  display: inline-flex;
+  gap: 2px;
+}
+.gb-tool {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 3px;
+}
+.gb-tool:hover {
+  background: var(--sel);
+  color: var(--accent);
 }
 .gb-body {
   padding: 10px;
@@ -303,11 +324,23 @@
   max-width: 100%;
   overflow: hidden;
 }
-.graph-reset {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  z-index: 2;
+.graph-tools {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: flex-end;
+  margin-bottom: 6px;
+}
+.graph-search {
+  margin-right: auto;
+  max-width: 190px;
+}
+.node.dim {
+  opacity: 0.22;
+}
+.node.hit .node-box {
+  stroke: var(--accent);
+  stroke-width: 2;
 }
 .graph {
   cursor: grab;

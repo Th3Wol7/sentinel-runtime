@@ -102,8 +102,18 @@ function edgePath(a: GNode, b: GNode): string {
   return `M${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
 }
 
+function download(name: string, text: string, mime: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: mime }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 export function AttackGraph({ findings, active }: { findings: Finding[]; active: string | null }) {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [query, setQuery] = useState("");
   const { nodes, edges, width, height } = useMemo(() => layout(findings, collapsed), [findings, collapsed]);
   const toggle = (id: string) =>
     setCollapsed((prev) => {
@@ -124,6 +134,27 @@ export function AttackGraph({ findings, active }: { findings: Finding[]; active:
     for (const fn of f.functions) s.add(`fn:${fn}`);
     return s;
   }, [active, findings]);
+
+  // Graph search: nodes whose title/detail matches the query (empty = no filter).
+  const matched = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const s = new Set<string>();
+    if (!q) return s;
+    for (const n of nodes.values()) if (`${n.title} ${n.sub} ${n.full}`.toLowerCase().includes(q)) s.add(n.id);
+    return s;
+  }, [query, nodes]);
+
+  function exportGraph(kind: "json" | "svg") {
+    if (kind === "json") {
+      const data = {
+        nodes: [...nodes.values()].map(({ id, kind, title, sub, reach }) => ({ id, kind, title, sub, reach })),
+        edges,
+      };
+      download("attack-graph.json", JSON.stringify(data, null, 2), "application/json");
+    } else if (svgRef.current) {
+      download("attack-graph.svg", svgRef.current.outerHTML, "image/svg+xml");
+    }
+  }
 
   // Pan + zoom.
   const svgRef = useRef<SVGSVGElement>(null);
@@ -170,11 +201,27 @@ export function AttackGraph({ findings, active }: { findings: Finding[]; active:
 
   return (
     <div className="graph-wrap">
-      {(t.s !== 1 || t.x !== 0 || t.y !== 0) && (
-        <button className="btn btn-sm graph-reset" onClick={() => setT({ s: 1, x: 0, y: 0 })}>
-          Reset view
+      <div className="graph-tools">
+        <input
+          className="graph-search"
+          type="search"
+          placeholder="Search graph…"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          aria-label="Search graph nodes"
+        />
+        <button className="btn btn-sm" onClick={() => exportGraph("json")} title="Download graph data as JSON">
+          Export JSON
         </button>
-      )}
+        <button className="btn btn-sm" onClick={() => exportGraph("svg")} title="Download graph as SVG">
+          Export SVG
+        </button>
+        {(t.s !== 1 || t.x !== 0 || t.y !== 0) && (
+          <button className="btn btn-sm" onClick={() => setT({ s: 1, x: 0, y: 0 })}>
+            Reset view
+          </button>
+        )}
+      </div>
       <svg
         ref={svgRef}
         className={`graph${active ? " focusing" : ""}${drag.current ? " grabbing" : ""}`}
@@ -210,6 +257,8 @@ export function AttackGraph({ findings, active }: { findings: Finding[]; active:
 
         {[...nodes.values()].map((n) => {
           const on = onNodes.has(n.id);
+          const dim = matched.size > 0 && !matched.has(n.id);
+          const hit = matched.has(n.id);
           const cls =
             n.kind === "app" ? "node-box app" : n.reach ? "node-box reach" : "node-box";
           const isPkg = n.kind === "pkg";
@@ -217,7 +266,7 @@ export function AttackGraph({ findings, active }: { findings: Finding[]; active:
           return (
             <g
               key={n.id}
-              className={`node${on ? " on" : ""}${isPkg ? " toggleable" : ""}`}
+              className={`node${on ? " on" : ""}${isPkg ? " toggleable" : ""}${dim ? " dim" : ""}${hit ? " hit" : ""}`}
               onClick={isPkg ? () => toggle(n.id) : undefined}
             >
               <title>{isPkg ? `${n.full} — ${shut ? "show" : "hide"} vulnerabilities` : n.full}</title>

@@ -3,30 +3,54 @@
     sentinel-agent scan                 # scan THIS interpreter
     sentinel-agent scan --snapshot s.json   # scan a captured target process
     sentinel-agent snapshot > s.json    # capture loaded modules (run inside target)
+    sentinel-agent snapshot --out s.json.gz # capture, gzip-compressed
     sentinel-agent scan --online        # use OSV.dev instead of the offline feed
     sentinel-agent scan --json          # machine-readable output
 """
 from __future__ import annotations
 
 import argparse
+import gzip
 import json
 import sys
 from pathlib import Path
 
-from . import recover, vulns
+from . import containers, recover, vulns
 
 _DEFAULT_FEED = Path(__file__).with_name("data") / "vulns.sample.json"
 
 
-def _cmd_snapshot(_args) -> int:
-    json.dump(recover.current_loaded_modules(), sys.stdout)
+def read_snapshot(path: str) -> list:
+    """Load a snapshot, transparently decompressing gzip (magic 1f 8b)."""
+    data = Path(path).read_bytes()
+    if data[:2] == b"\x1f\x8b":
+        data = gzip.decompress(data)
+    return json.loads(data.decode("utf-8"))
+
+
+def _cmd_snapshot(args) -> int:
+    payload = json.dumps(recover.current_loaded_modules()).encode("utf-8")
+    if args.out:
+        # gzip when the target name says so — compressed snapshots travel/store cheaper.
+        Path(args.out).write_bytes(gzip.compress(payload) if args.out.endswith(".gz") else payload)
+    else:
+        sys.stdout.buffer.write(payload)
     return 0
+
+
+def _cmd_resolve(args) -> int:
+    try:
+        print(containers.resolve(args.ref, method=args.method))
+        return 0
+    except (LookupError, ValueError) as exc:
+        print(exc, file=sys.stderr)
+        return 1
 
 
 def _cmd_scan(args) -> int:
     installed = recover.installed_distributions()
     if args.snapshot:
-        loaded = json.loads(Path(args.snapshot).read_text(encoding="utf-8"))
+        loaded = read_snapshot(args.snapshot)
     else:
         loaded = recover.current_loaded_modules()
 
@@ -61,7 +85,14 @@ def main(argv: list[str] | None = None) -> int:
     scan.set_defaults(func=_cmd_scan)
 
     snap = sub.add_parser("snapshot", help="print this process's loaded modules as JSON")
+    snap.add_argument("--out", help="write to FILE instead of stdout (gzip-compressed if it ends in .gz)")
     snap.set_defaults(func=_cmd_snapshot)
+
+    res = sub.add_parser("resolve", help="resolve a container/pod to a host PID for /proc acquisition")
+    res.add_argument("ref", help="container id/name, or pod sandbox id")
+    res.add_argument("--method", default="auto", choices=["auto", *containers.METHODS],
+                     help="resolution method (default: auto — try each)")
+    res.set_defaults(func=_cmd_resolve)
 
     args = parser.parse_args(argv)
     return args.func(args)

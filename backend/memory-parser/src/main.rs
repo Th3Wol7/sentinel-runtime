@@ -13,7 +13,10 @@
 
 mod core;
 mod maps;
+mod minidump;
 mod recover;
+#[cfg(windows)]
+mod win;
 
 use std::fs;
 use std::process::ExitCode;
@@ -31,6 +34,8 @@ fn main() -> ExitCode {
     let mut pid = String::from("self");
     let mut maps_file: Option<String> = None;
     let mut core_file: Option<String> = None;
+    let mut dump_file: Option<String> = None;
+    let mut capture_dump: Option<String> = None;
     let mut scan_memory = false;
     let mut threads: usize = 0; // 0 = auto
     let mut baseline: Option<String> = None;
@@ -53,6 +58,20 @@ fn main() -> ExitCode {
                 match args.get(i) {
                     Some(f) => core_file = Some(f.clone()),
                     None => return fail("--core needs a file path"),
+                }
+            }
+            "--dump" => {
+                i += 1;
+                match args.get(i) {
+                    Some(f) => dump_file = Some(f.clone()),
+                    None => return fail("--dump needs a file path"),
+                }
+            }
+            "--capture-dump" => {
+                i += 1;
+                match args.get(i) {
+                    Some(f) => capture_dump = Some(f.clone()),
+                    None => return fail("--capture-dump needs an output file path"),
                 }
             }
             "--threads" => {
@@ -105,7 +124,36 @@ fn main() -> ExitCode {
         i += 1;
     }
 
-    let (source, mut paths) = if let Some(cf) = core_file {
+    // Live native capture (Windows): write a minidump of the target, then analyze it.
+    if let Some(out) = &capture_dump {
+        #[cfg(windows)]
+        {
+            if let Err(e) = win::capture(&pid, out) {
+                return fail(&format!("capture: {e}"));
+            }
+            if dump_file.is_none() {
+                dump_file = Some(out.clone()); // fall through to analyze what we just captured
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = out;
+            return fail("--capture-dump is Windows-only (live native capture); use --dump FILE to analyze an existing minidump");
+        }
+    }
+
+    let (source, mut paths) = if let Some(df) = dump_file {
+        // Windows minidump: read fully and pull the module list.
+        // shortcut: loads the whole .dmp into memory; upgrade to seek-based reads
+        // if multi-GB full-memory dumps become a problem.
+        match fs::read(&df) {
+            Ok(bytes) => match minidump::module_paths(&bytes) {
+                Some(p) => (df, p),
+                None => return fail(&format!("{df} is not a valid Windows minidump")),
+            },
+            Err(e) => return fail(&format!("cannot read {df}: {e}")),
+        }
+    } else if let Some(cf) = core_file {
         // Stream the core from disk (bounded memory) so 32-64 GB dumps are fine.
         let t = if threads == 0 {
             std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1)
@@ -223,9 +271,11 @@ fn fail(msg: &str) -> ExitCode {
     ExitCode::FAILURE
 }
 
-const HELP: &str = "sentinel-memory-parser [PID] [--maps FILE | --core FILE] \
+const HELP: &str = "sentinel-memory-parser [PID] [--maps FILE | --core FILE | --dump FILE | --capture-dump FILE] \
                     [--scan-memory] [--threads N] [--baseline FILE] [--resume FILE] \
-                    [--diff SNAPSHOT] [--format human|json|agent|paths|digest]\n";
+                    [--diff SNAPSHOT] [--format human|json|agent|paths|digest]\n\
+                    \n  --dump FILE          analyze a Windows minidump (.dmp)\
+                    \n  --capture-dump FILE  (Windows) write a live minidump of PID, then analyze it\n";
 
 fn json_string(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);

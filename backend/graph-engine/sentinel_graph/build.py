@@ -47,9 +47,16 @@ def build_graph(
         for port in context.get("ports", []):
             pid = node(f"port:{port}", "Port", number=port)
             edge(proc_id or app_id, pid, "LISTENS_ON")
+        # Container graph: Application/Process -RUNS_IN-> Container -ON-> CloudInstance.
+        cont_id = None
+        if "container" in context:
+            c = context["container"]
+            props = {"pod": str(context["pod"])} if "pod" in context else {}
+            cont_id = node(f"container:{c}", "Container", name=str(c), **props)
+            edge(proc_id or app_id, cont_id, "RUNS_IN")
         if "cloud_instance" in context:
             cid = node(f"cloud:{context['cloud_instance']}", "CloudInstance", id=str(context["cloud_instance"]))
-            edge(proc_id or app_id, cid, "HOSTED_ON")
+            edge(cont_id or proc_id or app_id, cid, "HOSTED_ON")
 
     # Process tree + network graph from timeline events.
     for e in events or []:

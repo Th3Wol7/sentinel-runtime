@@ -36,14 +36,14 @@ plane, agent fleet, and dashboard.
 
 | Area | What |
 |------|------|
-| **Acquisition** | Live `/proc` + ELF core dumps (streaming, 8 GB in ~2 MB RAM, multi-threaded, resumable); CPython `sys.modules` from cores via gdb |
+| **Acquisition** | Live `/proc` (Linux) + native Windows minidump capture; ELF cores & `.dmp` (streaming, 8 GB in ~2 MB RAM, multi-threaded, resumable, gzip snapshots); container/pod → PID resolver (docker/crictl/cgroup); CPython `sys.modules` from cores via gdb |
 | **Recovery** | Loaded-vs-installed deps; Python, native `.so`, and **Go / Java / .NET / Node** |
 | **Reachability** | Static call graph + escape analysis + runtime tracer; reflection & API-endpoint detection |
 | **Vuln intel** | Multi-ecosystem OSV correlation + live EPSS + CISA KEV + advisories/PoC/maturity |
 | **Risk engine** | loaded · executed · reachable · internet-exposed · root · privileged · business-criticality → one score |
 | **Graph / Timeline** | Attack graph (deps, process tree, network) → JSON/Cypher; incident timeline from snapshot diffs + audit |
 | **Platform** | Control plane (enroll, RBAC, MFA, API keys, LDAP/OIDC, audit, session refresh), agent fleet, investigation (search + notes), reporting (MD/HTML/CSV/PDF) |
-| **AI assistant** | Evidence-grounded answers with citations — Claude / OpenAI / Gemini / OpenRouter / local |
+| **AI assistant** | Evidence-grounded answers with citations — pluggable hosted or local LLM providers |
 | **Dashboard** | Analysis, Fleet, and Investigate views |
 
 ## Architecture
@@ -86,7 +86,9 @@ docker-compose.yml   local stack (control plane + dashboard)
 - Python ≥ 3.9, Rust (stable), Node ≥ 20 — for local development.
 - Docker + Docker Compose — to run the stack.
 - `gdb` + `python3-dbg` — only for CPython core recovery (`pycore`).
-- Linux for memory acquisition; the analysis/UI tooling runs cross-platform.
+- Live memory acquisition on Linux (`/proc`) and Windows (minidump); offline
+  dump/core parsing and the analysis/UI tooling run cross-platform.
+- Images build for `linux/amd64` and `linux/arm64` (CI builds both via buildx).
 
 ## Installation & setup
 

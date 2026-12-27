@@ -33,10 +33,13 @@ agent client (`sentinel-fleet`) reuses the recovery in component 2.
 Acquires memory from RAM, core dumps, container memory, Kubernetes pods, and
 language runtimes (CPython, JVM, Go, Node, .NET). Instead of `pip freeze`, it
 reconstructs everything actually resident in memory. The Rust
-[`memory-parser`](../backend/memory-parser/) recovers file-backed mappings and carves
-`PT_LOAD` memory; [`pycore`](../backend/pycore/) recovers CPython `sys.modules` from a
-core by walking the interpreter state via gdb — catching in-memory-only modules
-no file mapping reveals.
+[`memory-parser`](../backend/memory-parser/) reads live `/proc` on Linux, captures
+live Windows processes natively via `MiniDumpWriteDump`, recovers file-backed
+mappings and carves `PT_LOAD` memory, and parses both ELF cores and Windows
+minidumps. Container/pod targets resolve to a host PID via a hybrid resolver
+(docker / crictl / cgroup; `sentinel-agent resolve`). [`pycore`](../backend/pycore/)
+recovers CPython `sys.modules` from a core by walking the interpreter state via
+gdb — catching in-memory-only modules no file mapping reveals.
 
 ### 2. Runtime Dependency Recovery  — *implemented in [`agent/`](../backend/agent/)*
 Recovers hidden imports, reflection, dynamic loading, plugin systems and
@@ -103,8 +106,8 @@ and case export. Exposed at `/v1/search`, `/v1/notes`, `/v1/cases/{id}/export`.
 ### 5. AI Investigation Assistant  — *implemented in [`assistant/`](../backend/assistant/)*
 Evidence retrieval, not a chatbot. "Why is this critical?" → an answer grounded
 *only* in the retrieved evidence (CVE, EPSS, KEV, loaded module, process, note),
-with citations, or "Insufficient evidence." Works with Claude / OpenAI / Gemini /
-OpenRouter / local models; runs server-side in the control plane (`/v1/assist`)
+with citations, or "Insufficient evidence." Works with pluggable hosted or
+local LLM providers; runs server-side in the control plane (`/v1/assist`)
 so the key never reaches the browser.
 
 ### 6. Exploit Prioritization

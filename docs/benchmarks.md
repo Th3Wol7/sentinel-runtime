@@ -22,7 +22,7 @@ Every component ships tests that run on every push (CI, all green):
 
 | Area | Tests |
 |------|-------|
-| memory-parser (Rust) | 20 (incl. streaming, multi-thread, resume, ELF32/64 + BE) |
+| memory-parser (Rust) | 27 (incl. streaming, multi-thread, resume, ELF32/64 + BE, minidump parse, live Windows self-capture) |
 | control-plane | 40 (RBAC, MFA, API keys, LDAP, OIDC, investigation, refresh) |
 | reachability | 11 (static + escape analysis + tracer + reflection/endpoints) |
 | vulnintel | 13 (OSV multi-eco, EPSS, KEV, advisories/PoC/maturity, cache, version) |

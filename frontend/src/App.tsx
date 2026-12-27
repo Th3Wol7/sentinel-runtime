@@ -16,6 +16,29 @@ const loadViews = (): Record<string, string> => {
   }
 };
 
+// Dashboard customization: order + visibility of the analysis panels, persisted.
+type PanelId = "findings" | "graph";
+const PANELS_KEY = "sentinel.panels";
+const PANEL_TITLES: Record<PanelId, string> = {
+  findings: "Detected Vulnerabilities",
+  graph: "Component Relationships",
+};
+type PanelState = { order: PanelId[]; hidden: Record<string, boolean> };
+const loadPanels = (): PanelState => {
+  try {
+    const p = JSON.parse(localStorage.getItem(PANELS_KEY) || "null");
+    if (p && Array.isArray(p.order)) {
+      // keep only known ids, and append any new ones so upgrades don't drop panels
+      const order = (p.order as PanelId[]).filter((id) => id in PANEL_TITLES);
+      for (const id of Object.keys(PANEL_TITLES) as PanelId[]) if (!order.includes(id)) order.push(id);
+      return { order, hidden: p.hidden || {} };
+    }
+  } catch {
+    /* fall through to default */
+  }
+  return { order: ["findings", "graph"], hidden: {} };
+};
+
 function matches(f: Finding, q: string): boolean {
   const s = q.toLowerCase();
   return (
@@ -33,6 +56,7 @@ export function App() {
   const [filter, setFilter] = useState("");
   const [savedViews, setSavedViews] = useState<Record<string, string>>(loadViews);
   const [theme, setTheme] = useState(() => localStorage.getItem("sentinel.theme") || "light");
+  const [panels, setPanels] = useState<PanelState>(loadPanels);
   const fileRef = useRef<HTMLInputElement>(null);
   const filterRef = useRef<HTMLInputElement>(null);
 
@@ -40,6 +64,23 @@ export function App() {
     document.documentElement.setAttribute("data-theme", theme);
     localStorage.setItem("sentinel.theme", theme);
   }, [theme]);
+
+  useEffect(() => {
+    localStorage.setItem(PANELS_KEY, JSON.stringify(panels));
+  }, [panels]);
+
+  function movePanel(id: PanelId, dir: -1 | 1) {
+    setPanels((p) => {
+      const order = [...p.order];
+      const i = order.indexOf(id);
+      const j = i + dir;
+      if (i < 0 || j < 0 || j >= order.length) return p;
+      [order[i], order[j]] = [order[j], order[i]];
+      return { ...p, order };
+    });
+  }
+  const togglePanel = (id: PanelId) =>
+    setPanels((p) => ({ ...p, hidden: { ...p.hidden, [id]: !p.hidden[id] } }));
 
   // Keyboard shortcuts: 1/2/3 switch tabs, "/" focuses the filter.
   useEffect(() => {
@@ -143,6 +184,23 @@ export function App() {
               Open report
             </button>
             <input ref={fileRef} type="file" accept="application/json,.json" onChange={onFile} style={{ display: "none" }} />
+            {panels.order.some((id) => panels.hidden[id]) && (
+              <select
+                className="input"
+                value=""
+                onChange={(e) => e.target.value && togglePanel(e.target.value as PanelId)}
+                title="Show a hidden panel"
+              >
+                <option value="">Add panel…</option>
+                {panels.order
+                  .filter((id) => panels.hidden[id])
+                  .map((id) => (
+                    <option key={id} value={id}>
+                      {PANEL_TITLES[id]}
+                    </option>
+                  ))}
+              </select>
+            )}
             <span className="source small">Source:&nbsp;{source}</span>
           </span>
         )}
@@ -150,21 +208,30 @@ export function App() {
 
       <main className="workspace">
         {view === "analysis" ? (
-          <>
-            <section className="groupbox" aria-label="Detected vulnerabilities">
-              <div className="gb-head">Detected Vulnerabilities</div>
-              <div className="gb-body">
-                <Findings findings={shown} active={active} onActivate={setActive} />
-              </div>
-            </section>
-            <section className="groupbox" aria-label="Component relationships">
-              <div className="gb-head">Component Relationships</div>
-              <div className="gb-body">
-                <p className="gb-note small">Scroll to zoom, drag to pan. Select a vulnerability to trace it.</p>
-                <AttackGraph findings={shown} active={active} />
-              </div>
-            </section>
-          </>
+          panels.order
+            .filter((id) => !panels.hidden[id])
+            .map((id) => (
+              <section className="groupbox" key={id} aria-label={PANEL_TITLES[id]}>
+                <div className="gb-head">
+                  {PANEL_TITLES[id]}
+                  <span className="gb-tools">
+                    <button className="gb-tool" title="Move up" onClick={() => movePanel(id, -1)}>↑</button>
+                    <button className="gb-tool" title="Move down" onClick={() => movePanel(id, 1)}>↓</button>
+                    <button className="gb-tool" title="Hide panel" onClick={() => togglePanel(id)}>×</button>
+                  </span>
+                </div>
+                <div className="gb-body">
+                  {id === "findings" ? (
+                    <Findings findings={shown} active={active} onActivate={setActive} />
+                  ) : (
+                    <>
+                      <p className="gb-note small">Scroll to zoom, drag to pan. Select a vulnerability to trace it.</p>
+                      <AttackGraph findings={shown} active={active} />
+                    </>
+                  )}
+                </div>
+              </section>
+            ))
         ) : view === "fleet" ? (
           <Fleet />
         ) : (
