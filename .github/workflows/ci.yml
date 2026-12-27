@@ -53,7 +53,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -e ./backend/agent -e ./backend/assistant -e ./backend/control-plane pytest
+      - run: pip install -e ./backend/agent -e ./backend/assistant -e "./backend/control-plane[dev]"
       - run: pytest -q backend/control-plane
 
   timeline:

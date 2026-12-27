@@ -120,7 +120,11 @@ class _Handler(BaseHTTPRequestHandler):
         role = self.store.verify_user(username, password)
         local = role is not None
         if role is None and self.auth.get("ldap_url") and password:
-            if ldapauth.authenticate(username, password, url=self.auth["ldap_url"], user_dn=self.auth["ldap_user_dn"]):
+            if ldapauth.authenticate(
+                username, password,
+                url=self.auth["ldap_url"], user_dn=self.auth["ldap_user_dn"],
+                allow_insecure=bool(self.auth.get("ldap_allow_insecure")),
+            ):
                 role = self.auth.get("ldap_role", "viewer")
         if not role:
             return self._send(401, {"error": "invalid username or password"})

@@ -1,6 +1,6 @@
-"""LDAP/AD simple-bind: BER round-trip + a mock directory, and server wiring."""
+"""LDAP/AD simple-bind via ldap3: real bind against ldap3's mock directory,
+confidentiality enforcement, and server login wiring."""
 import json
-import socketserver
 import threading
 import urllib.error
 import urllib.request
@@ -10,46 +10,50 @@ from sentinel_control import ldapauth
 from sentinel_control.server import make_server
 from sentinel_control.store import Store
 
+ldap3 = pytest.importorskip("ldap3")
 
-def bind_response(code: int) -> bytes:
-    inner = bytes([0x0A, 0x01, code]) + bytes([0x04, 0x00]) + bytes([0x04, 0x00])
-    br = bytes([0x61, len(inner)]) + inner
-    val = bytes([0x02, 0x01, 0x01]) + br  # messageID 1 + BindResponse
-    return bytes([0x30, len(val)]) + val
+DN = "uid={username},ou=people,dc=example,dc=com"
+ADA_DN = "uid=ada,ou=people,dc=example,dc=com"
 
 
-class _Dir(socketserver.BaseRequestHandler):
-    def handle(self):
-        data = self.request.recv(4096)
-        self.request.sendall(bind_response(0 if b"goodpass" in data else 49))
+def _mock_connect(dn, pw):
+    """A ldap3 MOCK_SYNC connection pre-loaded with one user, for a real bind."""
+    server = ldap3.Server("mock-server")
+    conn = ldap3.Connection(server, user=dn, password=pw, client_strategy=ldap3.MOCK_SYNC)
+    conn.strategy.add_entry(ADA_DN, {"objectClass": "inetOrgPerson", "userPassword": "goodpass", "sn": "Lovelace"})
+    return conn
 
 
-@pytest.fixture()
-def ldap_url():
-    srv = socketserver.TCPServer(("127.0.0.1", 0), _Dir)
-    srv.allow_reuse_address = True
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-    h, p = srv.server_address
-    yield f"ldap://{h}:{p}"
-    srv.shutdown()
+def test_simple_bind_success_and_failure():
+    assert ldapauth.authenticate("ada", "goodpass", url="ldaps://dir", user_dn=DN, connect=_mock_connect)
+    assert not ldapauth.authenticate("ada", "wrong", url="ldaps://dir", user_dn=DN, connect=_mock_connect)
 
 
-def test_ber_result_code_parses():
-    assert ldapauth._bind_result_code(bind_response(0)[2:]) == 0
-    assert ldapauth._bind_result_code(bind_response(49)[2:]) == 49
+def test_empty_password_is_rejected():
+    # An empty password would be an anonymous bind — never treat it as auth.
+    assert not ldapauth.authenticate("ada", "", url="ldaps://dir", user_dn=DN, connect=_mock_connect)
 
 
-def test_simple_bind_success_and_failure(ldap_url):
-    dn = "uid={username},ou=people,dc=example,dc=com"
-    assert ldapauth.authenticate("ada", "goodpass", url=ldap_url, user_dn=dn)
-    assert not ldapauth.authenticate("ada", "wrong", url=ldap_url, user_dn=dn)
-    assert not ldapauth.authenticate("ada", "", url=ldap_url, user_dn=dn)  # no anonymous bind
+def test_refuses_plaintext_bind_by_default():
+    # Sending credentials over ldap:// without TLS must be refused.
+    with pytest.raises(RuntimeError):
+        ldapauth.authenticate("ada", "goodpass", url="ldap://dir", user_dn=DN)
 
 
-def test_server_login_via_ldap(ldap_url):
+def test_allows_plaintext_only_when_explicitly_opted_in():
+    # With allow_insecure + injected connect, the plaintext guard is bypassed (test/dev).
+    assert ldapauth.authenticate("ada", "goodpass", url="ldap://dir", user_dn=DN, allow_insecure=True, connect=_mock_connect)
+
+
+def test_server_login_via_ldap(monkeypatch):
+    # Server wiring: an LDAP-authenticated user gets the configured role + a session.
+    monkeypatch.setattr(
+        ldapauth, "authenticate",
+        lambda username, password, **kw: username == "ada" and password == "goodpass",
+    )
     httpd = make_server(
         Store(), "root-tok", "enroll", port=0,
-        auth={"ldap_url": ldap_url, "ldap_user_dn": "uid={username},dc=x", "ldap_role": "viewer"},
+        auth={"ldap_url": "ldaps://dir", "ldap_user_dn": DN, "ldap_role": "viewer"},
     )
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     h, p = httpd.server_address

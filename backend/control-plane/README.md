@@ -34,7 +34,7 @@ A request authenticates as a principal (username + role) via any of:
 |--------|-----|
 | **Local account** | username + password → session token (PBKDF2-HMAC-SHA256, per-user salt) |
 | **MFA (TOTP)** | local accounts may enroll a TOTP authenticator; then login also needs a 6-digit code |
-| **LDAP / Active Directory** | username + password bound against your directory (`SENTINEL_LDAP_URL`, `SENTINEL_LDAP_USER_DN`) |
+| **LDAP / Active Directory** | simple bind against your directory via the vetted `ldap3` client (`SENTINEL_LDAP_URL`, `SENTINEL_LDAP_USER_DN`). Install with `pip install sentinel-control[ldap]`. Plaintext `ldap://` binds are refused — use `ldaps://` (override for test only with `SENTINEL_LDAP_ALLOW_INSECURE=1`) |
 | **OAuth / OIDC** | the provider's access token, validated via its userinfo endpoint (`SENTINEL_OIDC_USERINFO_URL`); roles mapped from a group claim |
 | **API key** | long-lived key for scripts (admin creates it, with a role) |
 | **Bootstrap token** | `SENTINEL_ADMIN_TOKEN`, always admin, for break-glass |

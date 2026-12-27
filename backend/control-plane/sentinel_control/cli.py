@@ -57,6 +57,8 @@ def main(argv: list[str] | None = None) -> int:
         "ldap_url": os.environ.get("SENTINEL_LDAP_URL"),
         "ldap_user_dn": os.environ.get("SENTINEL_LDAP_USER_DN", "uid={username},ou=people,dc=example,dc=com"),
         "ldap_role": os.environ.get("SENTINEL_LDAP_ROLE", "viewer"),
+        # Allow a plaintext ldap:// bind (credentials in the clear) — test/dev only.
+        "ldap_allow_insecure": os.environ.get("SENTINEL_LDAP_ALLOW_INSECURE", "").lower() in ("1", "true", "yes"),
     }
 
     httpd = make_server(store, admin, enroll, args.host, args.port, args.tls_cert, args.tls_key, origins, auth)

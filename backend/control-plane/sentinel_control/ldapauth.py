@@ -1,106 +1,75 @@
-"""Minimal LDAP/Active Directory authentication — a simple bind over a socket,
-with just enough BER encoding (RFC 4511). stdlib only.
+"""LDAP / Active Directory authentication via a simple bind.
+
+Uses the vetted `ldap3` library rather than hand-rolling BER: correct protocol
+handling, proper TLS, and no bespoke parsing of attacker-controllable server
+responses. LDAP is an optional feature — `ldap3` is only required if an
+`SENTINEL_LDAP_URL` is configured.
 
 Active Directory is LDAP: pass a DN template matching your directory, e.g.
   "uid={username},ou=people,dc=example,dc=com"   (OpenLDAP)
   "{username}@corp.example.com"                    (AD userPrincipalName)
+
+Confidentiality is enforced: a simple bind sends the password, so a plaintext
+`ldap://` connection is refused unless `allow_insecure=True` (test/dev only).
+Use `ldaps://` in production.
 """
 from __future__ import annotations
 
-import socket
-import ssl
 
-
-def _ber_len(n: int) -> bytes:
-    if n < 0x80:
-        return bytes([n])
-    body = []
-    while n:
-        body.insert(0, n & 0xFF)
-        n >>= 8
-    return bytes([0x80 | len(body)]) + bytes(body)
-
-
-def _tlv(tag: int, value: bytes) -> bytes:
-    return bytes([tag]) + _ber_len(len(value)) + value
-
-
-def _int(n: int) -> bytes:
-    return _tlv(0x02, bytes([n]))
-
-
-def _octet(s: str) -> bytes:
-    return _tlv(0x04, s.encode())
-
-
-def _bind_request(bind_dn: str, password: str) -> bytes:
-    # BindRequest [APPLICATION 0]: version INTEGER(3), name, simple [0] password
-    body = _int(3) + _octet(bind_dn) + _tlv(0x80, password.encode())
-    bind = _tlv(0x60, body)
-    message = _int(1) + bind  # messageID = 1
-    return _tlv(0x30, message)  # LDAPMessage SEQUENCE
-
-
-def _read_tlv(sock: socket.socket) -> tuple[int, bytes]:
-    tag = sock.recv(1)
-    first = sock.recv(1)[0]
-    if first < 0x80:
-        length = first
-    else:
-        length = int.from_bytes(_recv_exactly(sock, first & 0x7F), "big")
-    return tag[0], _recv_exactly(sock, length)
-
-
-def _recv_exactly(sock: socket.socket, n: int) -> bytes:
-    buf = b""
-    while len(buf) < n:
-        chunk = sock.recv(n - len(buf))
-        if not chunk:
-            break
-        buf += chunk
-    return buf
-
-
-def _bind_result_code(message: bytes) -> int | None:
-    # LDAPMessage value = messageID INTEGER + BindResponse [APPLICATION 1].
-    # Skip the messageID TLV, then the first field of BindResponse is the
-    # ENUMERATED resultCode.
-    i = 0
-    if message[i] != 0x02:  # messageID
-        return None
-    mlen = message[i + 1]
-    i += 2 + mlen
-    if message[i] != 0x61:  # BindResponse [APPLICATION 1]
-        return None
-    blen = message[i + 1]
-    resp = message[i + 2 : i + 2 + blen]
-    if resp[0] not in (0x0A, 0x02):  # ENUMERATED (or INTEGER) resultCode
-        return None
-    return resp[2]
-
-
-def authenticate(username: str, password: str, *, url: str, user_dn: str, timeout: float = 5.0) -> bool:
-    """Bind to the directory as the user. True on success (code 0)."""
-    if not password:
-        return False  # anonymous bind is not authentication
-    host, port, use_tls = _parse_url(url)
-    bind_dn = user_dn.format(username=username)
-    raw = _bind_request(bind_dn, password)
-    sock = socket.create_connection((host, port), timeout=timeout)
+def _require_ldap3():
     try:
-        if use_tls:
-            sock = ssl.create_default_context().wrap_socket(sock, server_hostname=host)
-        sock.sendall(raw)
-        tag, value = _read_tlv(sock)
-        if tag != 0x30:
-            return False
-        return _bind_result_code(value) == 0
+        import ldap3
+    except ImportError as exc:  # pragma: no cover - import-guard
+        raise RuntimeError(
+            "LDAP authentication requires the 'ldap3' package. Install it with "
+            "'pip install ldap3' (or 'pip install sentinel-control[ldap]')."
+        ) from exc
+    return ldap3
+
+
+def authenticate(
+    username: str,
+    password: str,
+    *,
+    url: str,
+    user_dn: str,
+    timeout: float = 5.0,
+    allow_insecure: bool = False,
+    connect=None,
+) -> bool:
+    """Bind to the directory as the user. True only on a successful bind.
+
+    `connect` is an injection point for tests: a callable `(bind_dn, password)`
+    returning an object with `.bind()`/`.unbind()`. Production builds a real
+    ldap3 connection and refuses a plaintext bind.
+    """
+    if not password:
+        return False  # an empty password is an anonymous bind, not authentication
+    bind_dn = user_dn.format(username=username)
+    use_ssl = url.startswith("ldaps://")
+
+    if connect is None:
+        ldap3 = _require_ldap3()
+        if not use_ssl and not allow_insecure:
+            raise RuntimeError(
+                "refusing to send LDAP credentials over a plaintext connection; "
+                "use ldaps:// (or set allow_insecure for testing only)"
+            )
+
+        def connect(dn: str, pw: str):
+            server = ldap3.Server(url, use_ssl=use_ssl, connect_timeout=timeout, get_info=ldap3.NONE)
+            return ldap3.Connection(server, user=dn, password=pw, receive_timeout=timeout, raise_exceptions=False)
+
+    try:
+        conn = connect(bind_dn, password)
+    except Exception:
+        return False  # connection/TLS failure is an auth failure, never an exception to the caller
+    try:
+        return bool(conn.bind())
+    except Exception:
+        return False
     finally:
-        sock.close()
-
-
-def _parse_url(url: str) -> tuple[str, int, bool]:
-    use_tls = url.startswith("ldaps://")
-    rest = url.split("://", 1)[-1]
-    host, _, port = rest.partition(":")
-    return host, int(port) if port else (636 if use_tls else 389), use_tls
+        try:
+            conn.unbind()
+        except Exception:
+            pass
