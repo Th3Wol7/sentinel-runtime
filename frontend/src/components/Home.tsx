@@ -7,7 +7,7 @@ import {
   Cube20Regular, Target20Regular, ArrowRight16Regular, DocumentArrowUp20Regular,
   Server20Regular, Clock20Regular, Open16Regular, ScanType20Regular,
 } from "@fluentui/react-icons";
-import { Finding, HostContext, urgency } from "../data";
+import { Finding, HostContext, Recovered, urgency } from "../data";
 import { loadConn } from "../api";
 import { FeedStatus } from "./FeedStatus";
 import { AnalyzeDialog } from "./AnalyzeDialog";
@@ -34,12 +34,12 @@ const useStyles = makeStyles({
   feed: { display: "flex", alignItems: "center", gap: tokens.spacingHorizontalXS },
 });
 
-type View = "vulns" | "graph" | "timeline" | "fleet" | "investigate" | "help";
+type View = "overview" | "vulns" | "forensics" | "sbom" | "reach" | "graph" | "containers" | "exploit" | "timeline" | "reports" | "fleet" | "investigate" | "admin" | "help";
 
 export function Home({ findings, source, onNavigate, onOpenReport, onLoadSample, onOpenCve, onFindings }: {
   findings: Finding[]; source: string;
   onNavigate: (v: View) => void; onOpenReport: () => void; onLoadSample: () => void; onOpenCve: (cve: string) => void;
-  onFindings: (f: Finding[], source: string) => void;
+  onFindings: (f: Finding[], source: string, recovered: Recovered) => void;
 }) {
   const styles = useStyles();
   const conn = loadConn();
@@ -52,12 +52,12 @@ export function Home({ findings, source, onNavigate, onOpenReport, onLoadSample,
   const top = [...findings].sort((a, b) => b.risk - a.risk).slice(0, 5);
 
   const pillars: { icon: JSX.Element; name: string; desc: string; stat: string; go: View }[] = [
-    { icon: <Memory16Regular />, name: "Memory Forensics", desc: "Recover what a process has actually loaded — from live /proc, ELF cores, and Windows minidumps.", stat: `${loaded} loaded of ${total}`, go: "vulns" },
-    { icon: <BoxMultiple20Regular />, name: "Runtime SBOM", desc: "The real bill of materials: components resident in memory, not just what's installed on disk.", stat: `${total} components`, go: "vulns" },
-    { icon: <Flowchart20Regular />, name: "Reachability", desc: "Whether the vulnerable code is actually reachable from an entry point — static paths plus runtime traces.", stat: `${reachable} reachable`, go: "vulns" },
+    { icon: <Memory16Regular />, name: "Memory Forensics", desc: "Recover what a process has actually loaded — from live /proc, ELF cores, and Windows minidumps.", stat: `${loaded} loaded of ${total}`, go: "forensics" },
+    { icon: <BoxMultiple20Regular />, name: "Runtime SBOM", desc: "The real bill of materials: components resident in memory, not just what's installed on disk.", stat: `${total} components`, go: "sbom" },
+    { icon: <Flowchart20Regular />, name: "Reachability", desc: "Whether the vulnerable code is actually reachable from an entry point — static paths plus runtime traces.", stat: `${reachable} reachable`, go: "reach" },
     { icon: <Share20Regular />, name: "Attack Graphs", desc: "Trace the path from the application through each component and vulnerability to the affected code.", stat: "Explore the graph", go: "graph" },
-    { icon: <Cube20Regular />, name: "Container Awareness", desc: "Resolve the workload's container and pod, and factor host exposure into the risk.", stat: ctx.in_container ? (ctx.container || "containerized") : "host workload", go: "vulns" },
-    { icon: <Target20Regular />, name: "Exploit Prediction", desc: "EPSS likelihood and CISA KEV so you fix what's weaponized now, not just what scores high.", stat: `${kev} known-exploited`, go: "vulns" },
+    { icon: <Cube20Regular />, name: "Container Awareness", desc: "Resolve the workload's container and pod, and factor host exposure into the risk.", stat: ctx.in_container ? (ctx.container || "containerized") : "host workload", go: "containers" },
+    { icon: <Target20Regular />, name: "Exploit Prediction", desc: "EPSS likelihood and CISA KEV so you fix what's weaponized now, not just what scores high.", stat: `${kev} known-exploited`, go: "exploit" },
   ];
 
   return (

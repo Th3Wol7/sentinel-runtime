@@ -95,6 +95,27 @@ export const upgradeAgent = (c: Conn, id: string, version: string) =>
 export const createUser = (c: Conn, username: string, password: string, role: Role) =>
   req(c, "/v1/users", "POST", { username, password, role });
 
+// ---- admin: users, API keys, audit, MFA ----
+export type User = { username: string; role: Role; created_at: number };
+export type ApiKey = { id: string; name: string; role: Role; owner: string; created_at: number; last_used: number | null };
+export type AuditEntry = { ts: number; actor: string; action: string; target: string };
+
+export const listUsers = (c: Conn) => req(c, "/v1/users").then((d) => (d as { users: User[] }).users);
+export const deleteUser = (c: Conn, name: string) => req(c, `/v1/users/${encodeURIComponent(name)}`, "DELETE");
+export const setPassword = (c: Conn, name: string, password: string) =>
+  req(c, `/v1/users/${encodeURIComponent(name)}/password`, "PUT", { password });
+
+export const listApiKeys = (c: Conn) => req(c, "/v1/apikeys").then((d) => (d as { api_keys: ApiKey[] }).api_keys);
+export const createApiKey = (c: Conn, name: string, role: Role) =>
+  req(c, "/v1/apikeys", "POST", { name, role }) as Promise<{ id: string; key: string }>;
+export const deleteApiKey = (c: Conn, id: string) => req(c, `/v1/apikeys/${id}`, "DELETE");
+
+export const listAudit = (c: Conn) => req(c, "/v1/audit").then((d) => (d as { audit: AuditEntry[] }).audit);
+
+export const mfaSetup = (c: Conn) => req(c, "/v1/mfa/setup", "POST") as Promise<{ secret: string; otpauth_uri: string }>;
+export const mfaEnable = (c: Conn, code: string) => req(c, "/v1/mfa/enable", "POST", { code });
+export const mfaDisable = (c: Conn, code: string) => req(c, "/v1/mfa/disable", "POST", { code });
+
 const STORE_KEY = "sentinel.fleet.conn";
 export function loadConn(): Conn | null {
   try {

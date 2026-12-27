@@ -11,6 +11,11 @@ export type HostContext = {
   criticality?: "critical" | "high" | "normal" | "low";
 };
 
+// What the memory-parser recovered from a capture (the raw SBOM).
+export type Recovered = {
+  python_top_level?: string[]; shared_objects?: string[]; distributions?: string[]; versions?: Record<string, string>;
+} | null;
+
 export type Finding = {
   distribution: string;
   version: string;

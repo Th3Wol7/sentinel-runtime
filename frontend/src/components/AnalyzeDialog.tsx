@@ -6,7 +6,7 @@ import {
 } from "@fluentui/react-components";
 import { ArrowUpload16Regular, ScanType20Regular } from "@fluentui/react-icons";
 import { analyzeCapture, loadConn } from "../api";
-import { Finding } from "../data";
+import { Finding, Recovered } from "../data";
 import { useNotify } from "../toast";
 
 const useStyles = makeStyles({
@@ -15,14 +15,18 @@ const useStyles = makeStyles({
   dim: { color: tokens.colorNeutralForeground3 },
 });
 
-export function AnalyzeDialog({ onFindings, children }: {
-  onFindings: (f: Finding[], source: string) => void;
-  children: React.ReactElement; // the trigger button
+export function AnalyzeDialog({ onFindings, children, open: openProp, onOpenChange }: {
+  onFindings: (f: Finding[], source: string, recovered: Recovered) => void;
+  children?: React.ReactElement; // the trigger button (omit for controlled use)
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
   const styles = useStyles();
   const conn = loadConn();
   const notify = useNotify();
-  const [open, setOpen] = useState(false);
+  const [openState, setOpenState] = useState(false);
+  const open = openProp ?? openState;
+  const setOpen = (v: boolean) => (onOpenChange ? onOpenChange(v) : setOpenState(v));
   const [capture, setCapture] = useState<File | null>(null);
   const [source, setSource] = useState<File | null>(null);
   const [online, setOnline] = useState(false);
@@ -36,7 +40,7 @@ export function AnalyzeDialog({ onFindings, children }: {
     try {
       const r = await analyzeCapture(conn, capture, { online, source });
       const f = r.findings as Finding[];
-      onFindings(f, capture.name);
+      onFindings(f, capture.name, (r.recovered ?? null) as Recovered);
       setOpen(false);
       notify({
         intent: "success",
@@ -54,7 +58,7 @@ export function AnalyzeDialog({ onFindings, children }: {
 
   return (
     <Dialog open={open} onOpenChange={(_, d) => setOpen(d.open)}>
-      <DialogTrigger disableButtonEnhancement>{children}</DialogTrigger>
+      {children ? <DialogTrigger disableButtonEnhancement>{children}</DialogTrigger> : <></>}
       <DialogSurface>
         <DialogBody>
           <DialogTitle>Analyze a capture</DialogTitle>
