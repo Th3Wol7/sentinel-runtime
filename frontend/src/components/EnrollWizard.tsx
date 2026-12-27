@@ -80,7 +80,7 @@ export function EnrollWizard({ conn, onEnrolled, children }: {
                   <Tab value="docker">Docker</Tab>
                 </TabList>
                 <Snippet text={method === "cli" ? cli : docker} />
-                <Caption1 className={styles.dim}>The enroll token is a shared secret — keep it private. Each agent receives its own per-agent token on enrollment.</Caption1>
+                <Caption1 className={styles.dim}>The enroll token is a shared secret - keep it private. Each agent receives its own per-agent token on enrollment.</Caption1>
               </>
             )}
 
@@ -101,7 +101,7 @@ export function EnrollWizard({ conn, onEnrolled, children }: {
           </DialogContent>
           <DialogActions>
             <DialogTrigger disableButtonEnhancement><Button appearance="secondary">Close</Button></DialogTrigger>
-            {step === 1 && <Button appearance="primary" onClick={() => setStep(2)}>I've run it — watch for check-in</Button>}
+            {step === 1 && <Button appearance="primary" onClick={() => setStep(2)}>I've run it - watch for check-in</Button>}
             {step === 2 && <Button appearance="secondary" onClick={() => setStep(1)}>Back to command</Button>}
             {step === 3 && <Button appearance="primary" onClick={() => { if (newAgent) baseline.current.add(newAgent.id); setNewAgent(null); setStep(1); }}>Enroll another</Button>}
           </DialogActions>

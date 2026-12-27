@@ -105,7 +105,7 @@ export function ContainerGraph({ findings, onOpenCve }: { findings: Finding[]; o
           {edges.map((e, i) => { const a = nodes.get(e.from)!, b = nodes.get(e.to)!; return <path key={i} className={`${styles.edge} ${e.exposed ? styles.edgeExposed : ""}`} d={edgePath(a, b)} />; })}
           {[...nodes.values()].map((n) => (
             <g key={n.id} style={{ cursor: "pointer" }} onClick={() => { setSel(n.id); if (n.cve) onOpenCve(n.cve); }}>
-              <title>{n.title} — {n.sub}</title>
+              <title>{n.title} - {n.sub}</title>
               <rect className={`${styles.box} ${sel === n.id ? styles.boxSel : ""} ${n.exposed ? styles.boxExposed : ""}`} x={n.x} y={n.y} width={NODE_W} height={NODE_H} rx={8}
                     fill={n.kind === "comp" && n.risk != null ? (n.risk >= 90 ? tokens.colorPaletteRedBackground2 : n.risk >= 70 ? tokens.colorPaletteDarkOrangeBackground2 : undefined) : undefined} />
               <text className={styles.title} x={n.x + 12} y={n.y + 19}>{n.title.length > 18 ? n.title.slice(0, 17) + "…" : n.title}</text>
@@ -114,7 +114,7 @@ export function ContainerGraph({ findings, onOpenCve }: { findings: Finding[]; o
           ))}
         </g>
       </svg>
-      {selected && <Caption1 className={styles.detail}>{selected.title} — {selected.sub}{selected.cve ? " (opened in Vulnerabilities)" : ""}. Scroll to zoom, drag to pan.</Caption1>}
+      {selected && <Caption1 className={styles.detail}>{selected.title} - {selected.sub}{selected.cve ? " (opened in Vulnerabilities)" : ""}. Scroll to zoom, drag to pan.</Caption1>}
     </div>
   );
 }

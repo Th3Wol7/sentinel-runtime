@@ -43,7 +43,7 @@ export function MemoryForensics({ recovered, source, onFindings }: {
   const versions = recovered?.versions || {};
   return (
     <div>
-      {heading(styles, "Memory Forensics", "What a process actually loaded, recovered from a capture — not a manifest. Submit a core dump, Windows minidump, /proc maps, or a snapshot.")}
+      {heading(styles, "Memory Forensics", "What a process actually loaded, recovered from a capture - not a manifest. Submit a core dump, Windows minidump, /proc maps, or a snapshot.")}
       <AnalyzeDialog onFindings={(f, src) => onFindings(f, src, recovered)}>
         <Button appearance="primary" icon={<ScanType20Regular />}>Analyze a capture…</Button>
       </AnalyzeDialog>
@@ -126,13 +126,13 @@ export function RuntimeSBOM({ findings, onOpenCve }: { findings: Finding[]; onOp
 export function Reachability({ findings, onOpenCve }: { findings: Finding[]; onOpenCve: (cve: string) => void }) {
   const styles = useStyles();
   const buckets: [string, string, Finding[]][] = [
-    ["Reachable", "A path exists from an entry point to the vulnerable code — fix first.", findings.filter((f) => f.reachable === true)],
-    ["Not reached", "Loaded, but the vulnerable function is never called — deprioritised.", findings.filter((f) => f.reachable === false)],
+    ["Reachable", "A path exists from an entry point to the vulnerable code - fix first.", findings.filter((f) => f.reachable === true)],
+    ["Not reached", "Loaded, but the vulnerable function is never called - deprioritised.", findings.filter((f) => f.reachable === false)],
     ["Not assessed", "Reachability unknown. Add the app source when analyzing to resolve it.", findings.filter((f) => f.reachable == null)],
   ];
   return (
     <div>
-      {heading(styles, "Reachability", "Whether each vulnerability's code is actually reachable — via the static call graph and runtime traces. This is the false positive the platform removes.")}
+      {heading(styles, "Reachability", "Whether each vulnerability's code is actually reachable - via the static call graph and runtime traces. This is the false positive the platform removes.")}
       {buckets.map(([title, blurb, items]) => (
         <Card key={title} className={styles.bucket}>
           <CardHeader header={<Subtitle2>{title} ({items.length})</Subtitle2>} description={<Caption1 className={styles.dim}>{blurb}</Caption1>} />
@@ -159,7 +159,7 @@ export function ContainerAwareness({ findings, onOpenCve }: { findings: Finding[
   const ctx: HostContext = findings.find((f) => f.context)?.context || {};
   return (
     <div>
-      {heading(styles, "Container Awareness", "The workload's container, pod, and host posture — resolved to a process and folded into the risk, because the same flaw matters more on an exposed, privileged container.")}
+      {heading(styles, "Container Awareness", "The workload's container, pod, and host posture - resolved to a process and folded into the risk, because the same flaw matters more on an exposed, privileged container.")}
 
       <Card style={{ marginBottom: tokens.spacingVerticalL }}>
         <Subtitle2 block>Topology</Subtitle2>
@@ -196,11 +196,11 @@ export function ExploitPrediction({ findings, onOpenCve }: { findings: Finding[]
   const rows = [...findings].sort((a, b) => Number(b.kev) - Number(a.kev) || (b.epss ?? 0) - (a.epss ?? 0));
   return (
     <div>
-      {heading(styles, "Exploit Prediction", "What is actually being weaponised — EPSS likelihood plus the CISA KEV catalog — so you prioritise by real-world exploitation, not just severity.")}
+      {heading(styles, "Exploit Prediction", "What is actually being weaponised - EPSS likelihood plus the CISA KEV catalog - so you prioritise by real-world exploitation, not just severity.")}
       <Table>
         <TableHeader><TableRow>
           <TableHeaderCell>Component</TableHeaderCell>
-          <TableHeaderCell><InfoLabel info="On CISA's Known Exploited Vulnerabilities list — seen in real attacks.">Known exploited</InfoLabel></TableHeaderCell>
+          <TableHeaderCell><InfoLabel info="On CISA's Known Exploited Vulnerabilities list - seen in real attacks.">Known exploited</InfoLabel></TableHeaderCell>
           <TableHeaderCell><InfoLabel info="EPSS: predicted probability of exploitation in the wild within 30 days.">EPSS</InfoLabel></TableHeaderCell>
           <TableHeaderCell>Severity</TableHeaderCell>
           <TableHeaderCell>Risk</TableHeaderCell>
@@ -209,7 +209,7 @@ export function ExploitPrediction({ findings, onOpenCve }: { findings: Finding[]
           {rows.map((f) => (
             <TableRow key={f.cve + f.distribution} className={styles.row} onClick={() => onOpenCve(f.cve)}>
               <TableCell><Text weight="semibold">{f.distribution}</Text> <Caption1 className={styles.dim}>{f.cve}</Caption1></TableCell>
-              <TableCell>{f.kev ? <Badge appearance="filled" color="danger">KEV — act now</Badge> : <Caption1 className={styles.dim}>Not listed</Caption1>}</TableCell>
+              <TableCell>{f.kev ? <Badge appearance="filled" color="danger">KEV - act now</Badge> : <Caption1 className={styles.dim}>Not listed</Caption1>}</TableCell>
               <TableCell><span className={styles.mono}>{Math.round((f.epss ?? 0) * 100)}%</span></TableCell>
               <TableCell>{severityWord(f.severity)}{f.maturity ? ` · ${f.maturity}` : ""}</TableCell>
               <TableCell>{urgencyBadge(f)}</TableCell>

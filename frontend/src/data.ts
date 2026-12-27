@@ -42,7 +42,7 @@ export function urgency(risk: number): string {
   return "Low";
 }
 
-// Depth-of-hue level (never a second colour) — pairs with the urgency word.
+// Depth-of-hue level (never a second colour) - pairs with the urgency word.
 export function urgencyLevel(risk: number): "critical" | "severe" | "elevated" | "low" {
   if (risk >= 90) return "critical";
   if (risk >= 70) return "severe";
@@ -106,11 +106,11 @@ export function riskFactors(f: Finding): RiskFactor[] {
   out.push({
     label: `Exploitation likelihood ${Math.round(epss * 100)}%`,
     points: Math.round(epss * 20 * 10) / 10,
-    hint: "EPSS — the predicted probability this flaw is exploited in the wild within 30 days.",
+    hint: "EPSS - the predicted probability this flaw is exploited in the wild within 30 days.",
   });
-  if (f.kev) out.push({ label: "Known exploited (CISA KEV)", points: 10, hint: "Listed on CISA's Known Exploited Vulnerabilities catalog — seen used in real attacks." });
+  if (f.kev) out.push({ label: "Known exploited (CISA KEV)", points: 10, hint: "Listed on CISA's Known Exploited Vulnerabilities catalog - seen used in real attacks." });
   if (f.reachable === true) out.push({ label: "Reachable from an entry point", points: 15, hint: "A call path exists (or was observed) from the service's surface to the vulnerable code." });
-  else if (f.reachable === false) out.push({ label: "Not reachable", points: -25, hint: "Analyzed, with no path to the vulnerable code — the false positive this platform exists to remove." });
+  else if (f.reachable === false) out.push({ label: "Not reachable", points: -25, hint: "Analyzed, with no path to the vulnerable code - the false positive this platform exists to remove." });
   const c = f.context || {};
   if (c.internet_exposed) out.push({ label: "Internet-exposed host", points: 15, hint: "The process listens on a public network interface." });
   if (c.root) out.push({ label: "Runs as root", points: 10, hint: "A compromise here yields superuser privileges." });

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   makeStyles, tokens, shorthands,
-  Card, Field, Input, Button, Dropdown, Option, Badge, Divider, Text, Title3, Subtitle2, Body1, Caption1,
+  Card, Field, Input, Button, Dropdown, Option, Badge, Divider, Text, Title3, Subtitle2, Body1, Caption1, Tab, TabList,
   Table, TableHeader, TableRow, TableHeaderCell, TableBody, TableCell, MessageBar, MessageBarBody,
   Dialog, DialogSurface, DialogBody, DialogTitle, DialogContent, DialogActions, DialogTrigger,
 } from "@fluentui/react-components";
@@ -14,7 +14,9 @@ import {
 import { useNotify } from "../toast";
 
 const useStyles = makeStyles({
-  grid: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(380px, 1fr))", gap: tokens.spacingHorizontalL, alignItems: "start" },
+  module: { display: "grid", gridTemplateColumns: "200px minmax(0, 1fr)", gap: tokens.spacingHorizontalXL, alignItems: "start", marginTop: tokens.spacingVerticalL },
+  nav: { position: "sticky", top: 0 },
+  pane: { maxWidth: "860px" },
   form: { display: "flex", gap: tokens.spacingHorizontalS, alignItems: "end", flexWrap: "wrap", marginTop: tokens.spacingVerticalM },
   mono: { fontFamily: tokens.fontFamilyMonospace, fontVariantNumeric: "slashed-zero", wordBreak: "break-all" },
   dim: { color: tokens.colorNeutralForeground3 },
@@ -35,6 +37,7 @@ export function Admin() {
   const [kName, setKName] = useState(""); const [kRole, setKRole] = useState<Role>("viewer"); const [newKey, setNewKey] = useState<string | null>(null);
   const [mfaSecret, setMfaSecret] = useState<string | null>(null); const [mfaCode, setMfaCode] = useState("");
   const [err, setErr] = useState<string | null>(null);
+  const [section, setSection] = useState("operators");
 
   const isAdmin = conn?.role === "admin";
 
@@ -60,8 +63,16 @@ export function Admin() {
       <Caption1 className={styles.dim}>Accounts, API keys, two-factor, and the audit trail.</Caption1>
       {err && <MessageBar intent="error" style={{ margin: `${tokens.spacingVerticalM} 0` }}><MessageBarBody>{err}</MessageBarBody></MessageBar>}
 
-      <div className={styles.grid} style={{ marginTop: tokens.spacingVerticalL }}>
-        {/* Users */}
+      <div className={styles.module}>
+        <TabList className={styles.nav} vertical selectedValue={section} onTabSelect={(_, d) => setSection(d.value as string)}>
+          <Tab value="operators">Operators</Tab>
+          <Tab value="keys">API keys</Tab>
+          <Tab value="mfa">Two-factor</Tab>
+          <Tab value="audit">Audit log</Tab>
+        </TabList>
+        <div className={styles.pane}>
+
+        {section === "operators" && (
         <Card>
           <Subtitle2 block>Operators</Subtitle2>
           <Table size="small" style={{ marginTop: tokens.spacingVerticalM }}>
@@ -90,14 +101,15 @@ export function Admin() {
                     onClick={() => { act(createUser(conn, nuName, nuPass, nuRole), `Added ${nuName}`); setNuName(""); setNuPass(""); }}>Add</Button>
           </div>
         </Card>
+        )}
 
-        {/* API keys */}
+        {section === "keys" && (
         <Card>
           <Subtitle2 block>API keys</Subtitle2>
           <Caption1 className={styles.dim}>Long-lived keys for scripts and CI. Shown once on creation.</Caption1>
           {newKey && (
             <MessageBar intent="success" style={{ marginTop: tokens.spacingVerticalS }}>
-              <MessageBarBody><div>Copy this key now — it won't be shown again:</div><div className={styles.mono}>{newKey}</div></MessageBarBody>
+              <MessageBarBody><div>Copy this key now - it won't be shown again:</div><div className={styles.mono}>{newKey}</div></MessageBarBody>
             </MessageBar>
           )}
           <Table size="small" style={{ marginTop: tokens.spacingVerticalM }}>
@@ -127,8 +139,9 @@ export function Admin() {
             </Button>
           </div>
         </Card>
+        )}
 
-        {/* MFA */}
+        {section === "mfa" && (
         <Card>
           <Subtitle2 block>Two-factor (TOTP)</Subtitle2>
           <Caption1 className={styles.dim}>Protect your own account with an authenticator app.</Caption1>
@@ -140,9 +153,10 @@ export function Admin() {
           </div>
           {mfaSecret && <div className={styles.secret}><Caption1 className={styles.dim}>Add this secret to your authenticator, then enter a code to enable:</Caption1><div className={styles.mono}>{mfaSecret}</div></div>}
         </Card>
+        )}
 
-        {/* Audit */}
-        <Card className={styles.full}>
+        {section === "audit" && (
+        <Card>
           <Subtitle2 block>Audit log</Subtitle2>
           <Caption1 className={styles.dim}>Every administrative action, newest first.</Caption1>
           <Table size="small" style={{ marginTop: tokens.spacingVerticalM }}>
@@ -160,6 +174,8 @@ export function Admin() {
             </TableBody>
           </Table>
         </Card>
+        )}
+        </div>
       </div>
     </div>
   );

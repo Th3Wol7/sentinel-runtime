@@ -25,7 +25,7 @@ function executiveText(f: Finding[], source: string): string {
   const act = f.filter((x) => x.risk >= 70);
   const kev = f.filter((x) => x.kev).length;
   const lines = [
-    `Sentinel Runtime — Executive Summary`,
+    `Sentinel Runtime - Executive Summary`,
     `Source: ${source}`,
     ``,
     `${f.length} vulnerabilities were found across the service's recovered dependencies. ` +
@@ -33,7 +33,7 @@ function executiveText(f: Finding[], source: string): string {
     `${kev} are known to be exploited in the wild.`,
     ``,
     `${act.length} require prompt attention (runtime risk 70+):`,
-    ...act.map((x) => `  • ${x.distribution} ${x.version} — ${x.cve} — ${urgency(x.risk)} (${x.risk})${x.fixed_version ? `, fix: upgrade to ${x.fixed_version}` : ""}`),
+    ...act.map((x) => `  • ${x.distribution} ${x.version} - ${x.cve} - ${urgency(x.risk)} (${x.risk})${x.fixed_version ? `, fix: upgrade to ${x.fixed_version}` : ""}`),
     ``,
     `Recommendation: prioritise the items above; the remainder are lower risk because the vulnerable code is not loaded or not reachable.`,
   ];

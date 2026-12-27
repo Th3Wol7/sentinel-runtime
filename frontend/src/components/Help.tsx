@@ -32,36 +32,36 @@ const TASKS: Task[] = [
   { title: "Enroll a live agent", intro: "Agents report what each host has loaded, with container and host context.",
     steps: ["On Fleet, click Enroll agent (admin).", "Copy the generated command (Host CLI or Docker) and run it on the host.", "Watch the wizard confirm when the agent checks in; it appears under Fleet and is searchable under Investigate."] },
   { title: "Investigate an incident", intro: "Search evidence, keep case notes, and ask the grounded assistant.",
-    steps: ["Open Investigate and search processes, components, vulnerabilities, memory addresses, or containers.", "Name a case and add notes; save it to bookmark.", "Ask the assistant — it answers only from the case evidence, with citations.", "Open the Timeline for the reconstructed sequence of events."] },
+    steps: ["Open Investigate and search processes, components, vulnerabilities, memory addresses, or containers.", "Name a case and add notes; save it to bookmark.", "Ask the assistant - it answers only from the case evidence, with citations.", "Open the Timeline for the reconstructed sequence of events."] },
   { title: "Triage and report", intro: "Prioritise by exploitability, then export.",
     steps: ["On Home, read the posture and Fix these first.", "In Vulnerabilities, select a finding for its full risk breakdown.", "Open Reports for an executive summary or technical list; download as text, CSV, or JSON."] },
 ];
 
 const CAPABILITIES: [string, string][] = [
-  ["Memory Forensics", "Recover what a process actually loaded — live /proc, an ELF core, or a Windows minidump — not a manifest."],
+  ["Memory Forensics", "Recover what a process actually loaded - live /proc, an ELF core, or a Windows minidump - not a manifest."],
   ["Runtime SBOM", "A bill of materials from the loaded set, not the installed set."],
-  ["Reachability Analysis", "Whether a vulnerability's function is reachable from an entry point — static call graph plus runtime traces."],
+  ["Reachability Analysis", "Whether a vulnerability's function is reachable from an entry point - static call graph plus runtime traces."],
   ["Attack Graphs", "A visual map from the application through each component and vulnerability to the affected code."],
   ["Container Awareness", "Resolve the container and pod, and fold host exposure into the score."],
-  ["Exploit Prediction", "EPSS likelihood plus the CISA KEV catalog — what's actually being weaponised."],
+  ["Exploit Prediction", "EPSS likelihood plus the CISA KEV catalog - what's actually being weaponised."],
 ];
 const RISK_FACTORS: [string, string][] = [
   ["Severity", "+40 critical · +30 high · +15 medium · +5 low"], ["Loaded into memory", "+30"],
   ["Exploitation likelihood (EPSS)", "+0 to +20"], ["Known exploited (CISA KEV)", "+10"],
-  ["Reachable from an entry point", "+15 · not reachable −25"], ["Internet-exposed host", "+15"],
-  ["Runs as root", "+10"], ["Privileged container", "+10"], ["Business criticality", "+20 critical · +10 high · −10 low"],
+  ["Reachable from an entry point", "+15 · not reachable -25"], ["Internet-exposed host", "+15"],
+  ["Runs as root", "+10"], ["Privileged container", "+10"], ["Business criticality", "+20 critical · +10 high · -10 low"],
 ];
 const FAQ: [string, string][] = [
   ["Do I need API keys or env vars?", "No. sentinel-up generates and reuses local credentials and serves the dashboard same-origin. An AI key only enables the assistant."],
-  ["Does it work offline?", "Yes — a bundled OSV feed offline, or live OSV / EPSS / CISA KEV online."],
+  ["Does it work offline?", "Yes - a bundled OSV feed offline, or live OSV / EPSS / CISA KEV online."],
   ["Why is a critical CVE ranked below a lesser one?", "Because the lesser one is loaded and reachable on an exposed host while the critical one is not in play. That re-ranking is the point."],
 ];
 const TERMS: [string, string][] = [
-  ["Loaded", "Resident in the process's memory — real attack surface."],
+  ["Loaded", "Resident in the process's memory - real attack surface."],
   ["Reachable", "A path exists from an entry point to the vulnerable code."],
-  ["Runtime risk", "A 0–100 score; the detail panel shows every contribution."],
+  ["Runtime risk", "A 0-100 score; the detail panel shows every contribution."],
   ["EPSS", "Predicted probability of exploitation in the wild within 30 days."],
-  ["CISA KEV", "Flaws seen in real attacks — urgent."],
+  ["CISA KEV", "Flaws seen in real attacks - urgent."],
   ["Capture", "A /proc maps file, ELF core, Windows minidump, or module snapshot."],
 ];
 
@@ -90,7 +90,7 @@ export function Help() {
               <Body1 block className={mergeClasses(styles.p, styles.dim)} style={{ marginTop: tokens.spacingVerticalM }}>
                 An incident-response platform. Static SBOMs list every installed dependency and flood you with CVEs.
                 Sentinel instead shows which dependencies actually <strong>loaded</strong> into a running service, which are
-                <strong> reachable</strong>, and which are <strong>genuinely exploitable</strong> — every finding ranked by
+                <strong> reachable</strong>, and which are <strong>genuinely exploitable</strong> - every finding ranked by
                 runtime risk, so during an incident you fix what matters first.
               </Body1>
               <Body1 block className={styles.dim}>Start with “Get started”, then “How-to tasks”.</Body1>
@@ -100,7 +100,7 @@ export function Help() {
           {section === "start" && (
             <Card>
               <Title3 block>Run the platform</Title3>
-              <Body1 block className={styles.p} style={{ marginTop: tokens.spacingVerticalM }}>One command, no configuration — it generates local credentials, serves this dashboard, and opens your browser:</Body1>
+              <Body1 block className={styles.p} style={{ marginTop: tokens.spacingVerticalM }}>One command, no configuration - it generates local credentials, serves this dashboard, and opens your browser:</Body1>
               <code className={styles.cli}>scripts/bundle-dashboard.sh
 pip install ./backend/control-plane ./backend/agent
 sentinel-up                 # http://127.0.0.1:8787</code>
@@ -135,7 +135,7 @@ sentinel-up                 # http://127.0.0.1:8787</code>
           {section === "risk" && (
             <Card>
               <Title3 block>How the risk score works</Title3>
-              <Body1 block className={styles.p} style={{ marginTop: tokens.spacingVerticalM }}>Runtime risk is transparent — the sum of the factors below, clamped to 0–100. Every finding's detail panel shows which applied.</Body1>
+              <Body1 block className={styles.p} style={{ marginTop: tokens.spacingVerticalM }}>Runtime risk is transparent - the sum of the factors below, clamped to 0-100. Every finding's detail panel shows which applied.</Body1>
               {RISK_FACTORS.map(([name, pts]) => <div key={name} className={styles.factor}><span>{name}</span><span className={styles.pts}>{pts}</span></div>)}
             </Card>
           )}

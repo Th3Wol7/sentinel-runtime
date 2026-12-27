@@ -87,7 +87,7 @@ export function Investigate() {
 
         <div className={styles.evList}>
           {results.length === 0
-            ? <div style={{ padding: tokens.spacingVerticalL }}><Caption1 className={styles.dim}>No evidence yet — search above.</Caption1></div>
+            ? <div style={{ padding: tokens.spacingVerticalL }}><Caption1 className={styles.dim}>No evidence yet - search above.</Caption1></div>
             : results.map((r) => (
                 <div key={r.id} className={styles.evRow}>
                   <Badge appearance="tint" color="brand">{KIND_WORD[r.kind] || r.kind}</Badge>
@@ -120,7 +120,7 @@ export function Investigate() {
 
       <Card>
         <CardHeader header={<Subtitle2>Investigation assistant</Subtitle2>}
-          description={<Caption1 className={styles.dim}>Answers come only from this case's evidence, with citations — never guesses.</Caption1>} />
+          description={<Caption1 className={styles.dim}>Answers come only from this case's evidence, with citations - never guesses.</Caption1>} />
         <div style={{ display: "flex", gap: tokens.spacingHorizontalS, marginTop: tokens.spacingVerticalM }}>
           <Input style={{ flex: 1 }} placeholder="Ask about this case… e.g. Why is this critical?"
             value={question} onChange={(_, d) => setQuestion(d.value)} onKeyDown={(e) => e.key === "Enter" && ask()} />

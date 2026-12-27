@@ -115,7 +115,7 @@ function detail(f: Finding, styles: ReturnType<typeof useStyles>) {
       </div>
       <Body1 block className={styles.dim}>{f.distribution} version {f.version}{f.ecosystem ? ` · ${f.ecosystem}` : ""}</Body1>
 
-      <Field className={styles.section} label={<InfoLabel info="0–100. The sum of the factors below, clamped to the range.">Runtime risk</InfoLabel>} hint={`${urgency(f.risk)} — ${f.risk} of 100`}>
+      <Field className={styles.section} label={<InfoLabel info="0-100. The sum of the factors below, clamped to the range.">Runtime risk</InfoLabel>} hint={`${urgency(f.risk)} - ${f.risk} of 100`}>
         <ProgressBar value={f.risk / 100} thickness="large" color={f.risk >= 70 ? "error" : f.risk >= 40 ? "warning" : "success"} />
       </Field>
 
@@ -127,7 +127,7 @@ function detail(f: Finding, styles: ReturnType<typeof useStyles>) {
             <span className={mergeClasses(styles.factorPts, fac.points < 0 ? styles.neg : styles.pos)}>{fac.points > 0 ? "+" : ""}{fac.points}</span>
           </div>
         ))}
-        <div className={styles.total}><span>Total (clamped 0–100)</span><span className={styles.factorPts}>{f.risk}</span></div>
+        <div className={styles.total}><span>Total (clamped 0-100)</span><span className={styles.factorPts}>{f.risk}</span></div>
       </div>
 
       <div className={styles.section}>
@@ -153,8 +153,8 @@ function detail(f: Finding, styles: ReturnType<typeof useStyles>) {
         <dl className={styles.kv}>
           <dt><InfoLabel info="Exploitation likelihood in the wild within 30 days (EPSS).">Exploit likelihood</InfoLabel></dt>
           <dd>{Math.round((f.epss ?? 0) * 100)}%</dd>
-          <dt><InfoLabel info="On CISA's Known Exploited Vulnerabilities list — observed in real attacks.">Known exploited</InfoLabel></dt>
-          <dd>{f.kev ? <Badge appearance="filled" color="danger">Yes — act now</Badge> : <span className={styles.dim}>Not listed</span>}</dd>
+          <dt><InfoLabel info="On CISA's Known Exploited Vulnerabilities list - observed in real attacks.">Known exploited</InfoLabel></dt>
+          <dd>{f.kev ? <Badge appearance="filled" color="danger">Yes - act now</Badge> : <span className={styles.dim}>Not listed</span>}</dd>
           {f.maturity && (<><dt>Exploit maturity</dt><dd>{f.maturity}</dd></>)}
           <dt><InfoLabel info="First release that is no longer affected.">Fixed in</InfoLabel></dt>
           <dd>{f.fixed_version ? <Badge appearance="tint" color="success" icon={<ShieldTask20Regular />}>Upgrade to {f.fixed_version}</Badge> : <span className={styles.dim}>No fix recorded</span>}</dd>

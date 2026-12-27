@@ -129,7 +129,7 @@ export function Fleet() {
             <Button size="small" icon={<SignOut20Regular />} onClick={signOut}>Sign out</Button>
           </div>
         </div>
-        <Caption1 className={styles.dim}>Signed in as <strong>{conn.username}</strong> — {roleWord(conn.role)}</Caption1>
+        <Caption1 className={styles.dim}>Signed in as <strong>{conn.username}</strong> - {roleWord(conn.role)}</Caption1>
         {error && <MessageBar intent="error" style={{ marginTop: tokens.spacingVerticalS }}><MessageBarBody>{error}</MessageBarBody></MessageBar>}
 
         {agents.length === 0 ? (

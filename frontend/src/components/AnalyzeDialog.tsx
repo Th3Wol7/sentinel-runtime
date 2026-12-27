@@ -47,7 +47,7 @@ export function AnalyzeDialog({ onFindings, children, open: openProp, onOpenChan
         title: "Analysis complete",
         body: `Recovered the SBOM from ${capture.name} (${r.mode})` +
           (r.reachability ? ", reachability analyzed" : "") + (online ? ", live feeds" : "") +
-          ` — ${f.length} vulnerable ${f.length === 1 ? "package" : "packages"}.`,
+          ` - ${f.length} vulnerable ${f.length === 1 ? "package" : "packages"}.`,
       });
     } catch (e) {
       notify({ intent: "error", title: "Analysis failed", body: (e as Error).message });
@@ -73,7 +73,7 @@ export function AnalyzeDialog({ onFindings, children, open: openProp, onOpenChan
                 {capture ? capture.name : "Choose a capture…"}
               </Button>
             </Field>
-            <Field label="Application source (optional)" hint="Upload a .zip or .tar.gz of the app to analyze reachability — which vulnerable code is actually reached.">
+            <Field label="Application source (optional)" hint="Upload a .zip or .tar.gz of the app to analyze reachability - which vulnerable code is actually reached.">
               <input ref={srcRef} type="file" accept=".zip,.tar,.tar.gz,.tgz,.gz" style={{ display: "none" }}
                      onChange={(e) => setSource(e.target.files?.[0] ?? null)} />
               <Button className={styles.pick} icon={<ArrowUpload16Regular />} onClick={() => srcRef.current?.click()}>

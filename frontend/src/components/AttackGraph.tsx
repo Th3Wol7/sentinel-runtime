@@ -31,7 +31,7 @@ const COLS: Record<Kind, number> = { app: 6, pkg: 178, cve: 350, fn: 522 };
 function lastSeg(s: string): string {
   const p = s.split(".");
   const tail = p[p.length - 1] || s;
-  return tail.replace(/_/g, " "); // humanize routine names — no code identifiers in the UI
+  return tail.replace(/_/g, " "); // humanize routine names - no code identifiers in the UI
 }
 function firstSeg(s: string): string {
   return s.split(".")[0] || s;
@@ -66,7 +66,7 @@ function layout(findings: Finding[], collapsed: Set<string>) {
       kind: "cve",
       title: f.cve,
       sub: `${urgency(f.risk)} severity`,
-      full: `${f.cve} — ${urgency(f.risk)} severity`,
+      full: `${f.cve} - ${urgency(f.risk)} severity`,
       x: COLS.cve,
       y: 0,
     });
@@ -272,7 +272,7 @@ export function AttackGraph({ findings, active }: { findings: Finding[]; active:
               className={`node${on ? " on" : ""}${isPkg ? " toggleable" : ""}${dim ? " dim" : ""}${hit ? " hit" : ""}`}
               onClick={isPkg ? () => toggle(n.id) : undefined}
             >
-              <title>{isPkg ? `${n.full} — ${shut ? "show" : "hide"} vulnerabilities` : n.full}</title>
+              <title>{isPkg ? `${n.full} - ${shut ? "show" : "hide"} vulnerabilities` : n.full}</title>
               <rect className={cls} x={n.x} y={n.y} width={NODE_W} height={NODE_H} rx={10} />
               <text className="node-t" x={n.x + 13} y={n.y + 19}>
                 {n.title}
@@ -282,7 +282,7 @@ export function AttackGraph({ findings, active }: { findings: Finding[]; active:
               </text>
               {isPkg && (
                 <text className="node-toggle" x={n.x + NODE_W - 16} y={n.y + 27}>
-                  {shut ? "+" : "–"}
+                  {shut ? "+" : "-"}
                 </text>
               )}
             </g>

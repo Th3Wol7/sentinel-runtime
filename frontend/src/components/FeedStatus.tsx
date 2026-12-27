@@ -31,7 +31,7 @@ export function FeedStatus() {
     return (
       <div className={styles.row}>
         <Caption1 className={styles.dim}>
-          Vuln feeds: {offline ? "offline — using the bundled feed" : "checking…"}
+          Vuln feeds: {offline ? "offline - using the bundled feed" : "checking…"}
         </Caption1>
       </div>
     );

@@ -1,4 +1,4 @@
-/* Design system — a standard mid-2010s Microsoft desktop tool.
+/* Design system - a standard mid-2010s Microsoft desktop tool.
    Single hue (212): neutrals are desaturated 212, the accent is Windows blue.
    Dark theme is the same hue, inverted lightness (set [data-theme="dark"]). */
 :root[data-theme="dark"] {
@@ -67,14 +67,14 @@ body {
   font-family: "Segoe UI", "Segoe UI Web (West European)", Tahoma, Geneva, Verdana, sans-serif;
   font-size: 14px;
   -webkit-font-smoothing: antialiased;
-  font-variant-numeric: slashed-zero; /* slashed zeros — a forensic 0 is never an O */
+  font-variant-numeric: slashed-zero; /* slashed zeros - a forensic 0 is never an O */
   hanging-punctuation: first last; /* quote marks hang into the margin */
 }
 #root {
   min-height: 100svh; /* mobile chrome doesn't jump the layout */
 }
 
-/* Classic Windows keyboard focus — a dotted rectangle, always present. */
+/* Classic Windows keyboard focus - a dotted rectangle, always present. */
 :focus-visible {
   outline: 1px dotted var(--ink);
   outline-offset: 2px;

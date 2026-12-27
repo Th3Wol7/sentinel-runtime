@@ -53,9 +53,9 @@ export function Home({ findings, source, onNavigate, onOpenReport, onLoadSample,
   const top = [...findings].sort((a, b) => b.risk - a.risk).slice(0, 5);
 
   const pillars: { icon: JSX.Element; name: string; desc: string; stat: string; go: View }[] = [
-    { icon: <Memory16Regular />, name: "Memory Forensics", desc: "Recover what a process has actually loaded — from live /proc, ELF cores, and Windows minidumps.", stat: `${loaded} loaded of ${total}`, go: "forensics" },
+    { icon: <Memory16Regular />, name: "Memory Forensics", desc: "Recover what a process has actually loaded - from live /proc, ELF cores, and Windows minidumps.", stat: `${loaded} loaded of ${total}`, go: "forensics" },
     { icon: <BoxMultiple20Regular />, name: "Runtime SBOM", desc: "The real bill of materials: components resident in memory, not just what's installed on disk.", stat: `${total} components`, go: "sbom" },
-    { icon: <Flowchart20Regular />, name: "Reachability", desc: "Whether the vulnerable code is actually reachable from an entry point — static paths plus runtime traces.", stat: `${reachable} reachable`, go: "reach" },
+    { icon: <Flowchart20Regular />, name: "Reachability", desc: "Whether the vulnerable code is actually reachable from an entry point - static paths plus runtime traces.", stat: `${reachable} reachable`, go: "reach" },
     { icon: <Share20Regular />, name: "Attack Graphs", desc: "Trace the path from the application through each component and vulnerability to the affected code.", stat: "Explore the graph", go: "graph" },
     { icon: <Cube20Regular />, name: "Container Awareness", desc: "Resolve the workload's container and pod, and factor host exposure into the risk.", stat: ctx.in_container ? (ctx.container || "containerized") : "host workload", go: "containers" },
     { icon: <Target20Regular />, name: "Exploit Prediction", desc: "EPSS likelihood and CISA KEV so you fix what's weaponized now, not just what scores high.", stat: `${kev} known-exploited`, go: "exploit" },
@@ -68,7 +68,7 @@ export function Home({ findings, source, onNavigate, onOpenReport, onLoadSample,
         <Body1 block className={styles.tagline}>
           Static SBOMs tell you <em>these libraries exist</em>. During an incident that's noise. Sentinel tells you which
           ones actually <strong>loaded</strong>, which are <strong>reachable</strong>, and which are <strong>genuinely
-          exploitable right now</strong> — every finding ranked by runtime risk.
+          exploitable right now</strong> - every finding ranked by runtime risk.
         </Body1>
         <div className={styles.cta}>
           <AnalyzeDialog onFindings={onFindings}>
@@ -139,14 +139,14 @@ export function Home({ findings, source, onNavigate, onOpenReport, onLoadSample,
         <div>
           <Card style={{ marginBottom: tokens.spacingHorizontalL }}>
             <Subtitle2 block>Get your data in</Subtitle2>
-            <Caption1 className={styles.dim}>Submit a capture and the platform analyzes it — or load an existing report.</Caption1>
+            <Caption1 className={styles.dim}>Submit a capture and the platform analyzes it - or load an existing report.</Caption1>
 
             <div className={styles.intakeCard} style={{ marginTop: tokens.spacingVerticalM }}>
               <ScanType20Regular className={styles.intakeIcon} />
               <div className={styles.grow}>
                 <Text weight="semibold">Analyze a capture</Text>
                 <Body1 block className={styles.dim}>
-                  Upload a memory capture and the server recovers its runtime SBOM, versions, and correlates it — a core
+                  Upload a memory capture and the server recovers its runtime SBOM, versions, and correlates it - a core
                   dump, a Windows minidump, a <code>/proc</code> maps file, or a snapshot. Add the app source for
                   reachability, or switch on live feeds.
                 </Body1>
@@ -163,7 +163,7 @@ export function Home({ findings, source, onNavigate, onOpenReport, onLoadSample,
               <DocumentArrowUp20Regular className={styles.intakeIcon} />
               <div className={styles.grow}>
                 <Text weight="semibold">Open an analysis report</Text>
-                <Body1 block className={styles.dim}>Already have a findings file? Open it locally — no sign-in, works offline.</Body1>
+                <Body1 block className={styles.dim}>Already have a findings file? Open it locally - no sign-in, works offline.</Body1>
                 <code className={styles.cli}>sentinel-orchestrate --source ./app --json &gt; findings.json</code>
                 <Button size="small" onClick={onOpenReport} style={{ marginTop: tokens.spacingVerticalS }}>Open report…</Button>
                 <Button size="small" appearance="subtle" onClick={onLoadSample} style={{ marginTop: tokens.spacingVerticalS, marginLeft: tokens.spacingHorizontalS }}>Load sample</Button>
@@ -183,7 +183,7 @@ export function Home({ findings, source, onNavigate, onOpenReport, onLoadSample,
               <Clock20Regular className={styles.intakeIcon} />
               <div className={styles.grow}>
                 <Text weight="semibold">Load an incident timeline</Text>
-                <Body1 block className={styles.dim}>Reconstructed events — library loads, injections, privilege escalations.</Body1>
+                <Body1 block className={styles.dim}>Reconstructed events - library loads, injections, privilege escalations.</Body1>
                 <Button size="small" onClick={() => onNavigate("timeline")} style={{ marginTop: tokens.spacingVerticalS }}>Go to Timeline</Button>
               </div>
             </div>
