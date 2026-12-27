@@ -238,7 +238,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@v3      # emulate arm64 on an amd64 runner
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
       - name: Build ${{ matrix.image.tag }} for linux/amd64 + linux/arm64
         uses: docker/build-push-action@v6
         with:
