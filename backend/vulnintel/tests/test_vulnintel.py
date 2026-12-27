@@ -98,6 +98,25 @@ def test_advisories_poc_and_maturity():
     assert advisories.maturity({"references": []}) == "theoretical"
 
 
+def test_advisory_feeds_recognised_by_source_host():
+    # OSV leaves distro/vendor advisories as plain WEB refs — classify by host.
+    vuln = {
+        "references": [
+            {"type": "WEB", "url": "https://access.redhat.com/security/cve/CVE-1"},
+            {"type": "WEB", "url": "https://github.com/org/repo/security/advisories/GHSA-xxxx"},
+            {"type": "WEB", "url": "https://example.com/blog/post"},  # not an advisory
+        ]
+    }
+    assert advisories.advisory_links(vuln) == [
+        "https://access.redhat.com/security/cve/CVE-1",
+        "https://github.com/org/repo/security/advisories/GHSA-xxxx",
+    ]
+    assert advisories.advisory_sources(vuln) == [
+        {"url": "https://access.redhat.com/security/cve/CVE-1", "source": "Red Hat"},
+        {"url": "https://github.com/org/repo/security/advisories/GHSA-xxxx", "source": "GitHub"},
+    ]
+
+
 def test_osv_parse_carries_references_and_aliases():
     resp = {"vulns": [{"id": "CVE-X", "aliases": ["GHSA-aaa"], "references": [{"type": "ADVISORY", "url": "u"}]}]}
     row = osv.parse_response(resp, "npm")[0]

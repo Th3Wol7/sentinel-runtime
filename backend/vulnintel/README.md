@@ -24,9 +24,12 @@ sentinel-vulnintel -i comps.json --online --epss --kev --json
 | CISA KEV | CVEs confirmed exploited in the wild (`kev.fetch`) |
 | OSV references | vendor/security advisory links and public-PoC detection (`advisories`) |
 
-Each row also carries `advisories` (advisory URLs), `poc` (a public exploit was
-found), and `maturity` (`active` = KEV, `poc` = public exploit, `theoretical`),
-and rows are ranked by maturity then EPSS.
+Each row also carries `advisories` (advisory URLs), `advisory_sources` (those
+links labelled by feed — Red Hat, Debian, Ubuntu, SUSE, Oracle, Gentoo, Arch,
+NVD, MITRE, GitHub, CISA, CERT/CC, Snyk — recovered by host even when OSV leaves
+the reference untyped), `poc` (a public exploit was found), and `maturity`
+(`active` = KEV, `poc` = public exploit, `theoretical`), and rows are ranked by
+maturity then EPSS.
 
 These feed the agent's runtime risk score (EPSS, KEV).
 

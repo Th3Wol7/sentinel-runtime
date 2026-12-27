@@ -142,6 +142,10 @@ scripts/build-images.sh
 helm install sentinel ./infra/helm \
   --set dashboard.enabled=true \
   --set ingress.enabled=true --set ingress.className=nginx --set ingress.host=sentinel.example.com
+
+# Air-gapped / offline install bundle (wheels + parser binary + dashboard + chart + feed)
+scripts/bundle-offline.sh                       # -> dist/sentinel-runtime-offline-<ver>.tar.gz
+# on the target (no network):  tar -xzf sentinel-runtime-offline-*.tar.gz && ./install-offline.sh
 ```
 See [`infra/helm/README.md`](infra/helm/README.md) and
 [`docs/user-guide.md`](docs/user-guide.md).

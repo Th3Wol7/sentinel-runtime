@@ -34,6 +34,7 @@ def enrich(
                     "epss": round(epss.get(cve, float(v.get("epss", 0.0))), 4),
                     "kev": kev_flag,
                     "advisories": advisories.advisory_links(v),
+                    "advisory_sources": advisories.advisory_sources(v),
                     "poc": advisories.has_public_poc(v),
                     "maturity": advisories.maturity(v, kev_flag),
                 }
