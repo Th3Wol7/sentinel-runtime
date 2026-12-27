@@ -3,7 +3,7 @@ import {
   makeStyles, tokens, shorthands,
   Table, TableBody, TableRow, TableCell, TableHeader, TableHeaderCell, TableCellLayout,
   Badge, Text, Title3, Subtitle2, Body1, Caption1, Divider, Button, InfoLabel,
-  OverlayDrawer, DrawerHeader, DrawerHeaderTitle, DrawerBody, ProgressBar, Field,
+  OverlayDrawer, DrawerHeader, DrawerHeaderTitle, DrawerBody, ProgressBar, Field, mergeClasses,
 } from "@fluentui/react-components";
 import { Dismiss24Regular, ShieldTask20Regular, Open16Regular } from "@fluentui/react-icons";
 import {
@@ -20,6 +20,8 @@ const LEVEL_COLOR: Record<string, string> = {
 
 const useStyles = makeStyles({
   riskCell: { fontWeight: tokens.fontWeightSemibold, fontVariantNumeric: "slashed-zero tabular-nums" },
+  exploit: { display: "flex", alignItems: "center", gap: tokens.spacingHorizontalXS },
+  epss: { fontVariantNumeric: "slashed-zero tabular-nums", color: tokens.colorNeutralForeground2 },
   rowClickable: { cursor: "pointer" },
   drawer: { width: "440px", maxWidth: "92vw" },
   section: { marginTop: tokens.spacingVerticalL },
@@ -78,6 +80,9 @@ export function Vulnerabilities({ findings, active, onActivate }: {
               <InfoLabel info="Whether the vulnerable code is actually resident in memory and whether it can be reached during normal operation.">Runtime status</InfoLabel>
             </TableHeaderCell>
             <TableHeaderCell>
+              <InfoLabel info="Exploit prediction: EPSS likelihood of exploitation in the wild, and whether it is on CISA's Known Exploited list.">Exploit</InfoLabel>
+            </TableHeaderCell>
+            <TableHeaderCell>
               <InfoLabel info="Runtime risk score 0–100. Click a row to see exactly how it is built up.">Risk</InfoLabel>
             </TableHeaderCell>
           </TableRow>
@@ -100,6 +105,12 @@ export function Vulnerabilities({ findings, active, onActivate }: {
               </TableCell>
               <TableCell>
                 <TableCellLayout description={reachLabel(f)}>{activityLabel(f)}</TableCellLayout>
+              </TableCell>
+              <TableCell>
+                <div className={styles.exploit}>
+                  {f.kev && <Badge appearance="filled" color="danger" title="On CISA's Known Exploited Vulnerabilities list">KEV</Badge>}
+                  <span className={styles.epss} title="EPSS: predicted probability of exploitation in the wild">{Math.round((f.epss ?? 0) * 100)}%</span>
+                </div>
               </TableCell>
               <TableCell>
                 <span className={styles.riskCell} style={{ color: LEVEL_COLOR[urgencyLevel(f.risk)] }}>{f.risk}</span>
@@ -137,7 +148,7 @@ function detail(f: Finding, styles: ReturnType<typeof useStyles>) {
         {factors.map((fac, i) => (
           <div key={i} className={styles.factor}>
             <InfoLabel info={fac.hint} size="small">{fac.label}</InfoLabel>
-            <span className={`${styles.factorPts} ${fac.points < 0 ? styles.neg : styles.pos}`}>
+            <span className={mergeClasses(styles.factorPts, fac.points < 0 ? styles.neg : styles.pos)}>
               {fac.points > 0 ? "+" : ""}{fac.points}
             </span>
           </div>

@@ -9,7 +9,7 @@ import {
   WeatherMoon20Regular, WeatherSunny20Regular, DocumentArrowUp20Regular,
 } from "@fluentui/react-icons";
 import { Finding, SAMPLE } from "./data";
-import { Overview } from "./components/Overview";
+import { Home } from "./components/Home";
 import { Vulnerabilities } from "./components/Vulnerabilities";
 import { AttackGraph } from "./components/AttackGraph";
 import { Reports } from "./components/Reports";
@@ -54,7 +54,7 @@ function matches(f: Finding, q: string): boolean {
 }
 
 const NAV: [View, string, JSX.Element][] = [
-  ["overview", "Overview", <GridDots20Regular />],
+  ["overview", "Home", <GridDots20Regular />],
   ["vulns", "Vulnerabilities", <ShieldError20Regular />],
   ["graph", "Attack graph", <Share20Regular />],
   ["timeline", "Timeline", <Clock20Regular />],
@@ -113,7 +113,7 @@ export function App() {
     <FluentProvider theme={theme === "dark" ? webDarkTheme : webLightTheme} className={styles.root}>
       <header className={styles.header}>
         <span className={styles.brand}>Sentinel Runtime</span>
-        <Caption1 className={styles.sub}>Runtime Supply-Chain Analysis</Caption1>
+        <Caption1 className={styles.sub}>Incident-Response Platform</Caption1>
         <span className={styles.spacer} />
         <div className={styles.controls}>
           {showFilter && (
@@ -138,7 +138,16 @@ export function App() {
         </nav>
 
         <main className={styles.content}>
-          {view === "overview" && <Overview findings={findings} source={source} onOpenCve={openCve} onGoVulns={() => setView("vulns")} />}
+          {view === "overview" && (
+            <Home
+              findings={findings}
+              source={source}
+              onNavigate={(v) => setView(v as View)}
+              onOpenReport={() => fileRef.current?.click()}
+              onLoadSample={() => { setFindings(SAMPLE); setSource("Sample data"); setActive(null); }}
+              onOpenCve={openCve}
+            />
+          )}
           {view === "vulns" && <Vulnerabilities findings={shown} active={active} onActivate={setActive} />}
           {view === "graph" && <AttackGraph findings={shown} active={active} />}
           {view === "timeline" && <Timeline />}

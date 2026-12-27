@@ -8,7 +8,7 @@ import {
 } from "@fluentui/react-components";
 import { ArrowClockwise16Regular, SignOut20Regular, PersonAdd16Regular } from "@fluentui/react-icons";
 import {
-  Agent, AgentReport, Conn, createUser, getAgent, healthWord, listAgents, login,
+  Agent, AgentReport, Conn, createUser, defaultServer, getAgent, healthWord, listAgents, login,
   MfaRequired, removeAgent, Role, timeAgo, upgradeAgent,
 } from "../api";
 
@@ -36,7 +36,7 @@ const useStyles = makeStyles({
 export function Fleet() {
   const styles = useStyles();
   const [conn, setConn] = useState<Conn | null>(loadConn);
-  const [server, setServer] = useState("http://127.0.0.1:8787");
+  const [server, setServer] = useState(defaultServer);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [needMfa, setNeedMfa] = useState(false);

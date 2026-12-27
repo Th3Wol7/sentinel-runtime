@@ -25,6 +25,14 @@ function base(server: string): string {
   return server.replace(/\/$/, "");
 }
 
+// When the dashboard is served same-origin by `sentinel-up`, talk to this origin
+// (no address to type). In the Vite dev server (:5173) the control plane is
+// separate, so fall back to the standard local port.
+export function defaultServer(): string {
+  const origin = window.location.origin;
+  return origin.endsWith(":5173") ? "http://127.0.0.1:8787" : origin;
+}
+
 async function parse(res: Response): Promise<unknown> {
   if (res.status === 401) throw new Error("Those credentials were not accepted.");
   if (res.status === 403) throw new Error("Your account is not allowed to do that.");

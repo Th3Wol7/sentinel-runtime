@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import {
   makeStyles, tokens, shorthands,
-  Card, Button, Dropdown, Option, Badge, Text, Title2, Body1, Caption1, InfoLabel,
+  Card, Button, Dropdown, Option, Badge, Text, Title2, Body1, Caption1, InfoLabel, mergeClasses,
 } from "@fluentui/react-components";
 import {
   Person20Regular, Play20Regular, Stop20Regular, BookDatabase20Regular, ArrowImport20Regular,
@@ -88,7 +88,7 @@ export function Timeline() {
             return (
               <div key={i} className={styles.row}>
                 {i < ordered.length - 1 && <span className={styles.rail} />}
-                <div className={`${styles.dot} ${bad ? styles.dotBad : ""}`}>
+                <div className={mergeClasses(styles.dot, bad && styles.dotBad)}>
                   {bad ? <Warning20Filled /> : (ICONS[e.kind] ?? <QuestionCircle20Regular />)}
                 </div>
                 <div className={styles.body}>

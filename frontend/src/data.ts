@@ -5,6 +5,9 @@ export type HostContext = {
   root?: boolean;
   privileged?: boolean;
   in_container?: boolean;
+  container?: string; // container id/name when running in a container
+  pod?: string; // kubernetes pod, if any
+  host?: string; // node/host name
   criticality?: "critical" | "high" | "normal" | "low";
 };
 
@@ -121,30 +124,32 @@ export function computeRisk(f: Finding): number {
 // Risks are computed from the factors so the detail breakdown adds up exactly.
 const withRisk = (f: Omit<Finding, "risk">): Finding => ({ ...f, risk: computeRisk({ ...f, risk: 0 }) });
 
+// The sample service: an internet-facing, root, containerized workload on k8s.
+export const SAMPLE_CONTEXT: HostContext = {
+  internet_exposed: true, root: true, privileged: false, in_container: true,
+  container: "payments-api-7f9c2a", pod: "payments-api-7f9c2a-k2m8l", host: "node-3", criticality: "critical",
+};
+
 export const SAMPLE: Finding[] = [
   withRisk({
     distribution: "pyyaml", version: "5.3", cve: "CVE-2020-14343", loaded: true,
     functions: ["yaml.load"], reachable: true, evidence: ["app.main:<module>", "app.main.run", "yaml.load"],
-    severity: "CRITICAL", epss: 0.78, kev: true, fixed_version: "5.4",
-    context: { internet_exposed: true, criticality: "critical" },
+    severity: "CRITICAL", epss: 0.78, kev: true, fixed_version: "5.4", context: SAMPLE_CONTEXT,
   }),
   withRisk({
     distribution: "urllib3", version: "1.26.4", cve: "CVE-2023-43804", loaded: true,
     functions: ["urllib3.connectionpool.HTTPConnectionPool.urlopen"], reachable: true,
     evidence: ["app.client.fetch", "urllib3.connectionpool.HTTPConnectionPool.urlopen"],
-    severity: "HIGH", epss: 0.44, kev: false, fixed_version: "2.0.6",
-    context: { internet_exposed: true, criticality: "high" },
+    severity: "HIGH", epss: 0.44, kev: false, fixed_version: "2.0.6", context: { ...SAMPLE_CONTEXT, criticality: "high" },
   }),
   withRisk({
     distribution: "jinja2", version: "3.0.0", cve: "CVE-2024-22195", loaded: true,
     functions: ["jinja2.Template"], reachable: false, evidence: null,
-    severity: "MEDIUM", epss: 0.08, kev: false, fixed_version: "3.1.3",
-    context: { internet_exposed: true, criticality: "high" },
+    severity: "MEDIUM", epss: 0.08, kev: false, fixed_version: "3.1.3", context: { ...SAMPLE_CONTEXT, criticality: "high" },
   }),
   withRisk({
     distribution: "requests", version: "2.25.0", cve: "CVE-2023-32681", loaded: false,
     functions: ["requests.sessions.Session.rebuild_proxies"], reachable: null, evidence: null,
-    severity: "MEDIUM", epss: 0.21, kev: false, fixed_version: "2.31.0",
-    context: { criticality: "normal" },
+    severity: "MEDIUM", epss: 0.21, kev: false, fixed_version: "2.31.0", context: { ...SAMPLE_CONTEXT, criticality: "normal" },
   }),
 ];
