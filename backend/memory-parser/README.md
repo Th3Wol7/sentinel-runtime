@@ -45,6 +45,8 @@ sentinel-memory-parser --core core --scan-memory --threads 8   # parallel PT_LOA
 sentinel-memory-parser --core core --format paths > base.txt    # record a baseline
 sentinel-memory-parser --core core --baseline base.txt          # incremental: only new mappings
 sentinel-memory-parser --core core --scan-memory --resume ck.txt # resumable; restart continues
+sentinel-memory-parser --core core --format digest              # integrity fingerprint
+sentinel-memory-parser --core core --diff base.txt              # what loaded/unloaded since
 ```
 
 - `--threads N` — scan `PT_LOAD` segments across N workers (default: CPU count).
@@ -52,6 +54,11 @@ sentinel-memory-parser --core core --scan-memory --resume ck.txt # resumable; re
 - `--resume FILE` — checkpoint after each segment; an interrupted scan restarts
   where it stopped. `PT_LOAD` carving streams in 1 MB chunks, so memory stays
   flat even on huge segments.
+- `--format digest` — a deterministic (order-independent) fingerprint of the
+  loaded set; identical images always hash the same, so drift is a changed hash.
+- `--diff SNAPSHOT` — compare against a prior `--format paths` capture and print
+  what loaded (`+`) or unloaded (`-`), for detecting runtime change between two
+  captures.
 
 ## Pipeline with the agent
 

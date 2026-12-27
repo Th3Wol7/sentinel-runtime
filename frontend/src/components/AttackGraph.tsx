@@ -30,7 +30,7 @@ function firstSeg(s: string): string {
   return s.split(".")[0] || s;
 }
 
-function layout(findings: Finding[]) {
+function layout(findings: Finding[], collapsed: Set<string>) {
   const nodes = new Map<string, GNode>();
   const edges: GEdge[] = [];
   const add = (n: GNode) => {
@@ -42,8 +42,9 @@ function layout(findings: Finding[]) {
   add(app);
 
   for (const f of findings) {
+    const pkgId = `pkg:${f.distribution}`;
     const pkg = add({
-      id: `pkg:${f.distribution}`,
+      id: pkgId,
       kind: "pkg",
       title: f.distribution,
       sub: f.version,
@@ -51,6 +52,8 @@ function layout(findings: Finding[]) {
       x: COLS.pkg,
       y: 0,
     });
+    edges.push({ from: app.id, to: pkg, type: "dep" });
+    if (collapsed.has(pkgId)) continue; // hidden: downstream vulns + affected code
     const cve = add({
       id: `cve:${f.cve}`,
       kind: "cve",
@@ -60,7 +63,6 @@ function layout(findings: Finding[]) {
       x: COLS.cve,
       y: 0,
     });
-    edges.push({ from: app.id, to: pkg, type: "dep" });
     edges.push({ from: pkg, to: cve, type: "vuln" });
     for (const fn of f.functions) {
       const fid = add({
@@ -101,7 +103,14 @@ function edgePath(a: GNode, b: GNode): string {
 }
 
 export function AttackGraph({ findings, active }: { findings: Finding[]; active: string | null }) {
-  const { nodes, edges, width, height } = useMemo(() => layout(findings), [findings]);
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const { nodes, edges, width, height } = useMemo(() => layout(findings, collapsed), [findings, collapsed]);
+  const toggle = (id: string) =>
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      next.has(id) ? next.delete(id) : next.add(id);
+      return next;
+    });
 
   // Which nodes/edges belong to the focused CVE's path.
   const onNodes = useMemo(() => {
@@ -203,9 +212,15 @@ export function AttackGraph({ findings, active }: { findings: Finding[]; active:
           const on = onNodes.has(n.id);
           const cls =
             n.kind === "app" ? "node-box app" : n.reach ? "node-box reach" : "node-box";
+          const isPkg = n.kind === "pkg";
+          const shut = collapsed.has(n.id);
           return (
-            <g key={n.id} className={`node${on ? " on" : ""}`}>
-              <title>{n.full}</title>
+            <g
+              key={n.id}
+              className={`node${on ? " on" : ""}${isPkg ? " toggleable" : ""}`}
+              onClick={isPkg ? () => toggle(n.id) : undefined}
+            >
+              <title>{isPkg ? `${n.full} — ${shut ? "show" : "hide"} vulnerabilities` : n.full}</title>
               <rect className={cls} x={n.x} y={n.y} width={NODE_W} height={NODE_H} rx={10} />
               <text className="node-t" x={n.x + 13} y={n.y + 19}>
                 {n.title}
@@ -213,6 +228,11 @@ export function AttackGraph({ findings, active }: { findings: Finding[]; active:
               <text className="node-s" x={n.x + 13} y={n.y + 34}>
                 {n.sub}
               </text>
+              {isPkg && (
+                <text className="node-toggle" x={n.x + NODE_W - 16} y={n.y + 27}>
+                  {shut ? "+" : "–"}
+                </text>
+              )}
             </g>
             );
           })}

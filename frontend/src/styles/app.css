@@ -365,6 +365,18 @@
   font-size: 11px;
   font-weight: 500;
 }
+.node.toggleable {
+  cursor: pointer;
+}
+.node-toggle {
+  fill: var(--muted);
+  font-size: 15px;
+  font-weight: 700;
+  text-anchor: middle;
+}
+.node.toggleable:hover .node-toggle {
+  fill: var(--accent);
+}
 .graph.focusing .edge:not(.on),
 .graph.focusing .node:not(.on) {
   opacity: 0.22;

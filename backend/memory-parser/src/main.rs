@@ -23,6 +23,7 @@ enum Format {
     Json,
     Agent,
     Paths,
+    Digest,
 }
 
 fn main() -> ExitCode {
@@ -34,6 +35,7 @@ fn main() -> ExitCode {
     let mut threads: usize = 0; // 0 = auto
     let mut baseline: Option<String> = None;
     let mut resume: Option<String> = None;
+    let mut diff: Option<String> = None;
     let mut format = Format::Human;
 
     let mut i = 0;
@@ -74,6 +76,13 @@ fn main() -> ExitCode {
                     None => return fail("--resume needs a file path"),
                 }
             }
+            "--diff" => {
+                i += 1;
+                match args.get(i) {
+                    Some(f) => diff = Some(f.clone()),
+                    None => return fail("--diff needs a file path"),
+                }
+            }
             "--format" => {
                 i += 1;
                 format = match args.get(i).map(String::as_str) {
@@ -81,7 +90,8 @@ fn main() -> ExitCode {
                     Some("json") => Format::Json,
                     Some("agent") => Format::Agent,
                     Some("paths") => Format::Paths,
-                    _ => return fail("--format must be human|json|agent|paths"),
+                    Some("digest") => Format::Digest,
+                    _ => return fail("--format must be human|json|agent|paths|digest"),
                 };
             }
             "--scan-memory" => scan_memory = true,
@@ -123,10 +133,29 @@ fn main() -> ExitCode {
         }
     }
 
+    // Snapshot diff: what loaded (+) or unloaded (-) since a prior --format paths.
+    if let Some(d) = &diff {
+        match fs::read_to_string(d) {
+            Ok(text) => {
+                for line in diff_paths(&paths, &text) {
+                    println!("{line}");
+                }
+                return ExitCode::SUCCESS;
+            }
+            Err(e) => return fail(&format!("cannot read diff snapshot {d}: {e}")),
+        }
+    }
+
     if let Format::Paths = format {
         for p in &paths {
             println!("{p}");
         }
+        return ExitCode::SUCCESS;
+    }
+
+    if let Format::Digest = format {
+        // Integrity fingerprint: stable across runs for an identical loaded set.
+        println!("{}", digest(&paths));
         return ExitCode::SUCCESS;
     }
 
@@ -135,9 +164,38 @@ fn main() -> ExitCode {
         Format::Agent => println!("{}", json_array(&r.python_top_level)),
         Format::Json => println!("{}", full_json(&pid, &source, &r)),
         Format::Human => print_human(&source, &r),
-        Format::Paths => unreachable!(),
+        Format::Paths | Format::Digest => unreachable!(),
     }
     ExitCode::SUCCESS
+}
+
+/// Added (+) and removed (-) paths between a prior snapshot and the current set,
+/// each side sorted. Lets an operator see what a service loaded or dropped
+/// between two captures.
+fn diff_paths(current: &[String], previous_text: &str) -> Vec<String> {
+    use std::collections::BTreeSet;
+    let now: BTreeSet<&str> = current.iter().map(String::as_str).collect();
+    let before: BTreeSet<&str> =
+        previous_text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let mut out: Vec<String> = now.difference(&before).map(|p| format!("+ {p}")).collect();
+    out.extend(before.difference(&now).map(|p| format!("- {p}")));
+    out
+}
+
+/// Deterministic FNV-1a fingerprint of the loaded set — order-independent
+/// (paths are sorted + de-duplicated first) so the same memory image always
+/// hashes the same, and any change in what's loaded changes the digest.
+fn digest(paths: &[String]) -> String {
+    use std::collections::BTreeSet;
+    let uniq: BTreeSet<&str> = paths.iter().map(String::as_str).collect();
+    let mut h: u64 = 0xcbf29ce484222325;
+    for p in uniq {
+        for b in p.bytes().chain(std::iter::once(b'\n')) {
+            h ^= b as u64;
+            h = h.wrapping_mul(0x100000001b3);
+        }
+    }
+    format!("{h:016x}")
 }
 
 fn apply_baseline(paths: Vec<String>, baseline_text: &str) -> Vec<String> {
@@ -167,7 +225,7 @@ fn fail(msg: &str) -> ExitCode {
 
 const HELP: &str = "sentinel-memory-parser [PID] [--maps FILE | --core FILE] \
                     [--scan-memory] [--threads N] [--baseline FILE] [--resume FILE] \
-                    [--format human|json|agent|paths]\n";
+                    [--diff SNAPSHOT] [--format human|json|agent|paths|digest]\n";
 
 fn json_string(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
@@ -225,5 +283,20 @@ mod tests {
         let paths = vec!["/a".to_string(), "/b".to_string(), "/c".to_string()];
         let out = apply_baseline(paths, "/a\n/c\n");
         assert_eq!(out, vec!["/b".to_string()]); // incremental: only the unseen path
+    }
+
+    #[test]
+    fn diff_reports_added_then_removed() {
+        let current = vec!["/a".to_string(), "/c".to_string()];
+        let out = diff_paths(&current, "/a\n/b\n");
+        assert_eq!(out, vec!["+ /c".to_string(), "- /b".to_string()]);
+    }
+
+    #[test]
+    fn digest_is_order_independent_and_sensitive() {
+        let a = vec!["/x".to_string(), "/y".to_string()];
+        let b = vec!["/y".to_string(), "/x".to_string(), "/y".to_string()];
+        assert_eq!(digest(&a), digest(&b)); // same set -> same fingerprint
+        assert_ne!(digest(&a), digest(&["/x".to_string()])); // a change shows
     }
 }
