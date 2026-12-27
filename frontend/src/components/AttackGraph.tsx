@@ -1,5 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Input, Button, makeStyles, tokens } from "@fluentui/react-components";
+import { Search16Regular, ArrowDownload16Regular, ArrowClockwise16Regular } from "@fluentui/react-icons";
 import { Finding, urgency } from "../data";
+
+const useToolStyles = makeStyles({
+  tools: { display: "flex", gap: tokens.spacingHorizontalS, alignItems: "center", justifyContent: "flex-end", marginBottom: tokens.spacingVerticalS, flexWrap: "wrap" },
+  search: { marginRight: "auto", maxWidth: "220px" },
+});
 
 type Kind = "app" | "pkg" | "cve" | "fn";
 type GNode = {
@@ -112,6 +119,7 @@ function download(name: string, text: string, mime: string) {
 }
 
 export function AttackGraph({ findings, active }: { findings: Finding[]; active: string | null }) {
+  const tool = useToolStyles();
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [query, setQuery] = useState("");
   const { nodes, edges, width, height } = useMemo(() => layout(findings, collapsed), [findings, collapsed]);
@@ -201,25 +209,20 @@ export function AttackGraph({ findings, active }: { findings: Finding[]; active:
 
   return (
     <div className="graph-wrap">
-      <div className="graph-tools">
-        <input
-          className="graph-search"
+      <div className={tool.tools}>
+        <Input
+          className={tool.search}
+          contentBefore={<Search16Regular />}
           type="search"
           placeholder="Search graph…"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(_, d) => setQuery(d.value)}
           aria-label="Search graph nodes"
         />
-        <button className="btn btn-sm" onClick={() => exportGraph("json")} title="Download graph data as JSON">
-          Export JSON
-        </button>
-        <button className="btn btn-sm" onClick={() => exportGraph("svg")} title="Download graph as SVG">
-          Export SVG
-        </button>
+        <Button size="small" icon={<ArrowDownload16Regular />} onClick={() => exportGraph("json")} title="Download graph data as JSON">Export JSON</Button>
+        <Button size="small" icon={<ArrowDownload16Regular />} onClick={() => exportGraph("svg")} title="Download graph as SVG">Export SVG</Button>
         {(t.s !== 1 || t.x !== 0 || t.y !== 0) && (
-          <button className="btn btn-sm" onClick={() => setT({ s: 1, x: 0, y: 0 })}>
-            Reset view
-          </button>
+          <Button size="small" icon={<ArrowClockwise16Regular />} onClick={() => setT({ s: 1, x: 0, y: 0 })}>Reset view</Button>
         )}
       </div>
       <svg

@@ -1,17 +1,37 @@
 import { useEffect, useState } from "react";
+import {
+  makeStyles, tokens, shorthands,
+  Card, CardHeader, Input, Button, Dropdown, Option, Combobox, Badge, Spinner,
+  Text, Title3, Subtitle2, Body1, Caption1, MessageBar, MessageBarBody,
+} from "@fluentui/react-components";
+import { Search16Regular, Bookmark16Regular, Send16Regular } from "@fluentui/react-icons";
 import { addNote, assist, AssistResult, Evidence, listNotes, loadConn, Note, searchEvidence } from "../api";
 
 const KIND_WORD: Record<string, string> = {
-  cve: "Vulnerability",
-  library: "Component",
-  package: "Component",
-  process: "Process",
-  memory_address: "Memory address",
-  container: "Container",
-  note: "Note",
+  cve: "Vulnerability", library: "Component", package: "Component", process: "Process",
+  memory_address: "Memory address", container: "Container", note: "Note",
 };
+const KIND_OPTIONS: [string, string][] = [
+  ["", "Anything"], ["process", "Processes"], ["library", "Components"],
+  ["cve", "Vulnerabilities"], ["memory_address", "Memory addresses"], ["container", "Containers"],
+];
+
+const useStyles = makeStyles({
+  cols: { display: "grid", gridTemplateColumns: "minmax(0, 1.5fr) minmax(0, 1fr)", gap: tokens.spacingHorizontalL, alignItems: "start" },
+  searchRow: { display: "flex", gap: tokens.spacingHorizontalS, alignItems: "end", flexWrap: "wrap" },
+  grow: { flex: "1 1 180px", minWidth: 0 },
+  evList: { ...shorthands.border("1px", "solid", tokens.colorNeutralStroke2), borderRadius: tokens.borderRadiusMedium, marginTop: tokens.spacingVerticalM, maxHeight: "260px", overflowY: "auto" },
+  evRow: { display: "grid", gridTemplateColumns: "120px 1fr auto", gap: tokens.spacingHorizontalM, alignItems: "center", ...shorthands.padding(tokens.spacingVerticalS, tokens.spacingHorizontalM), ...shorthands.borderBottom("1px", "solid", tokens.colorNeutralStroke2) },
+  key: { fontFamily: tokens.fontFamilyMonospace, fontSize: tokens.fontSizeBase200, fontVariantNumeric: "slashed-zero", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+  caseRow: { display: "flex", gap: tokens.spacingHorizontalS, alignItems: "end", marginTop: tokens.spacingVerticalL },
+  notes: { listStyle: "none", margin: 0, padding: 0, marginTop: tokens.spacingVerticalM },
+  note: { ...shorthands.padding(tokens.spacingVerticalS, "0"), ...shorthands.borderBottom("1px", "solid", tokens.colorNeutralStroke2) },
+  dim: { color: tokens.colorNeutralForeground3 },
+  answer: { marginTop: tokens.spacingVerticalM, ...shorthands.padding(tokens.spacingVerticalM, tokens.spacingHorizontalL), backgroundColor: tokens.colorNeutralBackground3, borderRadius: tokens.borderRadiusMedium, hangingPunctuation: "first last" },
+});
 
 export function Investigate() {
+  const styles = useStyles();
   const conn = loadConn();
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState("");
@@ -24,166 +44,97 @@ export function Investigate() {
   const [error, setError] = useState<string | null>(null);
   const [thinking, setThinking] = useState(false);
   const [bookmarks, setBookmarks] = useState<string[]>(() => {
-    try {
-      return JSON.parse(localStorage.getItem("sentinel.cases") || "[]");
-    } catch {
-      return [];
-    }
+    try { return JSON.parse(localStorage.getItem("sentinel.cases") || "[]"); } catch { return []; }
   });
 
-  function bookmarkCase() {
-    if (bookmarks.includes(caseId)) return;
-    const next = [...bookmarks, caseId];
-    setBookmarks(next);
-    localStorage.setItem("sentinel.cases", JSON.stringify(next));
-  }
-
-  useEffect(() => {
-    if (conn) listNotes(conn, caseId).then(setNotes).catch(() => {});
-  }, [conn, caseId]);
+  useEffect(() => { if (conn) listNotes(conn, caseId).then(setNotes).catch(() => {}); }, [conn, caseId]);
 
   if (!conn) {
     return (
-      <section className="groupbox" aria-label="Investigation">
-        <div className="gb-head">Investigation</div>
-        <div className="gb-body">
-          <p className="gb-note small">Sign in on the Fleet tab to search evidence and open a case.</p>
-        </div>
-      </section>
+      <Card style={{ maxWidth: 520 }}>
+        <CardHeader header={<Title3>Investigation</Title3>} />
+        <Body1 className={styles.dim}>Sign in on the Fleet screen to search evidence, keep case notes, and ask the assistant.</Body1>
+      </Card>
     );
   }
 
-  const run = <T,>(fn: Promise<T>, after: (v: T) => void) => {
-    setError(null);
-    fn.then(after).catch((e: Error) => setError(e.message));
-  };
-
+  const run = <T,>(fn: Promise<T>, after: (v: T) => void) => { setError(null); fn.then(after).catch((e: Error) => setError(e.message)); };
+  const doSearch = () => run(searchEvidence(conn, query, kind || undefined), setResults);
+  function bookmarkCase() {
+    if (bookmarks.includes(caseId)) return;
+    const next = [...bookmarks, caseId]; setBookmarks(next); localStorage.setItem("sentinel.cases", JSON.stringify(next));
+  }
   function ask() {
     if (!question.trim()) return;
-    setThinking(true);
-    setAnswer(null);
-    assist(conn!, question.trim(), caseId)
-      .then(setAnswer)
-      .catch((e: Error) => setError(e.message))
-      .finally(() => setThinking(false));
+    setThinking(true); setAnswer(null);
+    assist(conn!, question.trim(), caseId).then(setAnswer).catch((e: Error) => setError(e.message)).finally(() => setThinking(false));
   }
 
   return (
-    <>
-      <section className="groupbox" aria-label="Evidence and notes">
-        <div className="gb-head">Evidence &amp; Notes</div>
-        <div className="gb-body">
-          {error && <p className="err small">{error}</p>}
-          <div className="search-row">
-            <input
-              className="input"
-              placeholder="Search processes, components, vulnerabilities…"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && run(searchEvidence(conn, query, kind || undefined), setResults)}
-            />
-            <select className="input" value={kind} onChange={(e) => setKind(e.target.value)}>
-              <option value="">Anything</option>
-              <option value="process">Processes</option>
-              <option value="library">Components</option>
-              <option value="cve">Vulnerabilities</option>
-              <option value="memory_address">Memory addresses</option>
-              <option value="container">Containers</option>
-            </select>
-            <button className="btn btn-sm" onClick={() => run(searchEvidence(conn, query, kind || undefined), setResults)}>
-              Search
-            </button>
-          </div>
+    <div className={styles.cols}>
+      <Card>
+        <Subtitle2>Evidence &amp; notes</Subtitle2>
+        {error && <MessageBar intent="error" style={{ marginTop: tokens.spacingVerticalS }}><MessageBarBody>{error}</MessageBarBody></MessageBar>}
 
-          <div className="ev-list">
-            {results.length === 0 ? (
-              <p className="gb-note small">No evidence yet — search above.</p>
-            ) : (
-              results.map((r) => (
-                <div key={r.id} className="ev-row">
-                  <span className="ev-kind small">{KIND_WORD[r.kind] || r.kind}</span>
-                  <span className="ev-key">{r.key}</span>
-                  <span className="ev-src small">{r.source}</span>
+        <div className={styles.searchRow} style={{ marginTop: tokens.spacingVerticalM }}>
+          <Input className={styles.grow} contentBefore={<Search16Regular />} placeholder="Search processes, components, vulnerabilities…"
+            value={query} onChange={(_, d) => setQuery(d.value)} onKeyDown={(e) => e.key === "Enter" && doSearch()} />
+          <Dropdown value={KIND_OPTIONS.find(([v]) => v === kind)![1]} selectedOptions={[kind]} onOptionSelect={(_, d) => setKind(d.optionValue ?? "")} style={{ minWidth: 150 }}>
+            {KIND_OPTIONS.map(([v, label]) => <Option key={v || "any"} value={v}>{label}</Option>)}
+          </Dropdown>
+          <Button appearance="primary" onClick={doSearch}>Search</Button>
+        </div>
+
+        <div className={styles.evList}>
+          {results.length === 0
+            ? <div style={{ padding: tokens.spacingVerticalL }}><Caption1 className={styles.dim}>No evidence yet — search above.</Caption1></div>
+            : results.map((r) => (
+                <div key={r.id} className={styles.evRow}>
+                  <Badge appearance="tint" color="brand">{KIND_WORD[r.kind] || r.kind}</Badge>
+                  <span className={styles.key} title={r.key}>{r.key}</span>
+                  <Caption1 className={styles.dim}>{r.source}</Caption1>
                 </div>
-              ))
-            )}
-          </div>
-
-          <div className="case-row">
-            <label className="small">Case</label>
-            <input
-              className="input case-input"
-              list="sentinel-cases"
-              value={caseId}
-              onChange={(e) => setCaseId(e.target.value)}
-            />
-            <datalist id="sentinel-cases">
-              {bookmarks.map((c) => (
-                <option key={c} value={c} />
               ))}
-            </datalist>
-            <button
-              className="btn btn-sm"
-              disabled={bookmarks.includes(caseId)}
-              onClick={bookmarkCase}
-            >
-              {bookmarks.includes(caseId) ? "Saved" : "Save case"}
-            </button>
-          </div>
-          <div className="note-add">
-            <input
-              className="input"
-              placeholder="Add an investigation note…"
-              value={noteBody}
-              onChange={(e) => setNoteBody(e.target.value)}
-              onKeyDown={(e) =>
-                e.key === "Enter" &&
-                noteBody.trim() &&
-                run(addNote(conn, caseId, noteBody.trim()), () => {
-                  setNoteBody("");
-                  listNotes(conn, caseId).then(setNotes);
-                })
-              }
-            />
-          </div>
-          <ul className="notes">
-            {notes.map((n) => (
-              <li key={n.id}>
-                <strong>{n.author}:</strong> {n.body}
-              </li>
-            ))}
-          </ul>
         </div>
-      </section>
 
-      <section className="groupbox" aria-label="Assistant">
-        <div className="gb-head">Investigation Assistant</div>
-        <div className="gb-body">
-          <p className="gb-note small">
-            Answers come only from the case evidence, with citations — not guesses.
-          </p>
-          <div className="note-add">
-            <input
-              className="input"
-              placeholder="Ask about this case… e.g. Why is this critical?"
-              value={question}
-              onChange={(e) => setQuestion(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && ask()}
-            />
-            <button className="btn btn-sm" onClick={ask} disabled={thinking}>
-              {thinking ? "Thinking…" : "Ask"}
-            </button>
+        <div className={styles.caseRow}>
+          <div style={{ flex: "0 0 200px" }}>
+            <Combobox freeform aria-label="Case" placeholder="Case name" value={caseId}
+              onInput={(e) => setCaseId((e.target as HTMLInputElement).value)}
+              onOptionSelect={(_, d) => d.optionValue && setCaseId(d.optionValue)}>
+              {bookmarks.map((c) => <Option key={c} value={c}>{c}</Option>)}
+            </Combobox>
           </div>
-          {answer && (
-            <div className="assist-answer">
-              <p>{answer.answer}</p>
-              {answer.cited.length > 0 && (
-                <p className="small assist-cites">Cited {answer.cited.length} evidence item(s).</p>
-              )}
-            </div>
-          )}
+          <Button icon={<Bookmark16Regular />} disabled={bookmarks.includes(caseId)} onClick={bookmarkCase}>
+            {bookmarks.includes(caseId) ? "Saved" : "Save case"}
+          </Button>
         </div>
-      </section>
-    </>
+
+        <Input style={{ marginTop: tokens.spacingVerticalM, width: "100%" }} placeholder="Add an investigation note…"
+          value={noteBody} onChange={(_, d) => setNoteBody(d.value)}
+          onKeyDown={(e) => e.key === "Enter" && noteBody.trim() && run(addNote(conn, caseId, noteBody.trim()), () => { setNoteBody(""); listNotes(conn, caseId).then(setNotes); })} />
+        <ul className={styles.notes}>
+          {notes.map((n) => <li key={n.id} className={styles.note}><Text weight="semibold">{n.author}:</Text> {n.body}</li>)}
+        </ul>
+      </Card>
+
+      <Card>
+        <CardHeader header={<Subtitle2>Investigation assistant</Subtitle2>}
+          description={<Caption1 className={styles.dim}>Answers come only from this case's evidence, with citations — never guesses.</Caption1>} />
+        <div style={{ display: "flex", gap: tokens.spacingHorizontalS, marginTop: tokens.spacingVerticalM }}>
+          <Input style={{ flex: 1 }} placeholder="Ask about this case… e.g. Why is this critical?"
+            value={question} onChange={(_, d) => setQuestion(d.value)} onKeyDown={(e) => e.key === "Enter" && ask()} />
+          <Button appearance="primary" icon={thinking ? <Spinner size="tiny" /> : <Send16Regular />} onClick={ask} disabled={thinking}>
+            {thinking ? "Thinking…" : "Ask"}
+          </Button>
+        </div>
+        {answer && (
+          <div className={styles.answer}>
+            <Body1>{answer.answer}</Body1>
+            {answer.cited.length > 0 && <Caption1 className={styles.dim} style={{ display: "block", marginTop: tokens.spacingVerticalS }}>Cited {answer.cited.length} evidence item(s).</Caption1>}
+          </div>
+        )}
+      </Card>
+    </div>
   );
 }

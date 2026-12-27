@@ -1,102 +1,91 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  FluentProvider, webLightTheme, webDarkTheme, makeStyles, tokens, shorthands,
+  Tab, TabList, Button, Input, Caption1, Tooltip, SelectTabEventHandler,
+} from "@fluentui/react-components";
+import {
+  GridDots20Regular, ShieldError20Regular, Share20Regular, DocumentTable20Regular,
+  Server20Regular, Search20Regular, QuestionCircle20Regular, Clock20Regular,
+  WeatherMoon20Regular, WeatherSunny20Regular, DocumentArrowUp20Regular,
+} from "@fluentui/react-icons";
 import { Finding, SAMPLE } from "./data";
-import { Findings } from "./components/Findings";
+import { Overview } from "./components/Overview";
+import { Vulnerabilities } from "./components/Vulnerabilities";
 import { AttackGraph } from "./components/AttackGraph";
+import { Reports } from "./components/Reports";
 import { Fleet } from "./components/Fleet";
 import { Investigate } from "./components/Investigate";
+import { Timeline } from "./components/Timeline";
+import { Help } from "./components/Help";
 
-type View = "analysis" | "fleet" | "investigate";
+type View = "overview" | "vulns" | "graph" | "timeline" | "reports" | "fleet" | "investigate" | "help";
 
-const VIEWS_KEY = "sentinel.savedViews";
-const loadViews = (): Record<string, string> => {
-  try {
-    return JSON.parse(localStorage.getItem(VIEWS_KEY) || "{}");
-  } catch {
-    return {};
-  }
-};
-
-// Dashboard customization: order + visibility of the analysis panels, persisted.
-type PanelId = "findings" | "graph";
-const PANELS_KEY = "sentinel.panels";
-const PANEL_TITLES: Record<PanelId, string> = {
-  findings: "Detected Vulnerabilities",
-  graph: "Component Relationships",
-};
-type PanelState = { order: PanelId[]; hidden: Record<string, boolean> };
-const loadPanels = (): PanelState => {
-  try {
-    const p = JSON.parse(localStorage.getItem(PANELS_KEY) || "null");
-    if (p && Array.isArray(p.order)) {
-      // keep only known ids, and append any new ones so upgrades don't drop panels
-      const order = (p.order as PanelId[]).filter((id) => id in PANEL_TITLES);
-      for (const id of Object.keys(PANEL_TITLES) as PanelId[]) if (!order.includes(id)) order.push(id);
-      return { order, hidden: p.hidden || {} };
-    }
-  } catch {
-    /* fall through to default */
-  }
-  return { order: ["findings", "graph"], hidden: {} };
-};
+const useStyles = makeStyles({
+  root: { display: "flex", flexDirection: "column", height: "100svh", backgroundColor: tokens.colorNeutralBackground2 },
+  header: {
+    display: "flex", alignItems: "center", gap: tokens.spacingHorizontalM,
+    ...shorthands.padding(tokens.spacingVerticalS, tokens.spacingHorizontalL),
+    backgroundColor: tokens.colorNeutralBackground1,
+    ...shorthands.borderBottom("1px", "solid", tokens.colorNeutralStroke2),
+    ...shorthands.borderTop("3px", "solid", tokens.colorBrandStroke1),
+  },
+  brand: { fontWeight: tokens.fontWeightBold, fontSize: tokens.fontSizeBase500 },
+  sub: { color: tokens.colorNeutralForeground3 },
+  spacer: { flex: 1 },
+  controls: { display: "flex", alignItems: "center", gap: tokens.spacingHorizontalS, flexWrap: "wrap", justifyContent: "flex-end" },
+  body: { display: "flex", flex: 1, minHeight: 0 },
+  nav: {
+    flex: "0 0 208px", ...shorthands.padding(tokens.spacingVerticalM, tokens.spacingHorizontalS),
+    backgroundColor: tokens.colorNeutralBackground1, ...shorthands.borderRight("1px", "solid", tokens.colorNeutralStroke2),
+  },
+  content: { flex: 1, minWidth: 0, overflowY: "auto", ...shorthands.padding(tokens.spacingVerticalL, tokens.spacingHorizontalXL) },
+  status: {
+    display: "flex", justifyContent: "space-between", alignItems: "center",
+    ...shorthands.padding(tokens.spacingVerticalXS, tokens.spacingHorizontalL),
+    backgroundColor: tokens.colorNeutralBackground1, ...shorthands.borderTop("1px", "solid", tokens.colorNeutralStroke2),
+    color: tokens.colorNeutralForeground3,
+  },
+  num: { fontVariantNumeric: "slashed-zero tabular-nums", fontWeight: tokens.fontWeightSemibold },
+});
 
 function matches(f: Finding, q: string): boolean {
   const s = q.toLowerCase();
-  return (
-    f.distribution.toLowerCase().includes(s) ||
-    f.cve.toLowerCase().includes(s) ||
-    f.version.toLowerCase().includes(s)
-  );
+  return f.distribution.toLowerCase().includes(s) || f.cve.toLowerCase().includes(s) || f.version.toLowerCase().includes(s);
 }
 
+const NAV: [View, string, JSX.Element][] = [
+  ["overview", "Overview", <GridDots20Regular />],
+  ["vulns", "Vulnerabilities", <ShieldError20Regular />],
+  ["graph", "Attack graph", <Share20Regular />],
+  ["timeline", "Timeline", <Clock20Regular />],
+  ["reports", "Reports", <DocumentTable20Regular />],
+  ["fleet", "Fleet", <Server20Regular />],
+  ["investigate", "Investigate", <Search20Regular />],
+  ["help", "Help", <QuestionCircle20Regular />],
+];
+
 export function App() {
-  const [view, setView] = useState<View>("analysis");
+  const styles = useStyles();
+  const [view, setView] = useState<View>("overview");
   const [findings, setFindings] = useState<Finding[]>(SAMPLE);
   const [active, setActive] = useState<string | null>(null);
   const [source, setSource] = useState("Sample data");
   const [filter, setFilter] = useState("");
-  const [savedViews, setSavedViews] = useState<Record<string, string>>(loadViews);
   const [theme, setTheme] = useState(() => localStorage.getItem("sentinel.theme") || "light");
-  const [panels, setPanels] = useState<PanelState>(loadPanels);
   const fileRef = useRef<HTMLInputElement>(null);
   const filterRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    document.documentElement.setAttribute("data-theme", theme);
+    document.documentElement.setAttribute("data-theme", theme); // keeps the SVG graph in sync
     localStorage.setItem("sentinel.theme", theme);
   }, [theme]);
 
   useEffect(() => {
-    localStorage.setItem(PANELS_KEY, JSON.stringify(panels));
-  }, [panels]);
-
-  function movePanel(id: PanelId, dir: -1 | 1) {
-    setPanels((p) => {
-      const order = [...p.order];
-      const i = order.indexOf(id);
-      const j = i + dir;
-      if (i < 0 || j < 0 || j >= order.length) return p;
-      [order[i], order[j]] = [order[j], order[i]];
-      return { ...p, order };
-    });
-  }
-  const togglePanel = (id: PanelId) =>
-    setPanels((p) => ({ ...p, hidden: { ...p.hidden, [id]: !p.hidden[id] } }));
-
-  // Keyboard shortcuts: 1/2/3 switch tabs, "/" focuses the filter.
-  useEffect(() => {
     function onKey(e: KeyboardEvent) {
       const tag = (e.target as HTMLElement).tagName;
-      const typing = tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA";
-      if (e.key === "/" && !typing) {
-        e.preventDefault();
-        setView("analysis");
-        setTimeout(() => filterRef.current?.focus(), 0);
-        return;
+      if (e.key === "/" && tag !== "INPUT" && tag !== "TEXTAREA") {
+        e.preventDefault(); setView("vulns"); setTimeout(() => filterRef.current?.focus(), 0);
       }
-      if (typing) return;
-      if (e.key === "1") setView("analysis");
-      if (e.key === "2") setView("fleet");
-      if (e.key === "3") setView("investigate");
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -108,152 +97,64 @@ export function App() {
     file.text().then((txt) => {
       try {
         const data = JSON.parse(txt);
-        if (!Array.isArray(data) || !data.every((d) => d && typeof d.cve === "string")) {
-          throw new Error("This file is not a valid analysis report.");
-        }
-        setFindings(data as Finding[]);
-        setSource(file.name);
-        setActive(null);
-      } catch {
-        alert("This file could not be opened as an analysis report.");
-      }
+        if (!Array.isArray(data) || !data.every((d) => d && typeof d.cve === "string")) throw new Error("bad");
+        setFindings(data as Finding[]); setSource(file.name); setActive(null);
+      } catch { alert("This file could not be opened as an analysis report."); }
     });
-  }
-
-  function saveView() {
-    const name = window.prompt("Name this filter:");
-    if (!name) return;
-    const next = { ...savedViews, [name]: filter };
-    setSavedViews(next);
-    localStorage.setItem(VIEWS_KEY, JSON.stringify(next));
   }
 
   const shown = useMemo(() => (filter ? findings.filter((f) => matches(f, filter)) : findings), [findings, filter]);
   const reachable = shown.filter((f) => f.reachable === true).length;
+  const showFilter = view === "vulns" || view === "graph";
+
+  const openCve = (cve: string) => { setActive(cve); setView("vulns"); };
 
   return (
-    <div className="app">
-      <header className="titlebar">
-        <div className="brand">Sentinel Runtime</div>
-        <div className="subtitle">Runtime Supply-Chain Analysis</div>
-        <button className="btn btn-sm theme-toggle" onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}>
-          {theme === "dark" ? "Light mode" : "Dark mode"}
-        </button>
+    <FluentProvider theme={theme === "dark" ? webDarkTheme : webLightTheme} className={styles.root}>
+      <header className={styles.header}>
+        <span className={styles.brand}>Sentinel Runtime</span>
+        <Caption1 className={styles.sub}>Runtime Supply-Chain Analysis</Caption1>
+        <span className={styles.spacer} />
+        <div className={styles.controls}>
+          {showFilter && (
+            <Input ref={filterRef} contentBefore={<Search20Regular />} placeholder="Filter (press /)"
+              value={filter} onChange={(_, d) => setFilter(d.value)}
+              onKeyDown={(e) => e.key === "Escape" && setFilter("")} />
+          )}
+          <Button icon={<DocumentArrowUp20Regular />} onClick={() => fileRef.current?.click()}>Open report</Button>
+          <input ref={fileRef} type="file" accept="application/json,.json" onChange={onFile} style={{ display: "none" }} />
+          <Tooltip content={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"} relationship="label">
+            <Button appearance="subtle" icon={theme === "dark" ? <WeatherSunny20Regular /> : <WeatherMoon20Regular />}
+              onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))} />
+          </Tooltip>
+        </div>
       </header>
 
-      <div className="commandbar">
-        <nav className="tabs" aria-label="Views">
-          <button className={`tab ${view === "analysis" ? "on" : ""}`} aria-pressed={view === "analysis"} onClick={() => setView("analysis")}>
-            Analysis
-          </button>
-          <button className={`tab ${view === "fleet" ? "on" : ""}`} aria-pressed={view === "fleet"} onClick={() => setView("fleet")}>
-            Fleet
-          </button>
-          <button className={`tab ${view === "investigate" ? "on" : ""}`} aria-pressed={view === "investigate"} onClick={() => setView("investigate")}>
-            Investigate
-          </button>
+      <div className={styles.body}>
+        <nav className={styles.nav}>
+          <TabList vertical size="large" selectedValue={view} onTabSelect={((_, d) => setView(d.value as View)) as SelectTabEventHandler}>
+            {NAV.map(([v, label, icon]) => <Tab key={v} value={v} icon={icon}>{label}</Tab>)}
+          </TabList>
         </nav>
 
-        {view === "analysis" && (
-          <span className="cmd-right">
-            <input
-              ref={filterRef}
-              className="input filter-input"
-              placeholder="Filter  (press /)"
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-              onKeyDown={(e) => e.key === "Escape" && setFilter("")}
-            />
-            <select
-              className="input"
-              value=""
-              onChange={(e) => e.target.value && setFilter(savedViews[e.target.value])}
-              title="Saved filters"
-            >
-              <option value="">Saved…</option>
-              {Object.keys(savedViews).map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
-            </select>
-            <button className="btn btn-sm" onClick={saveView} disabled={!filter}>
-              Save
-            </button>
-            <button className="btn" onClick={() => fileRef.current?.click()}>
-              Open report
-            </button>
-            <input ref={fileRef} type="file" accept="application/json,.json" onChange={onFile} style={{ display: "none" }} />
-            {panels.order.some((id) => panels.hidden[id]) && (
-              <select
-                className="input"
-                value=""
-                onChange={(e) => e.target.value && togglePanel(e.target.value as PanelId)}
-                title="Show a hidden panel"
-              >
-                <option value="">Add panel…</option>
-                {panels.order
-                  .filter((id) => panels.hidden[id])
-                  .map((id) => (
-                    <option key={id} value={id}>
-                      {PANEL_TITLES[id]}
-                    </option>
-                  ))}
-              </select>
-            )}
-            <span className="source small">Source:&nbsp;{source}</span>
-          </span>
-        )}
+        <main className={styles.content}>
+          {view === "overview" && <Overview findings={findings} source={source} onOpenCve={openCve} onGoVulns={() => setView("vulns")} />}
+          {view === "vulns" && <Vulnerabilities findings={shown} active={active} onActivate={setActive} />}
+          {view === "graph" && <AttackGraph findings={shown} active={active} />}
+          {view === "timeline" && <Timeline />}
+          {view === "reports" && <Reports findings={findings} source={source} />}
+          {view === "fleet" && <Fleet />}
+          {view === "investigate" && <Investigate />}
+          {view === "help" && <Help />}
+        </main>
       </div>
 
-      <main className="workspace">
-        {view === "analysis" ? (
-          panels.order
-            .filter((id) => !panels.hidden[id])
-            .map((id) => (
-              <section className="groupbox" key={id} aria-label={PANEL_TITLES[id]}>
-                <div className="gb-head">
-                  {PANEL_TITLES[id]}
-                  <span className="gb-tools">
-                    <button className="gb-tool" title="Move up" onClick={() => movePanel(id, -1)}>↑</button>
-                    <button className="gb-tool" title="Move down" onClick={() => movePanel(id, 1)}>↓</button>
-                    <button className="gb-tool" title="Hide panel" onClick={() => togglePanel(id)}>×</button>
-                  </span>
-                </div>
-                <div className="gb-body">
-                  {id === "findings" ? (
-                    <Findings findings={shown} active={active} onActivate={setActive} />
-                  ) : (
-                    <>
-                      <p className="gb-note small">Scroll to zoom, drag to pan. Select a vulnerability to trace it.</p>
-                      <AttackGraph findings={shown} active={active} />
-                    </>
-                  )}
-                </div>
-              </section>
-            ))
-        ) : view === "fleet" ? (
-          <Fleet />
-        ) : (
-          <Investigate />
+      <footer className={styles.status}>
+        <Caption1>Ready</Caption1>
+        {(view === "overview" || view === "vulns" || view === "graph") && (
+          <Caption1><span className={styles.num}>{shown.length}</span> shown · <span className={styles.num}>{reachable}</span> reachable</Caption1>
         )}
-      </main>
-
-      <footer className="statusbar small">
-        <span>Ready</span>
-        <span className="status-right">
-          {view === "analysis" ? (
-            <>
-              <span className="num">{shown.length}</span>&nbsp;shown&nbsp;&nbsp;·&nbsp;&nbsp;
-              <span className="num">{reachable}</span>&nbsp;reachable
-            </>
-          ) : view === "fleet" ? (
-            <>Agent fleet</>
-          ) : (
-            <>Incident investigation</>
-          )}
-        </span>
       </footer>
-    </div>
+    </FluentProvider>
   );
 }

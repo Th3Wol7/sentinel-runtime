@@ -71,6 +71,11 @@ def investigate(
                     "reachable": reachable,
                     "evidence": evidence,
                     "context": context or {},
+                    # Surface the risk factors so a client can show *why* the score is what it is.
+                    "severity": v.get("severity", "MEDIUM"),
+                    "epss": v.get("epss", 0.0),
+                    "kev": v.get("kev", False),
+                    "fixed_version": v.get("fixed"),
                     "risk": vulns.risk_score(
                         v.get("severity", "MEDIUM"),
                         loaded_flag,
@@ -99,6 +104,10 @@ def investigate(
                     "context": context or {},
                     "ecosystem": v["ecosystem"],
                     "maturity": v.get("maturity"),
+                    "severity": v["severity"],
+                    "epss": v["epss"],
+                    "kev": v["kev"],
+                    "fixed_version": v.get("fixed"),
                     "risk": vulns.risk_score(v["severity"], True, v["epss"], v["kev"], None, context),
                 }
             )
