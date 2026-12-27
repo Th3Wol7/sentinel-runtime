@@ -1,10 +1,10 @@
 # Sentinel Runtime control plane. Build from the repo root:
-#   docker build -f docker/Dockerfile.control -t sentinel-control .
+#   docker build -f infra/docker/Dockerfile.control -t sentinel-control .
 FROM python:3.12-slim
 
 WORKDIR /app
-COPY control-plane/ /app/control-plane/
-COPY assistant/ /app/assistant/
+COPY backend/control-plane/ /app/control-plane/
+COPY backend/assistant/ /app/assistant/
 # assistant lets the control plane serve /v1/assist with a server-side key.
 RUN pip install --no-cache-dir /app/control-plane /app/assistant
 

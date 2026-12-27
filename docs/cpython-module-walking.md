@@ -4,7 +4,7 @@ Goal: recover the modules a CPython process actually had loaded (`sys.modules`)
 from a **core dump**, including in-memory-only modules that leave no file-backed
 mapping in `NT_FILE` and no path string for `--scan-memory` to carve.
 
-> **Status: Approach A is implemented in [`../pycore/`](../pycore/) and
+> **Status: Approach A is implemented in [`../pycore/`](../backend/pycore/) and
 > CI-validated.** On Ubuntu 22.04 / CPython 3.10.12 it recovered 97/97 of a
 > process's own `sys.modules` from its core (zero missing). Approach B (pure
 > Rust) remains optional future work.

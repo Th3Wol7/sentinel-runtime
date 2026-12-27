@@ -25,6 +25,10 @@
   font-size: 13px;
   color: var(--muted);
 }
+.theme-toggle {
+  margin-left: auto;
+  align-self: center;
+}
 
 /* ---- Command bar ---- */
 .commandbar {

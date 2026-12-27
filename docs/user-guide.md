@@ -52,7 +52,7 @@ sentinel-ingest --server http://host:8787 --token "$ADMIN" --case inc1 --finding
 ## Dashboard
 `dashboard/dist` served behind the Helm ingress. **Analysis** (filter `/`, zoom
 the graph), **Fleet** (sign in, manage agents), **Investigate** (search evidence,
-notes, ask the AI assistant). See [the chart](../helm) and
+notes, ask the AI assistant). See [the chart](../infra/helm) and
 [deployment](../docs/architecture.md).
 
 ## Kubernetes

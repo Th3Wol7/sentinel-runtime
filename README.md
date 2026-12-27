@@ -1,84 +1,161 @@
+<div align="center">
+
 # Sentinel Runtime
 
 **Runtime Software Supply-Chain Intelligence Platform**
 
-Static SBOMs tell you *"these libraries exist."* They can't tell you which code
-**actually ran**. Sentinel Runtime answers the questions that matter during an
-incident:
+Static SBOMs say *"these libraries exist."* Sentinel says which ones **loaded**,
+which are **reachable**, and which are **actually exploitable** — ranked by
+runtime risk.
+
+![CI](https://github.com/Th3Wol7/sentinel-runtime/actions/workflows/ci.yml/badge.svg)
+· [Architecture](docs/architecture.md) · [API](docs/api-reference.md)
+· [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
+
+</div>
+
+---
+
+## Overview
+
+A static bill of materials lists every installed dependency and floods you with
+CVEs. Sentinel Runtime answers the questions that matter during an incident:
 
 - Which dependencies were **actually loaded** into memory?
-- Which **vulnerable functions** were called?
-- Is the vulnerable package **reachable** from the attack surface?
-- Given runtime context, how **exploitable** is it *right now*?
+- Which **vulnerable functions** were called / are reachable?
+- Is the vulnerable code reachable from the **attack surface**?
+- Given runtime context (internet-exposed, root, privileged, business
+  criticality), how **exploitable is it right now**?
 
-It combines **memory forensics + runtime SBOM + reachability analysis + attack
-graphs + CVE/EPSS/KEV correlation + exploit prediction** into one
-incident-response platform.
+It combines memory forensics, runtime SBOM recovery, reachability analysis,
+multi-ecosystem vulnerability intelligence, an attack graph, a timeline, incident
+investigation, and an evidence-grounded AI assistant — behind a central control
+plane, agent fleet, and dashboard.
 
-> Motivated by MEM-SBOM research showing runtime memory analysis recovers
-> dependencies static tools miss and sharply cuts false positives by flagging
-> only code that actually executes.
+## Features
 
-## Status
-
-Early scaffold. **One component is live today — the Python runtime agent** — the
-rest are documented skeletons being filled in. See each component's README.
-
-| Component | Path | State |
-|-----------|------|-------|
-| Runtime agent (Python dep recovery + CVE correlation) | [`agent/`](agent/) | ✅ working, tested |
-| Control plane + agent fleet (enroll/heartbeat/config/results) | [`control-plane/`](control-plane/) | ✅ working, tested |
-| Memory parser (Rust) | [`memory-parser/`](memory-parser/) | ✅ working, tested (CI) |
-| CPython module recovery from core (gdb) | [`pycore/`](pycore/) | ✅ working, tested (CI) |
-| Multi-runtime dep discovery (Go/Java/.NET/Node) | [`runtimes/`](runtimes/) | ✅ working, tested |
-| Vulnerability intelligence (OSV multi-eco + EPSS + KEV) | [`vulnintel/`](vulnintel/) | ✅ working, tested |
-| Reachability engine (static call-graph) | [`reachability/`](reachability/) | ✅ working, tested |
-| Orchestrator (loaded→vulnerable→reachable→risk) | [`orchestrator/`](orchestrator/) | ✅ working, tested |
-| Runtime execution tracer | [`reachability/`](reachability/) (`sentinel-trace`) | ✅ working, tested |
-| Attack graph (JSON + Neo4j Cypher) | [`graph-engine/`](graph-engine/) | ✅ working, tested |
-| Timeline reconstruction (snapshot diff + audit) | [`timeline/`](timeline/) | ✅ working, tested |
-| Reporting (exec/technical/incident; MD/HTML/CSV/PDF) | [`reporting/`](reporting/) | ✅ working, tested |
-| Incident investigation (search + notes) | [`control-plane/`](control-plane/) | ✅ working, tested |
-| AI investigation assistant (multi-provider) | [`assistant/`](assistant/) | ✅ working, tested |
-| Investigation dashboard (React) | [`dashboard/`](dashboard/) | ✅ working, builds (CI) |
-| Investigation dashboard (React) | [`dashboard/`](dashboard/) | 📄 design |
-| Plugins / benchmarks / paper | [`plugins/`](plugins/) · [`benchmarks/`](benchmarks/) · [`paper/`](paper/) | 📄 design |
-| Deploy (Docker / Helm) | [`docker/`](docker/) · [`helm/`](helm/) | 🟡 control plane + agent fleet (CI-linted) |
-
-## Quick start — the working slice
-
-```bash
-cd agent
-python -m pytest            # 4 passing offline tests
-python -m sentinel_agent.cli scan   # recover THIS interpreter's runtime deps
-```
-
-Example: on a venv with 319 installed packages, a short script only *loads* a
-handful — Sentinel reports `Installed: 319   Loaded: 7   Vulnerable: 2`, so you
-triage 2 real exposures instead of chasing 319 static CVEs.
-
-Scan another process by capturing its loaded modules, then correlating:
-
-```bash
-# inside/alongside the target interpreter
-python -m sentinel_agent.cli snapshot > target.json
-# anywhere with the same venv
-python -m sentinel_agent.cli scan --snapshot target.json --json
-```
-
-Use the live OSV.dev feed instead of the bundled sample: add `--online`.
-
-## Runtime Risk Score
-
-Instead of raw CVSS, each finding gets a 0–100 score that folds in runtime
-reality: `severity + loaded(+30) + EPSS·20 + KEV(+10)`. A critical CVE on a
-package that was **never loaded** scores far below a medium CVE on a loaded,
-internet-facing one. That ordering is enforced by a test.
+| Area | What |
+|------|------|
+| **Acquisition** | Live `/proc` + ELF core dumps (streaming, 8 GB in ~2 MB RAM, multi-threaded, resumable); CPython `sys.modules` from cores via gdb |
+| **Recovery** | Loaded-vs-installed deps; Python, native `.so`, and **Go / Java / .NET / Node** |
+| **Reachability** | Static call graph + escape analysis + runtime tracer; reflection & API-endpoint detection |
+| **Vuln intel** | Multi-ecosystem OSV correlation + live EPSS + CISA KEV + advisories/PoC/maturity |
+| **Risk engine** | loaded · executed · reachable · internet-exposed · root · privileged · business-criticality → one score |
+| **Graph / Timeline** | Attack graph (deps, process tree, network) → JSON/Cypher; incident timeline from snapshot diffs + audit |
+| **Platform** | Control plane (enroll, RBAC, MFA, API keys, LDAP/OIDC, audit, session refresh), agent fleet, investigation (search + notes), reporting (MD/HTML/CSV/PDF) |
+| **AI assistant** | Evidence-grounded answers with citations — Claude / OpenAI / Gemini / OpenRouter / local |
+| **Dashboard** | Analysis, Fleet, and Investigate views |
 
 ## Architecture
 
-See [`docs/architecture.md`](docs/architecture.md).
+```
+            Agent (per node) ─────────► Control Plane ◄───────── Dashboard
+   memory acquisition │ recovery        enroll/RBAC/audit        analysis · fleet
+            ▼                             evidence · assist        investigate
+   Reachability → Vuln Intel → Risk Engine → Attack Graph → Timeline → Reporting
+```
 
-## License
+Full detail in [`docs/architecture.md`](docs/architecture.md).
 
-Apache-2.0. See [LICENSE](LICENSE).
+## Technology stack
+
+- **Backend:** Python 3.9+ (stdlib-first) for analysis & services; **Rust** for
+  the memory parser.
+- **Frontend:** React + TypeScript + Vite.
+- **Infra:** Docker, Docker Compose, Helm/Kubernetes, GitHub Actions CI.
+- **Data/AI:** SQLite registry; pluggable LLM providers; OSV/EPSS/KEV feeds.
+
+## Repository structure
+
+```
+backend/        Python packages + the Rust memory-parser (one dir per component)
+  agent/ control-plane/ orchestrator/ reachability/ vulnintel/ graph-engine/
+  timeline/ reporting/ runtimes/ assistant/ pycore/ memory-parser/
+frontend/       React/Vite dashboard
+infra/
+  docker/       Dockerfiles (control, agent, dashboard)
+  helm/         Kubernetes chart
+docs/           architecture, api-reference, threat-model, user/plugin guides, benchmarks
+scripts/        install / dev / build-images
+.github/        CI workflows, issue/PR templates, CODEOWNERS, dependabot
+docker-compose.yml   local stack (control plane + dashboard)
+```
+
+## Prerequisites
+
+- Python ≥ 3.9, Rust (stable), Node ≥ 20 — for local development.
+- Docker + Docker Compose — to run the stack.
+- `gdb` + `python3-dbg` — only for CPython core recovery (`pycore`).
+- Linux for memory acquisition; the analysis/UI tooling runs cross-platform.
+
+## Installation & setup
+
+```bash
+git clone https://github.com/Th3Wol7/sentinel-runtime && cd sentinel-runtime
+cp .env.example .env            # fill in secrets
+scripts/install.sh              # editable-install Python pkgs + frontend deps
+cargo build --release --manifest-path backend/memory-parser/Cargo.toml
+```
+
+## Environment configuration
+
+All runtime config is via environment variables (see [`.env.example`](.env.example)):
+control-plane tokens/admin login, CORS origins, optional OIDC/LDAP, and optional
+AI provider/key. Never commit `.env` — it is git-ignored.
+
+## Development commands
+
+```bash
+scripts/dev.sh test     # run every test suite (Python + Rust + frontend build)
+scripts/dev.sh build    # build the frontend + the Rust parser
+scripts/dev.sh up       # docker compose up --build (control plane + dashboard)
+
+# per component
+cd backend/<name>        && pytest -q
+cd backend/memory-parser && cargo test
+cd frontend              && npm run dev     # http://localhost:5173
+```
+
+### Example: analyze a service
+```bash
+sentinel-orchestrate --source ./app --json > findings.json
+sentinel-report  -i findings.json --type executive --format pdf -o report.pdf
+cat findings.json | sentinel-graph --format cypher | cypher-shell
+```
+See the [user guide](docs/user-guide.md) for forensics, multi-runtime, and fleet workflows.
+
+## Testing
+
+Every component ships tests that run in CI on every push (all green). Run them
+all with `scripts/dev.sh test`, or per component as above. The `kind-e2e` and
+`kind-ingress` jobs deploy the chart to a **real Kubernetes cluster** and verify
+PVC durability, upgrade token preservation, and ingress routing.
+
+## Deployment
+
+```bash
+# Local (Docker Compose)
+SENTINEL_ADMIN_PASSWORD=changeme docker compose up --build   # dashboard: http://localhost:8080
+
+# Kubernetes (Helm)
+scripts/build-images.sh
+helm install sentinel ./infra/helm \
+  --set dashboard.enabled=true \
+  --set ingress.enabled=true --set ingress.className=nginx --set ingress.host=sentinel.example.com
+```
+See [`infra/helm/README.md`](infra/helm/README.md) and
+[`docs/user-guide.md`](docs/user-guide.md).
+
+## Documentation
+
+- [Architecture](docs/architecture.md) · [API reference](docs/api-reference.md)
+- [Threat model](docs/threat-model.md) · [Security policy](SECURITY.md)
+- [User guide](docs/user-guide.md) · [Plugin guide](docs/plugin-guide.md) ·
+  [Benchmarks](docs/benchmarks.md)
+- Component docs live in each `backend/<name>/README.md`,
+  [`frontend/README.md`](frontend/README.md), and [`infra/`](infra).
+
+## Contributing & license
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+Licensed under [Apache-2.0](LICENSE).

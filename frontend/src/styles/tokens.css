@@ -1,5 +1,25 @@
 /* Design system — a standard mid-2010s Microsoft desktop tool.
-   Single hue (212): neutrals are desaturated 212, the accent is Windows blue. */
+   Single hue (212): neutrals are desaturated 212, the accent is Windows blue.
+   Dark theme is the same hue, inverted lightness (set [data-theme="dark"]). */
+:root[data-theme="dark"] {
+  --bg: hsl(var(--h) 24% 9%);
+  --pane: hsl(var(--h) 20% 13%);
+  --band: hsl(var(--h) 22% 16%);
+  --band-2: hsl(var(--h) 22% 13%);
+  --ink: hsl(var(--h) 20% 92%);
+  --muted: hsl(var(--h) 12% 66%);
+  --faint: hsl(var(--h) 10% 52%);
+  --line: hsl(var(--h) 16% 26%);
+  --line-strong: hsl(var(--h) 16% 32%);
+  --accent: hsl(var(--h) 80% 64%);
+  --accent-hi: hsl(var(--h) 88% 74%);
+  --sel: hsl(var(--h) 55% 26%);
+  --sel-line: hsl(var(--h) 70% 52%);
+  --btn-top: hsl(var(--h) 20% 22%);
+  --btn-bot: hsl(var(--h) 20% 16%);
+  --btn-line: hsl(var(--h) 14% 36%);
+}
+
 :root {
   --h: 212;
 

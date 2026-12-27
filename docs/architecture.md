@@ -22,7 +22,7 @@
 
 ## Components
 
-### 0. Control Plane & Agent Fleet  — *implemented in [`control-plane/`](../control-plane/)*
+### 0. Control Plane & Agent Fleet  — *implemented in [`control-plane/`](../backend/control-plane/)*
 Endpoint agents enroll (auto-registration with a shared token), receive a
 per-agent bearer token, heartbeat (liveness → health), pull remote config, and
 upload scan results. Admins list fleet health, push config, queue upgrades, and
@@ -33,25 +33,25 @@ agent client (`sentinel-fleet`) reuses the recovery in component 2.
 Acquires memory from RAM, core dumps, container memory, Kubernetes pods, and
 language runtimes (CPython, JVM, Go, Node, .NET). Instead of `pip freeze`, it
 reconstructs everything actually resident in memory. The Rust
-[`memory-parser`](../memory-parser/) recovers file-backed mappings and carves
-`PT_LOAD` memory; [`pycore`](../pycore/) recovers CPython `sys.modules` from a
+[`memory-parser`](../backend/memory-parser/) recovers file-backed mappings and carves
+`PT_LOAD` memory; [`pycore`](../backend/pycore/) recovers CPython `sys.modules` from a
 core by walking the interpreter state via gdb — catching in-memory-only modules
 no file mapping reveals.
 
-### 2. Runtime Dependency Recovery  — *implemented in [`agent/`](../agent/)*
+### 2. Runtime Dependency Recovery  — *implemented in [`agent/`](../backend/agent/)*
 Recovers hidden imports, reflection, dynamic loading, plugin systems and
 monkey-patched modules. Classifies each dependency: **Loaded / Not Loaded /
 Executed / Never Executed / Removed / Injected.** The current Python agent
 implements Loaded vs Not Loaded from live `sys.modules` (or a captured snapshot)
 mapped against installed distributions.
 
-#### Multi-runtime discovery — *implemented in [`runtimes/`](../runtimes/)*
+#### Multi-runtime discovery — *implemented in [`runtimes/`](../backend/runtimes/)*
 Beyond CPython (the agent) and native shared objects (the memory-parser), the
 runtimes component recovers dependencies for **Go** (from `.go.buildinfo` in the
 binary), **Java** (classpath + mapped JARs), **.NET** (`*.deps.json`), and
 **Node** (`package-lock.json`).
 
-### 3. Reachability Engine  — *code-reachability implemented in [`reachability/`](../reachability/)*
+### 3. Reachability Engine  — *code-reachability implemented in [`reachability/`](../backend/reachability/)*
 For each vulnerable **function** (not just library): called? reachable from the
 call graph? internet-reachable? privileged? in the current process? part of a
 viable exploit chain? Turns "library vulnerable" into "practically exploitable
@@ -59,7 +59,7 @@ or not." The Python engine answers the static code-reachability gates (called? /
 reachable?) via an `ast` call graph; the runtime gates (internet / privilege /
 process) are host facts supplied by the agent and are future orchestration.
 
-### 4. Runtime Attack Graph (Neo4j)  — *implemented in [`graph-engine/`](../graph-engine/)*
+### 4. Runtime Attack Graph (Neo4j)  — *implemented in [`graph-engine/`](../backend/graph-engine/)*
 Builds `Application → Dependency → Loaded Module → Vulnerable Function →
 Exploit Path → Affected Process → Open Port → Cloud Instance` as an interactive
 graph. The engine builds the data-grounded core (app → package → CVE → function,
@@ -67,40 +67,40 @@ with a `REACHES` exploit-path edge only for reachable vulns) from orchestrator
 findings and exports JSON (dashboard) or Cypher (Neo4j). Process/port/cloud
 nodes attach when host context is supplied.
 
-### 4a. Investigation Dashboard  — *implemented in [`dashboard/`](../dashboard/)*
+### 4a. Investigation Dashboard  — *implemented in [`dashboard/`](../frontend/)*
 React + Vite UI that renders the risk-ranked findings and the attack graph from
 `sentinel-orchestrate --json`. Hovering a finding traces its path; the `REACHES`
 edge is shown only for reachable vulnerabilities.
 
-### 4b. Timeline Reconstruction  — *implemented in [`timeline/`](../timeline/)*
+### 4b. Timeline Reconstruction  — *implemented in [`timeline/`](../backend/timeline/)*
 Reconstructs a time-ordered sequence of incident events: library loaded,
 process created/terminated, network connection, file opened, module injected,
 and privilege escalation (from diffing process-state snapshots), plus user login
 and privileged sessions (from the control-plane audit log). Snapshot diffing is
 a pure function; the live collector reads `/proc`.
 
-### 4c. Reporting  — *implemented in [`reporting/`](../reporting/)*
+### 4c. Reporting  — *implemented in [`reporting/`](../backend/reporting/)*
 Produces executive, technical, and incident reports from findings (and timeline
 events) in Markdown, HTML, CSV, and PDF — with a stdlib PDF writer so PDF export
 needs no dependency. JSON export is the orchestrator's `--json`; graph export is
 the graph engine; the control-plane API is programmatic access.
 
-### 5a. Vulnerability Intelligence  — *implemented in [`vulnintel/`](../vulnintel/)*
+### 5a. Vulnerability Intelligence  — *implemented in [`vulnintel/`](../backend/vulnintel/)*
 Correlates dependencies from every ecosystem (PyPI, Go, npm, NuGet, Maven) with
 CVEs via OSV.dev, and enriches with live EPSS (FIRST) and the CISA KEV catalog.
 Feeds EPSS/KEV into the runtime risk score.
 
-### 5b. Host-context signals  — *implemented in [`agent/sentinel_agent/hostcontext.py`](../agent/sentinel_agent/hostcontext.py)*
+### 5b. Host-context signals  — *implemented in [`agent/sentinel_agent/hostcontext.py`](../backend/agent/sentinel_agent/hostcontext.py)*
 The risk engine folds in host situation: internet-exposed (a public LISTEN
 socket), running as root, and privileged container (CAP_SYS_ADMIN or root-in-
 container). The orchestrator collects these and passes them to `risk_score`.
 
-### 4d. Incident Investigation  — *implemented in the [control plane](../control-plane/)*
+### 4d. Incident Investigation  — *implemented in the [control plane](../backend/control-plane/)*
 A searchable evidence index (processes, libraries, CVEs, packages, memory
 addresses, containers — agent scans auto-indexed), investigation notes per case,
 and case export. Exposed at `/v1/search`, `/v1/notes`, `/v1/cases/{id}/export`.
 
-### 5. AI Investigation Assistant  — *implemented in [`assistant/`](../assistant/)*
+### 5. AI Investigation Assistant  — *implemented in [`assistant/`](../backend/assistant/)*
 Evidence retrieval, not a chatbot. "Why is this critical?" → an answer grounded
 *only* in the retrieved evidence (CVE, EPSS, KEV, loaded module, process, note),
 with citations, or "Insufficient evidence." Works with Claude / OpenAI / Gemini /
@@ -111,7 +111,7 @@ so the key never reaches the browser.
 The **Runtime Risk Score** (see `agent/sentinel_agent/vulns.py`). Loaded +
 internet-facing + root + public exploit + KEV dominates a raw CVSS number.
 
-## Integration — *[`orchestrator/`](../orchestrator/)*
+## Integration — *[`orchestrator/`](../backend/orchestrator/)*
 The orchestrator runs the live pipeline: recover loaded deps (agent /
 memory-parser / pycore) → match the CVE feed (agent) → check whether each
 vulnerable *function* is reachable (reachability engine) → compute the runtime
@@ -122,6 +122,6 @@ is ranked below a loaded-and-reachable lesser one.
 
 ## Why Rust for the parser
 Speed and memory safety for direct memory parsing of large dumps. Implemented in
-[`memory-parser/`](../memory-parser/): recovers loaded deps from `/proc/<pid>/maps`
+[`memory-parser/`](../backend/memory-parser/): recovers loaded deps from `/proc/<pid>/maps`
 (or a saved dump) without injecting into the target, and emits a snapshot the
 agent consumes — so acquisition → recovery → CVE correlation is one pipeline.

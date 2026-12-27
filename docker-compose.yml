@@ -5,7 +5,7 @@ services:
   control-plane:
     build:
       context: .
-      dockerfile: docker/Dockerfile.control
+      dockerfile: infra/docker/Dockerfile.control
     environment:
       SENTINEL_ADMIN_TOKEN: ${SENTINEL_ADMIN_TOKEN:-}
       SENTINEL_ENROLL_TOKEN: ${SENTINEL_ENROLL_TOKEN:-}
@@ -24,7 +24,7 @@ services:
   dashboard:
     build:
       context: .
-      dockerfile: docker/Dockerfile.dashboard
+      dockerfile: infra/docker/Dockerfile.dashboard
     ports:
       - "8080:80"
     depends_on:

@@ -5,12 +5,13 @@ on:
   pull_request:
 
 jobs:
+  # ---- Backend: Python packages (one job each) ----
   agent:
     name: agent (python)
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: agent
+        working-directory: backend/agent
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -24,7 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: reachability
+        working-directory: backend/reachability
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -41,166 +42,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -e ./agent -e ./reachability -e ./vulnintel -e ./orchestrator pytest
-      - run: pytest -q orchestrator
-
-  dashboard:
-    name: dashboard (vite build)
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: dashboard
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-      - run: npm ci
-      - run: npm run build
-
-  compose:
-    name: compose (validate)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: docker compose -f docker-compose.yml config -q
-
-  helm:
-    name: helm (lint + template)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: azure/setup-helm@v4
-        with:
-          version: v3.15.4
-      - run: helm lint helm
-      - run: helm template sentinel helm > /dev/null
-      # PVC appears only when persistence is enabled.
-      - run: "! helm template sentinel helm | grep -q PersistentVolumeClaim"
-      - run: helm template sentinel helm --set controlPlane.persistence.enabled=true | grep -q PersistentVolumeClaim
-      # Disabling the agent drops the DaemonSet.
-      - run: "! helm template sentinel helm --set agent.enabled=false | grep -q 'kind: DaemonSet'"
-      # Ingress + dashboard render only when enabled.
-      - run: "! helm template sentinel helm | grep -q 'kind: Ingress'"
-      - run: "helm template sentinel helm --set dashboard.enabled=true --set ingress.enabled=true --set ingress.className=nginx | grep -q 'kind: Ingress'"
-      - run: helm template sentinel helm --set dashboard.enabled=true | grep -q sentinel-dashboard
-
-  kind-e2e:
-    name: kind e2e (deploy + smoke)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build images
-        run: |
-          docker build -f docker/Dockerfile.control -t sentinel-control:0.1.0 .
-          docker build -f docker/Dockerfile.agent   -t sentinel-agent:0.1.0   .
-      - uses: helm/kind-action@v1
-        with:
-          cluster_name: sentinel
-          config: .github/kind-multinode.yaml
-      - name: Load images into kind
-        run: kind load docker-image sentinel-control:0.1.0 sentinel-agent:0.1.0 --name sentinel
-      - name: Install chart (durable PVC)
-        run: helm install sentinel ./helm --set controlPlane.persistence.enabled=true --wait --timeout 180s
-      - name: PVC bound
-        run: kubectl get pvc sentinel-control-data -o jsonpath='{.status.phase}' | grep -q Bound
-      - name: DaemonSet fans out across both nodes
-        run: |
-          set -euo pipefail
-          test "$(kubectl get nodes --no-headers | wc -l)" -eq 3
-          test "$(kubectl get ds sentinel-agent -o jsonpath='{.status.desiredNumberScheduled}')" -eq 2
-          kubectl rollout status ds/sentinel-agent --timeout=120s
-      - name: Smoke test + helpers
-        run: |
-          set -euo pipefail
-          pf() { pkill -f "port-forward svc/sentinel-control" || true; kubectl port-forward svc/sentinel-control 8787:8787 >/tmp/pf.log 2>&1 & sleep 5; }
-          agents() { curl -fsS -H "Authorization: Bearer $ADMIN" http://localhost:8787/v1/agents; }
-          ADMIN=$(kubectl get secret sentinel-control -o jsonpath='{.data.admin-token}' | base64 -d)
-          echo "ADMIN=$ADMIN" >> "$GITHUB_ENV"
-          pf
-          curl -fsS http://localhost:8787/healthz
-          N=0
-          for _ in $(seq 1 30); do N=$(agents | jq '.agents | length'); echo "agents: $N"; [ "$N" -ge 1 ] && break || sleep 5; done
-          [ "$N" -ge 1 ]
-          AID=$(agents | jq -r '.agents[0].id'); echo "AID=$AID" >> "$GITHUB_ENV"
-
-          # --- Durability: the registry survives a control-plane pod restart ---
-          kubectl delete pod -l app.kubernetes.io/component=control-plane --wait=true
-          kubectl rollout status deploy/sentinel-control --timeout=120s
-          pf
-          curl -fsS -H "Authorization: Bearer $ADMIN" "http://localhost:8787/v1/agents/$AID" | jq -e --arg id "$AID" '.agent.id == $id'
-          echo "durability OK: agent $AID survived the restart"
-      - name: Upgrade preserves tokens
-        run: |
-          set -euo pipefail
-          helm upgrade sentinel ./helm --set controlPlane.persistence.enabled=true --set agent.heartbeatSeconds=45 --wait --timeout 180s
-          AFTER=$(kubectl get secret sentinel-control -o jsonpath='{.data.admin-token}' | base64 -d)
-          [ "$AFTER" = "$ADMIN" ]
-          echo "upgrade OK: admin token unchanged across helm upgrade"
-      - name: Diagnostics on failure
-        if: failure()
-        run: |
-          kubectl get pods,pvc -o wide || true
-          kubectl logs -l app.kubernetes.io/component=control-plane --tail=100 || true
-          kubectl logs -l app.kubernetes.io/component=agent --tail=100 || true
-
-  kind-ingress:
-    name: kind ingress (dashboard + api routing)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build images
-        run: |
-          docker build -f docker/Dockerfile.control   -t sentinel-control:0.1.0   .
-          docker build -f docker/Dockerfile.dashboard -t sentinel-dashboard:0.1.0 .
-      - uses: helm/kind-action@v1
-        with:
-          cluster_name: sentinel
-          config: .github/kind-ingress.yaml
-      - name: Load images into kind
-        run: kind load docker-image sentinel-control:0.1.0 sentinel-dashboard:0.1.0 --name sentinel
-      - name: Install ingress-nginx
-        run: |
-          set -euo pipefail
-          URL=https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-v1.11.3/deploy/static/provider/kind/deploy.yaml
-          for attempt in 1 2 3 4 5; do
-            kubectl apply -f "$URL" && break || { echo "fetch attempt $attempt failed; retrying"; sleep 10; }
-          done
-          kubectl wait --namespace ingress-nginx --for=condition=ready pod \
-            --selector=app.kubernetes.io/component=controller --timeout=180s
-      - name: Install chart (dashboard + ingress, no agent)
-        run: |
-          set -euo pipefail
-          # The admission webhook endpoint lags the controller pod becoming Ready.
-          for _ in $(seq 1 40); do
-            [ -n "$(kubectl -n ingress-nginx get endpoints ingress-nginx-controller-admission -o jsonpath='{.subsets[*].addresses[*].ip}' 2>/dev/null)" ] && break || sleep 3
-          done
-          for _ in $(seq 1 5); do
-            helm upgrade --install sentinel ./helm \
-              --set agent.enabled=false --set dashboard.enabled=true \
-              --set ingress.enabled=true --set ingress.className=nginx --set ingress.host=sentinel.local \
-              --wait --timeout 180s && break || { echo "install retry"; sleep 10; }
-          done
-      - name: Route test (/ -> dashboard, /healthz -> control plane)
-        run: |
-          set -euo pipefail
-          for _ in $(seq 1 24); do
-            curl -fsS -H "Host: sentinel.local" http://localhost/healthz >/dev/null 2>&1 && break || sleep 5
-          done
-          curl -fsS -H "Host: sentinel.local" http://localhost/healthz | jq -e '.ok'
-          curl -fsS -H "Host: sentinel.local" http://localhost/ | grep -q "Sentinel Runtime"
-          # Seeded admin can sign in through the ingress with username + password.
-          PASS=$(kubectl get secret sentinel-control -o jsonpath='{.data.admin-password}' | base64 -d)
-          curl -fsS -H "Host: sentinel.local" -H "Content-Type: application/json" -X POST \
-            -d "{\"username\":\"admin\",\"password\":\"$PASS\"}" http://localhost/v1/login | jq -e '.role == "admin"'
-          echo "ingress OK: dashboard, API, and sign-in all reachable on one host"
-      - name: Diagnostics on failure
-        if: failure()
-        run: |
-          kubectl get pods,ingress -A -o wide || true
-          kubectl logs -l app.kubernetes.io/component=dashboard --tail=60 || true
-          kubectl logs -l app.kubernetes.io/component=control-plane --tail=60 || true
-          kubectl logs -n ingress-nginx -l app.kubernetes.io/component=controller --tail=80 || true
+      - run: pip install -e ./backend/agent -e ./backend/reachability -e ./backend/vulnintel -e ./backend/orchestrator pytest
+      - run: pytest -q backend/orchestrator
 
   control-plane:
     name: control-plane (python)
@@ -210,15 +53,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -e ./agent -e ./assistant -e ./control-plane pytest
-      - run: pytest -q control-plane
+      - run: pip install -e ./backend/agent -e ./backend/assistant -e ./backend/control-plane pytest
+      - run: pytest -q backend/control-plane
 
   timeline:
     name: timeline (python)
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: timeline
+        working-directory: backend/timeline
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -232,7 +75,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: assistant
+        working-directory: backend/assistant
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -246,7 +89,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: vulnintel
+        working-directory: backend/vulnintel
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -260,7 +103,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: runtimes
+        working-directory: backend/runtimes
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -274,7 +117,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: reporting
+        working-directory: backend/reporting
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -288,7 +131,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: graph-engine
+        working-directory: backend/graph-engine
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -312,14 +155,14 @@ jobs:
             "import json,urllib.request,ssl,email,http.client,sys,os; open('/tmp/truth.json','w').write(json.dumps(sorted({m.split('.')[0] for m in sys.modules}))); os.abort()" ) || true
           CORE=$(ls -t /tmp/core.* | head -1)
           echo "core: $CORE  python: $PYDBG"
-          python3 pycore/cli.py --core "$CORE" --python "$PYDBG" --validate /tmp/truth.json
+          python3 backend/pycore/cli.py --core "$CORE" --python "$PYDBG" --validate /tmp/truth.json
 
   memory-parser:
     name: memory-parser (rust)
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: memory-parser
+        working-directory: backend/memory-parser
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -339,5 +182,157 @@ jobs:
           echo "$OUT"
           echo "$OUT" | grep -q '"shared_objects":\[[^]]*libc' \
             || { echo "FAIL: libc not recovered from real core"; exit 1; }
-          # PT_LOAD carving over real memory must not panic.
           "$BIN" --core /tmp/core."$PID" --scan-memory --format json > /dev/null
+
+  # ---- Frontend ----
+  frontend:
+    name: frontend (vite build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - run: npm ci
+      - run: npm run build
+
+  # ---- Infrastructure ----
+  compose:
+    name: compose (validate)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose -f docker-compose.yml config -q
+
+  helm:
+    name: helm (lint + template)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.15.4
+      - run: helm lint infra/helm
+      - run: helm template sentinel infra/helm > /dev/null
+      - run: "! helm template sentinel infra/helm | grep -q PersistentVolumeClaim"
+      - run: helm template sentinel infra/helm --set controlPlane.persistence.enabled=true | grep -q PersistentVolumeClaim
+      - run: "! helm template sentinel infra/helm --set agent.enabled=false | grep -q 'kind: DaemonSet'"
+      - run: "! helm template sentinel infra/helm | grep -q 'kind: Ingress'"
+      - run: "helm template sentinel infra/helm --set dashboard.enabled=true --set ingress.enabled=true --set ingress.className=nginx | grep -q 'kind: Ingress'"
+      - run: helm template sentinel infra/helm --set dashboard.enabled=true | grep -q sentinel-dashboard
+
+  kind-e2e:
+    name: kind e2e (deploy + smoke)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build images
+        run: |
+          docker build -f infra/docker/Dockerfile.control -t sentinel-control:0.1.0 .
+          docker build -f infra/docker/Dockerfile.agent   -t sentinel-agent:0.1.0   .
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: sentinel
+          config: .github/kind-multinode.yaml
+      - name: Load images into kind
+        run: kind load docker-image sentinel-control:0.1.0 sentinel-agent:0.1.0 --name sentinel
+      - name: Install chart (durable PVC)
+        run: helm install sentinel ./infra/helm --set controlPlane.persistence.enabled=true --wait --timeout 180s
+      - name: PVC bound
+        run: kubectl get pvc sentinel-control-data -o jsonpath='{.status.phase}' | grep -q Bound
+      - name: DaemonSet fans out across both nodes
+        run: |
+          set -euo pipefail
+          test "$(kubectl get nodes --no-headers | wc -l)" -eq 3
+          test "$(kubectl get ds sentinel-agent -o jsonpath='{.status.desiredNumberScheduled}')" -eq 2
+          kubectl rollout status ds/sentinel-agent --timeout=120s
+      - name: Smoke test + helpers
+        run: |
+          set -euo pipefail
+          pf() { pkill -f "port-forward svc/sentinel-control" || true; kubectl port-forward svc/sentinel-control 8787:8787 >/tmp/pf.log 2>&1 & sleep 5; }
+          agents() { curl -fsS -H "Authorization: Bearer $ADMIN" http://localhost:8787/v1/agents; }
+          ADMIN=$(kubectl get secret sentinel-control -o jsonpath='{.data.admin-token}' | base64 -d)
+          echo "ADMIN=$ADMIN" >> "$GITHUB_ENV"
+          pf
+          curl -fsS http://localhost:8787/healthz
+          N=0
+          for _ in $(seq 1 30); do N=$(agents | jq '.agents | length'); echo "agents: $N"; [ "$N" -ge 1 ] && break || sleep 5; done
+          [ "$N" -ge 1 ]
+          AID=$(agents | jq -r '.agents[0].id'); echo "AID=$AID" >> "$GITHUB_ENV"
+          kubectl delete pod -l app.kubernetes.io/component=control-plane --wait=true
+          kubectl rollout status deploy/sentinel-control --timeout=120s
+          pf
+          curl -fsS -H "Authorization: Bearer $ADMIN" "http://localhost:8787/v1/agents/$AID" | jq -e --arg id "$AID" '.agent.id == $id'
+          echo "durability OK: agent $AID survived the restart"
+      - name: Upgrade preserves tokens
+        run: |
+          set -euo pipefail
+          helm upgrade sentinel ./infra/helm --set controlPlane.persistence.enabled=true --set agent.heartbeatSeconds=45 --wait --timeout 180s
+          AFTER=$(kubectl get secret sentinel-control -o jsonpath='{.data.admin-token}' | base64 -d)
+          [ "$AFTER" = "$ADMIN" ]
+          echo "upgrade OK: admin token unchanged across helm upgrade"
+      - name: Diagnostics on failure
+        if: failure()
+        run: |
+          kubectl get pods,pvc -o wide || true
+          kubectl logs -l app.kubernetes.io/component=control-plane --tail=100 || true
+          kubectl logs -l app.kubernetes.io/component=agent --tail=100 || true
+
+  kind-ingress:
+    name: kind ingress (dashboard + api routing)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build images
+        run: |
+          docker build -f infra/docker/Dockerfile.control   -t sentinel-control:0.1.0   .
+          docker build -f infra/docker/Dockerfile.dashboard -t sentinel-dashboard:0.1.0 .
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: sentinel
+          config: .github/kind-ingress.yaml
+      - name: Load images into kind
+        run: kind load docker-image sentinel-control:0.1.0 sentinel-dashboard:0.1.0 --name sentinel
+      - name: Install ingress-nginx
+        run: |
+          set -euo pipefail
+          URL=https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-v1.11.3/deploy/static/provider/kind/deploy.yaml
+          for attempt in 1 2 3 4 5; do
+            kubectl apply -f "$URL" && break || { echo "fetch attempt $attempt failed; retrying"; sleep 10; }
+          done
+          kubectl wait --namespace ingress-nginx --for=condition=ready pod \
+            --selector=app.kubernetes.io/component=controller --timeout=180s
+      - name: Install chart (dashboard + ingress, no agent)
+        run: |
+          set -euo pipefail
+          for _ in $(seq 1 40); do
+            [ -n "$(kubectl -n ingress-nginx get endpoints ingress-nginx-controller-admission -o jsonpath='{.subsets[*].addresses[*].ip}' 2>/dev/null)" ] && break || sleep 3
+          done
+          for _ in $(seq 1 5); do
+            helm upgrade --install sentinel ./infra/helm \
+              --set agent.enabled=false --set dashboard.enabled=true \
+              --set ingress.enabled=true --set ingress.className=nginx --set ingress.host=sentinel.local \
+              --wait --timeout 180s && break || { echo "install retry"; sleep 10; }
+          done
+      - name: Route test (/ -> dashboard, /healthz -> control plane)
+        run: |
+          set -euo pipefail
+          for _ in $(seq 1 24); do
+            curl -fsS -H "Host: sentinel.local" http://localhost/healthz >/dev/null 2>&1 && break || sleep 5
+          done
+          curl -fsS -H "Host: sentinel.local" http://localhost/healthz | jq -e '.ok'
+          curl -fsS -H "Host: sentinel.local" http://localhost/ | grep -q "Sentinel Runtime"
+          PASS=$(kubectl get secret sentinel-control -o jsonpath='{.data.admin-password}' | base64 -d)
+          curl -fsS -H "Host: sentinel.local" -H "Content-Type: application/json" -X POST \
+            -d "{\"username\":\"admin\",\"password\":\"$PASS\"}" http://localhost/v1/login | jq -e '.role == "admin"'
+          echo "ingress OK: dashboard, API, and sign-in all reachable on one host"
+      - name: Diagnostics on failure
+        if: failure()
+        run: |
+          kubectl get pods,ingress -A -o wide || true
+          kubectl logs -l app.kubernetes.io/component=dashboard --tail=60 || true
+          kubectl logs -l app.kubernetes.io/component=control-plane --tail=60 || true
+          kubectl logs -n ingress-nginx -l app.kubernetes.io/component=controller --tail=80 || true

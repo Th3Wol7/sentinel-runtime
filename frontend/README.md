@@ -22,7 +22,7 @@ npm run build     # type-check + production build to dist/
   vulnerabilities / containers), add case notes, and ask the **AI assistant**
   (answers grounded in case evidence with citations; the LLM key stays
   server-side). Uses the Fleet sign-in.
-- **Fleet** — signs in to the [control plane](../control-plane) with a
+- **Fleet** — signs in to the [control plane](../backend/control-plane) with a
   username + password. Lists enrolled agents with health, version, last-seen,
   and their latest reported scan; polls every 5s. **Admins** can request an
   upgrade, remove an agent, and add operators (set a username/password/role);

@@ -23,6 +23,20 @@ export function Investigate() {
   const [answer, setAnswer] = useState<AssistResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [thinking, setThinking] = useState(false);
+  const [bookmarks, setBookmarks] = useState<string[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem("sentinel.cases") || "[]");
+    } catch {
+      return [];
+    }
+  });
+
+  function bookmarkCase() {
+    if (bookmarks.includes(caseId)) return;
+    const next = [...bookmarks, caseId];
+    setBookmarks(next);
+    localStorage.setItem("sentinel.cases", JSON.stringify(next));
+  }
 
   useEffect(() => {
     if (conn) listNotes(conn, caseId).then(setNotes).catch(() => {});
@@ -96,7 +110,24 @@ export function Investigate() {
 
           <div className="case-row">
             <label className="small">Case</label>
-            <input className="input case-input" value={caseId} onChange={(e) => setCaseId(e.target.value)} />
+            <input
+              className="input case-input"
+              list="sentinel-cases"
+              value={caseId}
+              onChange={(e) => setCaseId(e.target.value)}
+            />
+            <datalist id="sentinel-cases">
+              {bookmarks.map((c) => (
+                <option key={c} value={c} />
+              ))}
+            </datalist>
+            <button
+              className="btn btn-sm"
+              disabled={bookmarks.includes(caseId)}
+              onClick={bookmarkCase}
+            >
+              {bookmarks.includes(caseId) ? "Saved" : "Save case"}
+            </button>
           </div>
           <div className="note-add">
             <input

@@ -32,8 +32,14 @@ export function App() {
   const [source, setSource] = useState("Sample data");
   const [filter, setFilter] = useState("");
   const [savedViews, setSavedViews] = useState<Record<string, string>>(loadViews);
+  const [theme, setTheme] = useState(() => localStorage.getItem("sentinel.theme") || "light");
   const fileRef = useRef<HTMLInputElement>(null);
   const filterRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", theme);
+    localStorage.setItem("sentinel.theme", theme);
+  }, [theme]);
 
   // Keyboard shortcuts: 1/2/3 switch tabs, "/" focuses the filter.
   useEffect(() => {
@@ -89,6 +95,9 @@ export function App() {
       <header className="titlebar">
         <div className="brand">Sentinel Runtime</div>
         <div className="subtitle">Runtime Supply-Chain Analysis</div>
+        <button className="btn btn-sm theme-toggle" onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}>
+          {theme === "dark" ? "Light mode" : "Dark mode"}
+        </button>
       </header>
 
       <div className="commandbar">

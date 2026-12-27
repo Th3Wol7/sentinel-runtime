@@ -1,24 +1,50 @@
-# Python
+# --- Secrets & local config (never commit) ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+secrets/
+*.local
+
+# --- Python ---
 __pycache__/
 *.py[cod]
 *.egg-info/
-.pytest_cache/
-.venv/
-venv/
+.eggs/
 build/
 dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
 
-# Rust
-/memory-parser/target/
+# --- Rust ---
+backend/memory-parser/target/
+**/*.rs.bk
 
-# Node
+# --- Node / frontend ---
 node_modules/
+frontend/dist/
+*.tsbuildinfo
 
-# OS / editor
+# --- Generated / runtime data ---
+*.db
+*.sqlite
+/tmp/
+coverage/
+.coverage
+
+# --- OS / editor ---
 .DS_Store
+Thumbs.db
 .idea/
 .vscode/
+.playwright-mcp/
 
-# Local data / snapshots
+# --- Local analysis artifacts ---
 *.snapshot.json
 snapshot*.json
+shot-*.png
