@@ -305,6 +305,11 @@ def create_app(
         agent_id, token = store.enroll(b.get("name", "unnamed"), b.get("version", "unknown"))
         return jsonify({"agent_id": agent_id, "token": token}), 201
 
+    @app.get("/v1/enroll-info")
+    def enroll_info():
+        require("admin")  # the enroll token provisions agents — admin only
+        return jsonify({"enroll_token": enroll_token})
+
     @app.get("/v1/agents")
     def agents_list():
         require("viewer")

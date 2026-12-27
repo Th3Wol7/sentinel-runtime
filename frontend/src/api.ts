@@ -111,6 +111,7 @@ export const createApiKey = (c: Conn, name: string, role: Role) =>
 export const deleteApiKey = (c: Conn, id: string) => req(c, `/v1/apikeys/${id}`, "DELETE");
 
 export const listAudit = (c: Conn) => req(c, "/v1/audit").then((d) => (d as { audit: AuditEntry[] }).audit);
+export const enrollInfo = (c: Conn) => req(c, "/v1/enroll-info") as Promise<{ enroll_token: string }>;
 
 export const mfaSetup = (c: Conn) => req(c, "/v1/mfa/setup", "POST") as Promise<{ secret: string; otpauth_uri: string }>;
 export const mfaEnable = (c: Conn, code: string) => req(c, "/v1/mfa/enable", "POST", { code });

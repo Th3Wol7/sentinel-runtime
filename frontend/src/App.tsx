@@ -194,7 +194,7 @@ export function App() {
           {view === "sbom" && <RuntimeSBOM findings={findings} onOpenCve={openCve} />}
           {view === "reach" && <Reachability findings={findings} onOpenCve={openCve} />}
           {view === "graph" && <AttackGraph findings={shown} active={active} />}
-          {view === "containers" && <ContainerAwareness findings={findings} />}
+          {view === "containers" && <ContainerAwareness findings={findings} onOpenCve={openCve} />}
           {view === "exploit" && <ExploitPrediction findings={findings} onOpenCve={openCve} />}
           {view === "timeline" && <Timeline />}
           {view === "reports" && <Reports findings={findings} source={source} />}

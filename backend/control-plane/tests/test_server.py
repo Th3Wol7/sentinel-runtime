@@ -40,6 +40,15 @@ def test_enroll_requires_valid_token(server):
     assert e.value.code == 403
 
 
+def test_enroll_info_returns_token_for_admin(server):
+    assert _admin(f"{server}/v1/enroll-info")["enroll_token"] == ENROLL
+    # viewers must not see the provisioning token
+    req = urllib.request.Request(f"{server}/v1/enroll-info")  # no auth
+    with pytest.raises(urllib.error.HTTPError) as e:
+        urllib.request.urlopen(req)
+    assert e.value.code == 401
+
+
 def test_full_agent_lifecycle(server):
     # Enroll via the real client, then heartbeat + upload a scan.
     state = fleet.enroll(server, ENROLL, "web-01")

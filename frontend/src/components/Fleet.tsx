@@ -6,7 +6,8 @@ import {
   Text, Title3, Subtitle2, Body1, Caption1, MessageBar, MessageBarBody, InfoLabel,
   Dialog, DialogSurface, DialogBody, DialogTitle, DialogContent, DialogActions, DialogTrigger,
 } from "@fluentui/react-components";
-import { ArrowClockwise16Regular, SignOut20Regular, PersonAdd16Regular } from "@fluentui/react-icons";
+import { ArrowClockwise16Regular, SignOut20Regular, PersonAdd16Regular, AddCircle16Regular } from "@fluentui/react-icons";
+import { EnrollWizard } from "./EnrollWizard";
 import {
   Agent, AgentReport, Conn, createUser, defaultServer, getAgent, healthWord, listAgents, login,
   MfaRequired, removeAgent, Role, timeAgo, upgradeAgent,
@@ -119,6 +120,11 @@ export function Fleet() {
         <div className={styles.head}>
           <Subtitle2>Agents ({agents.length})</Subtitle2>
           <div style={{ display: "flex", gap: tokens.spacingHorizontalS }}>
+            {isAdmin && (
+              <EnrollWizard conn={conn} onEnrolled={() => refresh(conn)}>
+                <Button size="small" appearance="primary" icon={<AddCircle16Regular />}>Enroll agent</Button>
+              </EnrollWizard>
+            )}
             <Button size="small" icon={<ArrowClockwise16Regular />} onClick={() => refresh(conn)}>Refresh</Button>
             <Button size="small" icon={<SignOut20Regular />} onClick={signOut}>Sign out</Button>
           </div>

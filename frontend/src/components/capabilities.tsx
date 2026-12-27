@@ -6,6 +6,7 @@ import {
 import { ScanType20Regular } from "@fluentui/react-icons";
 import { Finding, HostContext, Recovered, urgency, urgencyLevel, severityWord } from "../data";
 import { AnalyzeDialog } from "./AnalyzeDialog";
+import { ContainerGraph } from "./ContainerGraph";
 
 const useStyles = makeStyles({
   head: { marginBottom: tokens.spacingVerticalL },
@@ -153,12 +154,19 @@ export function Reachability({ findings, onOpenCve }: { findings: Finding[]; onO
 }
 
 // 4 ── Container Awareness ────────────────────────────────────────────
-export function ContainerAwareness({ findings }: { findings: Finding[] }) {
+export function ContainerAwareness({ findings, onOpenCve }: { findings: Finding[]; onOpenCve: (cve: string) => void }) {
   const styles = useStyles();
   const ctx: HostContext = findings.find((f) => f.context)?.context || {};
   return (
     <div>
       {heading(styles, "Container Awareness", "The workload's container, pod, and host posture — resolved to a process and folded into the risk, because the same flaw matters more on an exposed, privileged container.")}
+
+      <Card style={{ marginBottom: tokens.spacingVerticalL }}>
+        <Subtitle2 block>Topology</Subtitle2>
+        <Caption1 className={styles.dim}>Internet exposure to the workload and its vulnerable components. Scroll to zoom, drag to pan, click a component to open it.</Caption1>
+        <div style={{ marginTop: tokens.spacingVerticalM }}><ContainerGraph findings={findings} onOpenCve={onOpenCve} /></div>
+      </Card>
+
       <Card>
         <Subtitle2 block>Runtime context</Subtitle2>
         <div className={styles.chips}>
