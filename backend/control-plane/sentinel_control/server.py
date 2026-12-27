@@ -24,7 +24,7 @@ import ssl
 
 from flask import Flask, jsonify, request
 
-from . import ldapauth, oidc, totp
+from . import analyze, feeds, ldapauth, oidc, totp
 from .ratelimit import LoginLimiter
 from .store import Store, rank
 
@@ -194,10 +194,35 @@ def create_app(
         store.audit(p["username"], "enable_mfa" if enabling else "disable_mfa", p["username"])
         return jsonify({"ok": True})
 
-    # ---- health ----
+    # ---- health & feeds ----
     @app.get("/healthz")
     def healthz():
         return jsonify({"ok": True})
+
+    _feed_cache: dict = {}
+
+    @app.get("/v1/feeds")
+    def feeds_status():
+        return jsonify(feeds.probe())
+
+    # ---- analysis: turn a submitted capture into findings ----
+    @app.post("/v1/analyze")
+    def analyze_route():
+        p = require("viewer")
+        f = request.files.get("file")
+        if f is None:
+            raise ApiError(400, "no capture uploaded (send a file field named 'file')")
+        data = f.read()
+        if not data:
+            raise ApiError(400, "the uploaded capture is empty")
+        if not _feed_cache:
+            _feed_cache.update(analyze.default_feed())
+        try:
+            result = analyze.analyze_bytes(data, _feed_cache, filename=f.filename or "")
+        except RuntimeError as e:
+            raise ApiError(501, f"cannot analyze this capture on the server: {e}")
+        store.audit(p["username"], "analyze", f"{f.filename or 'capture'} ({result['mode']})")
+        return jsonify(result)
 
     # ---- incident investigation ----
     @app.get("/v1/search")

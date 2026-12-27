@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" font-family="'Segoe UI',Tahoma,sans-serif">
+  <rect width="1200" height="630" fill="hsl(212 20% 93%)"/>
+  <!-- window chrome -->
+  <rect x="60" y="48" width="1080" height="534" rx="4" fill="hsl(212 30% 99%)" stroke="hsl(212 16% 76%)"/>
+  <rect x="60" y="48" width="1080" height="6" fill="hsl(212 82% 38%)"/>
+  <rect x="60" y="54" width="1080" height="70" fill="hsl(212 22% 95%)" stroke="hsl(212 18% 84%)"/>
+  <text x="92" y="92" fill="hsl(212 20% 14%)" font-size="30" font-weight="600">Sentinel Runtime</text>
+  <text x="330" y="92" fill="hsl(212 12% 38%)" font-size="20">Runtime Supply-Chain Analysis</text>
+
+  <!-- list header -->
+  <rect x="92" y="150" width="440" height="34" fill="hsl(212 22% 95%)" stroke="hsl(212 18% 84%)"/>
+  <text x="108" y="172" fill="hsl(212 12% 38%)" font-size="15" font-weight="600">Severity</text>
+  <text x="235" y="172" fill="hsl(212 12% 38%)" font-size="15" font-weight="600">Component</text>
+  <text x="470" y="172" fill="hsl(212 12% 38%)" font-size="15" font-weight="600">Risk</text>
+
+  <g font-size="16">
+    <rect x="92" y="184" width="440" height="52" fill="hsl(212 80% 90%)" stroke="hsl(212 72% 68%)"/>
+    <rect x="109" y="203" width="12" height="12" rx="2" fill="hsl(212 82% 34%)"/>
+    <text x="130" y="216" fill="hsl(212 20% 14%)" font-weight="600">Critical</text>
+    <text x="235" y="216" fill="hsl(212 20% 14%)" font-weight="600">pyyaml</text>
+    <text x="470" y="216" fill="hsl(212 82% 38%)" font-size="24" font-weight="600">100</text>
+
+    <rect x="92" y="236" width="440" height="50" fill="hsl(212 30% 99%)" stroke="hsl(212 18% 88%)"/>
+    <rect x="109" y="254" width="12" height="12" rx="2" fill="hsl(212 72% 50%)"/>
+    <text x="130" y="267" fill="hsl(212 20% 14%)" font-weight="600">Severe</text>
+    <text x="235" y="267" fill="hsl(212 20% 14%)" font-weight="600">urllib3</text>
+    <text x="478" y="267" fill="hsl(212 82% 38%)" font-size="22" font-weight="600">79</text>
+  </g>
+
+  <!-- relationship view -->
+  <text x="610" y="172" fill="hsl(212 12% 38%)" font-size="15" font-weight="600">Component Relationships</text>
+  <g>
+    <path d="M636 300 C 740 300, 780 250, 900 250" stroke="hsl(212 82% 38%)" stroke-width="2.4" fill="none"/>
+    <rect x="600" y="282" width="40" height="40" rx="4" fill="hsl(212 60% 94%)" stroke="hsl(212 82% 46%)"/>
+    <rect x="860" y="228" width="150" height="46" rx="6" fill="hsl(212 80% 90%)" stroke="hsl(212 82% 38%)"/>
+    <text x="878" y="256" fill="hsl(212 20% 14%)" font-size="16" font-weight="600">load</text>
+  </g>
+
+  <text x="92" y="560" fill="hsl(212 12% 38%)" font-size="16">Ready — 4 vulnerabilities, 2 reachable</text>
+</svg>

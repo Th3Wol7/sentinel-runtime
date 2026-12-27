@@ -22,3 +22,8 @@ dev = ["pytest>=7", "ldap3>=2.9"]
 
 [tool.setuptools]
 packages = ["sentinel_control"]
+
+[tool.setuptools.package-data]
+# The built dashboard, bundled by scripts/bundle-dashboard.sh, so `pip install`
+# ships a working UI served by `sentinel-up`.
+sentinel_control = ["_dashboard/*", "_dashboard/assets/*"]

@@ -94,10 +94,14 @@ docker-compose.yml   local stack (control plane + dashboard)
 
 ```bash
 git clone https://github.com/Th3Wol7/sentinel-runtime && cd sentinel-runtime
-pip install -e backend/control-plane         # or: pipx install ./backend/control-plane
-npm --prefix frontend ci && npm --prefix frontend run build
+scripts/bundle-dashboard.sh                   # builds the UI into the package
+pip install ./backend/control-plane ./backend/agent   # control plane ships the UI; agent adds the vuln feed
 sentinel-up                                   # opens http://127.0.0.1:8787
 ```
+
+Submit a capture from the dashboard (Analyze) to recover its runtime SBOM and
+correlate it. Parsing a raw core/minidump also needs the memory-parser binary:
+`cargo build --release --manifest-path backend/memory-parser/Cargo.toml`.
 
 `sentinel-up` needs **no environment variables**: it generates and reuses local
 credentials (printed on start), serves the dashboard **same-origin** from the

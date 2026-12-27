@@ -53,10 +53,14 @@ def _load_or_create_config(data_dir: Path) -> dict:
 
 
 def _find_dashboard() -> str | None:
-    """Locate a built dashboard (frontend/dist) near the install, if present."""
+    """Locate a built dashboard: an override, then the dashboard bundled into the
+    installed package (so `pip install` ships the UI), then the repo's frontend/dist."""
     env = os.environ.get("SENTINEL_DASHBOARD_DIR")
     if env and (Path(env) / "index.html").is_file():
         return env
+    packaged = Path(__file__).resolve().parent / "_dashboard"
+    if (packaged / "index.html").is_file():
+        return str(packaged)
     here = Path(__file__).resolve()
     for base in (here, *here.parents):
         candidate = base / "frontend" / "dist" / "index.html"
