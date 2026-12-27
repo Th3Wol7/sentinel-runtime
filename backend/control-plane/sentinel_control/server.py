@@ -46,6 +46,7 @@ def create_app(
     allowed_origins: object = (),
     auth: dict | None = None,
     limiter: LoginLimiter | None = None,
+    dashboard_dir: str | None = None,
 ) -> Flask:
     auth = auth or {}
     limiter = limiter or LoginLimiter()
@@ -378,6 +379,22 @@ def create_app(
         require("admin")
         return jsonify({"audit": store.list_audit()})
 
+    # ---- optional: serve the dashboard same-origin (no CORS, no address to type) ----
+    if dashboard_dir:
+        import os
+        from flask import send_from_directory
+
+        @app.get("/")
+        @app.get("/<path:path>")
+        def dashboard(path: str = ""):
+            # Never shadow the API; unknown API paths stay JSON 404.
+            if path.startswith("v1/") or path == "healthz":
+                raise ApiError(404, "not found")
+            target = os.path.join(dashboard_dir, path)
+            if path and os.path.isfile(target):
+                return send_from_directory(dashboard_dir, path)
+            return send_from_directory(dashboard_dir, "index.html")  # SPA fallback
+
     return app
 
 
@@ -392,13 +409,14 @@ def make_server(
     allowed_origins: object = (),
     auth: dict | None = None,
     limiter: LoginLimiter | None = None,
+    dashboard_dir: str | None = None,
 ):
     """Build the WSGI app and wrap it in a threaded Werkzeug server, which
     exposes serve_forever() / shutdown() / server_address."""
     from werkzeug.serving import make_server as _wsgi_server
 
     logging.getLogger("werkzeug").setLevel(logging.ERROR)  # quiet per-request access logs
-    app = create_app(store, admin_token, enroll_token, allowed_origins, auth, limiter)
+    app = create_app(store, admin_token, enroll_token, allowed_origins, auth, limiter, dashboard_dir)
 
     ssl_context = None
     if tls_cert and tls_key:

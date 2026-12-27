@@ -90,12 +90,25 @@ docker-compose.yml   local stack (control plane + dashboard)
   dump/core parsing and the analysis/UI tooling run cross-platform.
 - Images build for `linux/amd64` and `linux/arm64` (CI builds both via buildx).
 
-## Installation & setup
+## Quick start (one command, no config)
 
 ```bash
 git clone https://github.com/Th3Wol7/sentinel-runtime && cd sentinel-runtime
-cp .env.example .env            # fill in secrets
-scripts/install.sh              # editable-install Python pkgs + frontend deps
+pip install -e backend/control-plane         # or: pipx install ./backend/control-plane
+npm --prefix frontend ci && npm --prefix frontend run build
+sentinel-up                                   # opens http://127.0.0.1:8787
+```
+
+`sentinel-up` needs **no environment variables**: it generates and reuses local
+credentials (printed on start), serves the dashboard **same-origin** from the
+control plane (no CORS, no address to type), and opens your browser. State lives
+in `./sentinel-data`. Works offline (bundled vuln feed) and online (live feeds).
+
+## Full installation & setup
+
+```bash
+cp .env.example .env            # only for custom secrets / external auth / AI keys
+scripts/install.sh              # editable-install every Python pkg + frontend deps
 cargo build --release --manifest-path backend/memory-parser/Cargo.toml
 ```
 

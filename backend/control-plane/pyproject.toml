@@ -11,6 +11,7 @@ license = { text = "Apache-2.0" }
 dependencies = ["flask>=3"]  # WSGI framework; store/auth stay stdlib (sqlite3, hashlib, ssl)
 
 [project.scripts]
+sentinel-up = "sentinel_control.launch:main"
 sentinel-control = "sentinel_control.cli:main"
 sentinel-ingest = "sentinel_control.ingest_cli:main"
 
