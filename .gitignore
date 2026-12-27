@@ -28,7 +28,8 @@ backend/memory-parser/target/
 # --- Node / frontend ---
 node_modules/
 frontend/dist/
-backend/control-plane/sentinel_control/_dashboard/   # bundled build artifact
+# bundled dashboard build artifact (populated by scripts/bundle-dashboard.sh)
+backend/control-plane/sentinel_control/_dashboard/
 *.tsbuildinfo
 
 # --- Generated / runtime data ---
