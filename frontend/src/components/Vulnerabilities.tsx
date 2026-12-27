@@ -1,14 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   makeStyles, tokens, shorthands,
-  Table, TableBody, TableRow, TableCell, TableHeader, TableHeaderCell, TableCellLayout,
-  Badge, Text, Title3, Subtitle2, Body1, Caption1, Divider, Button, InfoLabel,
-  OverlayDrawer, DrawerHeader, DrawerHeaderTitle, DrawerBody, ProgressBar, Field, mergeClasses,
+  Badge, Text, Title2, Title3, Subtitle2, Body1, Caption1, Divider, Button, InfoLabel,
+  ProgressBar, Field, mergeClasses,
 } from "@fluentui/react-components";
-import { Dismiss24Regular, ShieldTask20Regular, Open16Regular } from "@fluentui/react-icons";
+import { ShieldTask20Regular, Open16Regular } from "@fluentui/react-icons";
 import {
   Finding, urgency, urgencyLevel, activityLabel, reachLabel, reachSentence,
-  severityWord, affectedArea, componentOf, riskFactors,
+  affectedArea, componentOf, riskFactors,
 } from "../data";
 
 const LEVEL_COLOR: Record<string, string> = {
@@ -19,116 +18,91 @@ const LEVEL_COLOR: Record<string, string> = {
 };
 
 const useStyles = makeStyles({
-  riskCell: { fontWeight: tokens.fontWeightSemibold, fontVariantNumeric: "slashed-zero tabular-nums" },
-  exploit: { display: "flex", alignItems: "center", gap: tokens.spacingHorizontalXS },
-  epss: { fontVariantNumeric: "slashed-zero tabular-nums", color: tokens.colorNeutralForeground2 },
-  rowClickable: { cursor: "pointer" },
-  drawer: { width: "440px", maxWidth: "92vw" },
-  section: { marginTop: tokens.spacingVerticalL },
-  factor: {
-    display: "flex", justifyContent: "space-between", alignItems: "center",
-    ...shorthands.padding(tokens.spacingVerticalXS, "0"),
-    ...shorthands.borderBottom("1px", "solid", tokens.colorNeutralStroke2),
+  split: { display: "grid", gridTemplateColumns: "minmax(300px, 380px) minmax(0, 1fr)", gap: tokens.spacingHorizontalL, alignItems: "start" },
+  single: { gridTemplateColumns: "minmax(0, 1fr)" },
+  list: {
+    ...shorthands.border("1px", "solid", tokens.colorNeutralStroke2), borderRadius: tokens.borderRadiusLarge,
+    overflow: "hidden", backgroundColor: tokens.colorNeutralBackground1,
+    maxHeight: "calc(100svh - 190px)", overflowY: "auto",
   },
+  listHead: { ...shorthands.padding(tokens.spacingVerticalS, tokens.spacingHorizontalL), backgroundColor: tokens.colorNeutralBackground2, ...shorthands.borderBottom("1px", "solid", tokens.colorNeutralStroke2), position: "sticky", top: 0, zIndex: 1 },
+  row: {
+    display: "flex", alignItems: "center", gap: tokens.spacingHorizontalM, width: "100%", textAlign: "left",
+    ...shorthands.padding(tokens.spacingVerticalM, tokens.spacingHorizontalL), border: "none", borderBottom: `1px solid ${tokens.colorNeutralStroke2}`,
+    backgroundColor: "transparent", cursor: "pointer", color: tokens.colorNeutralForeground1,
+    ":hover": { backgroundColor: tokens.colorNeutralBackground1Hover },
+  },
+  rowSel: { backgroundColor: tokens.colorBrandBackground2, ":hover": { backgroundColor: tokens.colorBrandBackground2 } },
+  rowRisk: { fontSize: "20px", fontWeight: tokens.fontWeightBold, fontVariantNumeric: "slashed-zero tabular-nums", minWidth: "34px", textAlign: "right" },
+  rowGrow: { flex: 1, minWidth: 0 },
+  rowMeta: { display: "flex", alignItems: "center", gap: tokens.spacingHorizontalXS },
+  epss: { fontVariantNumeric: "slashed-zero tabular-nums", color: tokens.colorNeutralForeground3, fontSize: tokens.fontSizeBase200 },
+  truncate: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+
+  detail: { position: "sticky", top: 0, ...shorthands.padding(tokens.spacingVerticalL, tokens.spacingHorizontalXL), ...shorthands.border("1px", "solid", tokens.colorNeutralStroke2), borderRadius: tokens.borderRadiusLarge, backgroundColor: tokens.colorNeutralBackground1 },
+  section: { marginTop: tokens.spacingVerticalL },
+  factor: { display: "flex", justifyContent: "space-between", alignItems: "center", ...shorthands.padding(tokens.spacingVerticalXS, "0"), ...shorthands.borderBottom("1px", "solid", tokens.colorNeutralStroke2) },
   factorPts: { fontVariantNumeric: "slashed-zero tabular-nums", fontWeight: tokens.fontWeightSemibold },
   pos: { color: tokens.colorPaletteRedForeground1 },
   neg: { color: tokens.colorPaletteGreenForeground1 },
-  evidence: {
-    fontFamily: tokens.fontFamilyMonospace, fontSize: tokens.fontSizeBase200,
-    ...shorthands.padding(tokens.spacingVerticalXS, tokens.spacingHorizontalS),
-    backgroundColor: tokens.colorNeutralBackground3, borderRadius: tokens.borderRadiusSmall,
-    marginBottom: tokens.spacingVerticalXS, wordBreak: "break-all",
-  },
+  evidence: { fontFamily: tokens.fontFamilyMonospace, fontSize: tokens.fontSizeBase200, ...shorthands.padding(tokens.spacingVerticalXS, tokens.spacingHorizontalS), backgroundColor: tokens.colorNeutralBackground3, borderRadius: tokens.borderRadiusSmall, marginBottom: tokens.spacingVerticalXS, wordBreak: "break-all" },
   kv: { display: "grid", gridTemplateColumns: "auto 1fr", columnGap: tokens.spacingHorizontalL, rowGap: tokens.spacingVerticalS, alignItems: "baseline" },
   dim: { color: tokens.colorNeutralForeground3 },
   total: { display: "flex", justifyContent: "space-between", marginTop: tokens.spacingVerticalS, fontWeight: tokens.fontWeightBold },
 });
 
-function severityBadge(f: Finding) {
+const urgencyBadge = (f: Finding) => {
   const lvl = urgencyLevel(f.risk);
-  const appearance = lvl === "critical" || lvl === "severe" ? "filled" : "outline";
-  const color = lvl === "critical" ? "danger" : lvl === "severe" ? "important" : lvl === "elevated" ? "warning" : "informative";
-  return <Badge appearance={appearance as any} color={color as any}>{urgency(f.risk)}</Badge>;
-}
+  return <Badge appearance={lvl === "critical" || lvl === "severe" ? "filled" : "outline"}
+                color={(lvl === "critical" ? "danger" : lvl === "severe" ? "important" : lvl === "elevated" ? "warning" : "informative") as any}>{urgency(f.risk)}</Badge>;
+};
 
 export function Vulnerabilities({ findings, active, onActivate }: {
   findings: Finding[]; active: string | null; onActivate: (cve: string | null) => void;
 }) {
   const styles = useStyles();
-  const [openCve, setOpenCve] = useState<string | null>(null);
-  const selected = findings.find((f) => f.cve === openCve) || null;
-
-  // Deep-link from the Overview: when a CVE is activated elsewhere, open its drawer.
-  useEffect(() => { if (active) setOpenCve(active); }, [active]);
-
-  const open = (cve: string) => { setOpenCve(cve); onActivate(cve); };
+  const sorted = useMemo(() => [...findings].sort((a, b) => b.risk - a.risk), [findings]);
+  const [selCve, setSelCve] = useState<string | null>(active);
+  useEffect(() => { if (active) setSelCve(active); }, [active]);
+  const selected = sorted.find((f) => f.cve === selCve) ?? sorted[0] ?? null;
+  const select = (cve: string) => { setSelCve(cve); onActivate(cve); };
 
   if (findings.length === 0) {
-    return <Body1 className={styles.dim}>No findings to show. Open an analysis report to begin.</Body1>;
+    return <Body1 className={styles.dim}>No findings to show. Open an analysis report or analyze a capture to begin.</Body1>;
   }
 
-  return (
-    <>
-      <Table aria-label="Detected vulnerabilities" size="medium">
-        <TableHeader>
-          <TableRow>
-            <TableHeaderCell>
-              <InfoLabel info="How urgent this is right now, combining severity, whether it is loaded and reachable, exploit activity and host exposure.">Urgency</InfoLabel>
-            </TableHeaderCell>
-            <TableHeaderCell>Component</TableHeaderCell>
-            <TableHeaderCell>
-              <InfoLabel info="Whether the vulnerable code is actually resident in memory and whether it can be reached during normal operation.">Runtime status</InfoLabel>
-            </TableHeaderCell>
-            <TableHeaderCell>
-              <InfoLabel info="Exploit prediction: EPSS likelihood of exploitation in the wild, and whether it is on CISA's Known Exploited list.">Exploit</InfoLabel>
-            </TableHeaderCell>
-            <TableHeaderCell>
-              <InfoLabel info="Runtime risk score 0–100. Click a row to see exactly how it is built up.">Risk</InfoLabel>
-            </TableHeaderCell>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {findings.map((f) => (
-            <TableRow
-              key={f.cve + f.distribution}
-              className={styles.rowClickable}
-              appearance={active === f.cve ? "brand" : "none"}
-              onClick={() => open(f.cve)}
-              tabIndex={0}
-              onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && open(f.cve)}
-            >
-              <TableCell>{severityBadge(f)}</TableCell>
-              <TableCell>
-                <TableCellLayout description={`version ${f.version}`}>
-                  <Text weight="semibold">{f.distribution}</Text>
-                </TableCellLayout>
-              </TableCell>
-              <TableCell>
-                <TableCellLayout description={reachLabel(f)}>{activityLabel(f)}</TableCellLayout>
-              </TableCell>
-              <TableCell>
-                <div className={styles.exploit}>
-                  {f.kev && <Badge appearance="filled" color="danger" title="On CISA's Known Exploited Vulnerabilities list">KEV</Badge>}
-                  <span className={styles.epss} title="EPSS: predicted probability of exploitation in the wild">{Math.round((f.epss ?? 0) * 100)}%</span>
-                </div>
-              </TableCell>
-              <TableCell>
-                <span className={styles.riskCell} style={{ color: LEVEL_COLOR[urgencyLevel(f.risk)] }}>{f.risk}</span>
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+  const reachableN = findings.filter((f) => f.reachable === true).length;
 
-      <OverlayDrawer position="end" open={!!selected} onOpenChange={(_, s) => { if (!s.open) setOpenCve(null); }} className={styles.drawer}>
-        <DrawerHeader>
-          <DrawerHeaderTitle action={<Button appearance="subtle" icon={<Dismiss24Regular />} aria-label="Close" onClick={() => setOpenCve(null)} />}>
-            {selected && severityWord(selected.severity)} severity vulnerability
-          </DrawerHeaderTitle>
-        </DrawerHeader>
-        {selected && <DrawerBody>{detail(selected, styles)}</DrawerBody>}
-      </OverlayDrawer>
-    </>
+  return (
+    <div>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: tokens.spacingVerticalL }}>
+        <Title2>Vulnerabilities</Title2>
+        <Caption1 className={styles.dim}>{findings.length} findings · {reachableN} reachable · ranked by runtime risk</Caption1>
+      </div>
+
+      <div className={mergeClasses(styles.split)}>
+        <div className={styles.list} role="listbox" aria-label="Findings">
+          <div className={styles.listHead}><Caption1 className={styles.dim}>Risk · Component · Exploit</Caption1></div>
+          {sorted.map((f) => (
+            <button key={f.cve + f.distribution} role="option" aria-selected={selected?.cve === f.cve}
+                    className={mergeClasses(styles.row, selected?.cve === f.cve && styles.rowSel)}
+                    onClick={() => select(f.cve)}>
+              <span className={styles.rowRisk} style={{ color: LEVEL_COLOR[urgencyLevel(f.risk)] }}>{f.risk}</span>
+              <div className={styles.rowGrow}>
+                <Text weight="semibold" className={styles.truncate} style={{ display: "block" }}>{f.distribution} <Caption1 className={styles.dim}>{f.version}</Caption1></Text>
+                <Caption1 className={styles.dim}>{activityLabel(f)} · {reachLabel(f)}</Caption1>
+              </div>
+              <div className={styles.rowMeta}>
+                {f.kev && <Badge appearance="filled" color="danger" title="Known exploited">KEV</Badge>}
+                <span className={styles.epss}>{Math.round((f.epss ?? 0) * 100)}%</span>
+              </div>
+            </button>
+          ))}
+        </div>
+
+        {selected && <div className={styles.detail}>{detail(selected, styles)}</div>}
+      </div>
+    </div>
   );
 }
 
@@ -136,7 +110,9 @@ function detail(f: Finding, styles: ReturnType<typeof useStyles>) {
   const factors = riskFactors(f);
   return (
     <>
-      <Title3 block>{f.cve}</Title3>
+      <div style={{ display: "flex", alignItems: "center", gap: tokens.spacingHorizontalM, flexWrap: "wrap" }}>
+        <Title3 block>{f.cve}</Title3>{urgencyBadge(f)}
+      </div>
       <Body1 block className={styles.dim}>{f.distribution} version {f.version}{f.ecosystem ? ` · ${f.ecosystem}` : ""}</Body1>
 
       <Field className={styles.section} label={<InfoLabel info="0–100. The sum of the factors below, clamped to the range.">Runtime risk</InfoLabel>} hint={`${urgency(f.risk)} — ${f.risk} of 100`}>
@@ -148,9 +124,7 @@ function detail(f: Finding, styles: ReturnType<typeof useStyles>) {
         {factors.map((fac, i) => (
           <div key={i} className={styles.factor}>
             <InfoLabel info={fac.hint} size="small">{fac.label}</InfoLabel>
-            <span className={mergeClasses(styles.factorPts, fac.points < 0 ? styles.neg : styles.pos)}>
-              {fac.points > 0 ? "+" : ""}{fac.points}
-            </span>
+            <span className={mergeClasses(styles.factorPts, fac.points < 0 ? styles.neg : styles.pos)}>{fac.points > 0 ? "+" : ""}{fac.points}</span>
           </div>
         ))}
         <div className={styles.total}><span>Total (clamped 0–100)</span><span className={styles.factorPts}>{f.risk}</span></div>
@@ -171,9 +145,7 @@ function detail(f: Finding, styles: ReturnType<typeof useStyles>) {
         <Subtitle2 block>Affected code</Subtitle2>
         {f.functions.length === 0
           ? <Body1 block className={styles.dim}>No specific symbol recorded for this component.</Body1>
-          : f.functions.map((fn) => (
-              <Body1 block key={fn}>“{affectedArea(fn)}” in {componentOf(fn)}</Body1>
-            ))}
+          : f.functions.map((fn) => <Body1 block key={fn}>“{affectedArea(fn)}” in {componentOf(fn)}</Body1>)}
       </div>
 
       <Divider className={styles.section} />

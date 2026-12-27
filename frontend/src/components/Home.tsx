@@ -13,8 +13,9 @@ import { FeedStatus } from "./FeedStatus";
 import { AnalyzeDialog } from "./AnalyzeDialog";
 
 const useStyles = makeStyles({
-  hero: { marginBottom: tokens.spacingVerticalXL },
-  tagline: { color: tokens.colorNeutralForeground2, maxWidth: "720px", marginTop: tokens.spacingVerticalS },
+  hero: { marginBottom: tokens.spacingVerticalXXL },
+  tagline: { color: tokens.colorNeutralForeground2, maxWidth: "760px", marginTop: tokens.spacingVerticalS, fontSize: tokens.fontSizeBase400 },
+  cta: { display: "flex", gap: tokens.spacingHorizontalM, flexWrap: "wrap", marginTop: tokens.spacingVerticalL },
   pillars: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: tokens.spacingHorizontalM, marginBottom: tokens.spacingVerticalXXL },
   pillar: { ...shorthands.padding(tokens.spacingVerticalL), cursor: "pointer", height: "100%" },
   pillarTop: { display: "flex", alignItems: "center", gap: tokens.spacingHorizontalS, marginBottom: tokens.spacingVerticalS },
@@ -63,12 +64,20 @@ export function Home({ findings, source, onNavigate, onOpenReport, onLoadSample,
   return (
     <div>
       <div className={styles.hero}>
-        <Title1>Runtime incident-response platform</Title1>
+        <Title1>Know what's exploitable, not just what exists</Title1>
         <Body1 block className={styles.tagline}>
-          Memory forensics, a runtime SBOM, reachability analysis, attack graphs, container awareness, and exploit
-          prediction — combined, so during an incident you see which dependencies actually loaded, which are reachable,
-          and which are genuinely exploitable right now.
+          Static SBOMs tell you <em>these libraries exist</em>. During an incident that's noise. Sentinel tells you which
+          ones actually <strong>loaded</strong>, which are <strong>reachable</strong>, and which are <strong>genuinely
+          exploitable right now</strong> — every finding ranked by runtime risk.
         </Body1>
+        <div className={styles.cta}>
+          <AnalyzeDialog onFindings={onFindings}>
+            <Button appearance="primary" size="large" icon={<ScanType20Regular />}>Analyze a capture</Button>
+          </AnalyzeDialog>
+          <Button size="large" icon={<DocumentArrowUp20Regular />} onClick={onOpenReport}>Open a report</Button>
+          <Button size="large" icon={<Server20Regular />} onClick={() => onNavigate("fleet")}>Connect an agent</Button>
+          <Button size="large" appearance="subtle" onClick={onLoadSample}>Explore the sample</Button>
+        </div>
       </div>
 
       <div className={styles.pillars}>
