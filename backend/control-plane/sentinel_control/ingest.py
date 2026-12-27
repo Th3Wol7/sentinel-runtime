@@ -6,6 +6,11 @@ Pure functions (testable); the `sentinel-ingest` CLI pushes the results to
 """
 from __future__ import annotations
 
+import re
+
+# A memory address as it shows up in event details (module base, injection site).
+_ADDR = re.compile(r"0x[0-9a-fA-F]{4,16}")
+
 _PROCESS_EVENTS = {
     "process_created",
     "process_terminated",
@@ -45,6 +50,10 @@ def from_events(events: list[dict]) -> list[dict]:
         elif kind in _PROCESS_EVENTS:
             out.append({"kind": "process", "key": subject,
                         "data": {"event": kind, "detail": e.get("detail"), "host": e.get("host")}})
+        # Any address in the detail (injection site, module base) is searchable on its own.
+        for addr in _ADDR.findall(e.get("detail", "") or ""):
+            out.append({"kind": "memory_address", "key": addr,
+                        "data": {"event": kind, "subject": subject, "host": e.get("host")}})
     return out
 
 

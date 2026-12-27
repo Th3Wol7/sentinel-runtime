@@ -67,6 +67,8 @@ body {
   font-family: "Segoe UI", "Segoe UI Web (West European)", Tahoma, Geneva, Verdana, sans-serif;
   font-size: 14px;
   -webkit-font-smoothing: antialiased;
+  font-variant-numeric: slashed-zero; /* slashed zeros — a forensic 0 is never an O */
+  hanging-punctuation: first last; /* quote marks hang into the margin */
 }
 #root {
   min-height: 100svh; /* mobile chrome doesn't jump the layout */
@@ -80,8 +82,7 @@ body {
 
 /* Tabular figures so numbers line up in the list. */
 .num {
-  font-feature-settings: "tnum" 1;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: slashed-zero tabular-nums;
 }
 
 /* No thin fonts on small text. */

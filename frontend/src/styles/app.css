@@ -48,6 +48,20 @@
   gap: 12px;
   margin-left: auto;
 }
+/* Narrow screens: let the command bar wrap instead of clipping its controls. */
+@media (max-width: 720px) {
+  .commandbar {
+    flex-wrap: wrap;
+  }
+  .cmd-right {
+    flex-wrap: wrap;
+    margin-left: 0;
+    width: 100%;
+  }
+  .cmd-right .filter-input {
+    flex: 1 1 auto;
+  }
+}
 
 /* View tabs — classic flat selected/unselected. */
 .tabs {
@@ -344,6 +358,7 @@
 }
 .graph {
   cursor: grab;
+  isolation: isolate; /* fade dimmed nodes/edges as one group, not compounding at overlaps */
 }
 .graph.grabbing {
   cursor: grabbing;
@@ -491,8 +506,7 @@
 }
 .input:focus {
   border-color: var(--accent-hi);
-  outline: none;
-  box-shadow: 0 0 0 2px hsl(var(--h) 80% 60% / 0.25);
+  box-shadow: 0 0 0 2px hsl(var(--h) 80% 60% / 0.25); /* glow + the global dotted focus ring both stay */
 }
 .err {
   color: hsl(var(--h) 60% 36%);

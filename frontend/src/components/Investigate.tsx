@@ -87,6 +87,7 @@ export function Investigate() {
               <option value="process">Processes</option>
               <option value="library">Components</option>
               <option value="cve">Vulnerabilities</option>
+              <option value="memory_address">Memory addresses</option>
               <option value="container">Containers</option>
             </select>
             <button className="btn btn-sm" onClick={() => run(searchEvidence(conn, query, kind || undefined), setResults)}>

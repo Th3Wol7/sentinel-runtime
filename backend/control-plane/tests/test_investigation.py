@@ -18,6 +18,15 @@ def test_mappers_turn_pipeline_output_into_evidence():
     assert ingest.from_components(comps)[0]["key"] == "lodash 4.17.20"
 
 
+def test_memory_addresses_are_indexed_from_event_detail():
+    events = [{"kind": "module_injected", "subject": "10:nginx",
+               "detail": "mapped at 0x7f3c00401000 from /tmp/evil.so", "host": "n1"}]
+    ev = ingest.from_events(events)
+    addrs = [e for e in ev if e["kind"] == "memory_address"]
+    assert len(addrs) == 1 and addrs[0]["key"] == "0x7f3c00401000"
+    assert addrs[0]["data"]["subject"] == "10:nginx"
+
+
 def test_batch_ingest_is_searchable():
     s = Store()
     items = ingest.from_findings([{"distribution": "pyyaml", "version": "5.3", "cve": "CVE-2020-14343"}])
