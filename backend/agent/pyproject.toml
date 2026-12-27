@@ -15,7 +15,7 @@ sentinel-agent = "sentinel_agent.cli:main"
 sentinel-fleet = "sentinel_agent.fleet:main"
 
 [project.optional-dependencies]
-dev = ["pytest>=7"]
+dev = ["pytest>=9.2.0"]
 
 [tool.setuptools]
 packages = ["sentinel_agent"]
