@@ -23,6 +23,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import ldapauth, oidc, totp
+from .ratelimit import LoginLimiter
 from .store import Store, rank
 
 _AGENT_ID = r"(?P<id>[0-9a-f]{16})"
@@ -39,6 +40,7 @@ class _Handler(BaseHTTPRequestHandler):
     enroll_token: str
     allowed_origins: object
     auth: dict  # external auth config (oidc / ldap)
+    limiter: LoginLimiter  # login brute-force throttle
 
     def log_message(self, *args):
         pass
@@ -66,11 +68,13 @@ class _Handler(BaseHTTPRequestHandler):
             return {}
         return json.loads(self.rfile.read(length) or b"{}")
 
-    def _send(self, code: int, payload: dict) -> None:
+    def _send(self, code: int, payload: dict, extra_headers: dict | None = None) -> None:
         data = json.dumps(payload).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
+        for k, v in (extra_headers or {}).items():
+            self.send_header(k, str(v))
         for k, v in self._cors().items():
             self.send_header(k, v)
         self.end_headers()
@@ -114,6 +118,13 @@ class _Handler(BaseHTTPRequestHandler):
         return p
 
     def _login(self) -> None:
+        # Brute-force throttle, keyed by source IP and checked before any
+        # (expensive, timing-revealing) credential verification.
+        source = self.client_address[0]
+        if self.limiter.blocked(source):
+            return self._send(429, {"error": "too many sign-in attempts; try again later"},
+                              extra_headers={"Retry-After": self.limiter.retry_after(source)})
+
         body = self._body()
         username = body.get("username", "")
         password = body.get("password", "")
@@ -127,13 +138,16 @@ class _Handler(BaseHTTPRequestHandler):
             ):
                 role = self.auth.get("ldap_role", "viewer")
         if not role:
+            self.limiter.record_failure(source)
             return self._send(401, {"error": "invalid username or password"})
         if local and self.store.mfa_enabled(username):
             code = body.get("code")
             if not code:
                 return self._send(401, {"error": "a verification code is required", "mfa_required": True})
             if not totp.verify(self.store.get_user(username)["mfa_secret"], code):
+                self.limiter.record_failure(source)  # a wrong code is a failed attempt
                 return self._send(401, {"error": "invalid verification code", "mfa_required": True})
+        self.limiter.reset(source)  # clean slate on success
         token = self.store.create_session(username, role)
         self.store.audit(username, "login", role)  # feeds the incident timeline
         return self._send(200, {"token": token, "username": username, "role": role})
@@ -386,6 +400,7 @@ def make_server(
     tls_key: str | None = None,
     allowed_origins: object = (),
     auth: dict | None = None,
+    limiter: LoginLimiter | None = None,
 ) -> ThreadingHTTPServer:
     handler = type(
         "Handler",
@@ -396,6 +411,7 @@ def make_server(
             "enroll_token": enroll_token,
             "allowed_origins": allowed_origins,
             "auth": auth or {},
+            "limiter": limiter or LoginLimiter(),
         },
     )
     httpd = ThreadingHTTPServer((host, port), handler)

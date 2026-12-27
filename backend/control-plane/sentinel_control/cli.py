@@ -12,6 +12,7 @@ import argparse
 import os
 import secrets
 
+from .ratelimit import LoginLimiter
 from .server import make_server
 from .store import Store
 
@@ -61,7 +62,12 @@ def main(argv: list[str] | None = None) -> int:
         "ldap_allow_insecure": os.environ.get("SENTINEL_LDAP_ALLOW_INSECURE", "").lower() in ("1", "true", "yes"),
     }
 
-    httpd = make_server(store, admin, enroll, args.host, args.port, args.tls_cert, args.tls_key, origins, auth)
+    # Login brute-force throttle (0 failures disables it).
+    limiter = LoginLimiter(
+        max_failures=int(os.environ.get("SENTINEL_LOGIN_MAX_FAILURES", "10")),
+        window=float(os.environ.get("SENTINEL_LOGIN_WINDOW", "900")),
+    )
+    httpd = make_server(store, admin, enroll, args.host, args.port, args.tls_cert, args.tls_key, origins, auth, limiter)
     scheme = "https" if args.tls_cert else "http"
     print(f"control plane listening on {scheme}://{args.host}:{args.port}")
     try:

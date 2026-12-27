@@ -40,7 +40,9 @@ A request authenticates as a principal (username + role) via any of:
 | **Bootstrap token** | `SENTINEL_ADMIN_TOKEN`, always admin, for break-glass |
 
 RBAC: **viewer** reads the fleet; **admin** manages it and accounts. Every admin
-mutation is audited.
+mutation is audited. Login is brute-force throttled per source IP (default: 10
+failed attempts / 15 min → `429 Too Many Requests` with `Retry-After`; tune with
+`SENTINEL_LOGIN_MAX_FAILURES` / `SENTINEL_LOGIN_WINDOW`, `0` to disable).
 
 ```bash
 # local admin to sign in with
