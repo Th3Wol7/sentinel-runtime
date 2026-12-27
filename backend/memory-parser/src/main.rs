@@ -300,14 +300,20 @@ fn json_array(items: &[String]) -> String {
     format!("[{}]", parts.join(","))
 }
 
+fn json_object(pairs: &[(String, String)]) -> String {
+    let parts: Vec<String> = pairs.iter().map(|(k, v)| format!("{}:{}", json_string(k), json_string(v))).collect();
+    format!("{{{}}}", parts.join(","))
+}
+
 fn full_json(pid: &str, source: &str, r: &recover::Recovered) -> String {
     format!(
-        "{{\"pid\":{},\"source\":{},\"python_top_level\":{},\"shared_objects\":{},\"distributions\":{}}}",
+        "{{\"pid\":{},\"source\":{},\"python_top_level\":{},\"shared_objects\":{},\"distributions\":{},\"versions\":{}}}",
         json_string(pid),
         json_string(source),
         json_array(&r.python_top_level),
         json_array(&r.shared_objects),
         json_array(&r.distributions),
+        json_object(&r.versions),
     )
 }
 

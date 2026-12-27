@@ -1,7 +1,6 @@
-import { useRef, useState } from "react";
 import {
   makeStyles, tokens, shorthands,
-  Card, CardHeader, Button, Badge, Spinner, Text, Title1, Title3, Subtitle2, Body1, Caption1, Divider, InfoLabel, MessageBar, MessageBarBody,
+  Card, CardHeader, Button, Badge, Text, Title1, Title3, Subtitle2, Body1, Caption1, Divider, InfoLabel,
 } from "@fluentui/react-components";
 import {
   Memory16Regular, BoxMultiple20Regular, Flowchart20Regular, Share20Regular,
@@ -9,8 +8,9 @@ import {
   Server20Regular, Clock20Regular, Open16Regular, ScanType20Regular,
 } from "@fluentui/react-icons";
 import { Finding, HostContext, urgency } from "../data";
-import { analyzeCapture, loadConn } from "../api";
+import { loadConn } from "../api";
 import { FeedStatus } from "./FeedStatus";
+import { AnalyzeDialog } from "./AnalyzeDialog";
 
 const useStyles = makeStyles({
   hero: { marginBottom: tokens.spacingVerticalXL },
@@ -43,24 +43,6 @@ export function Home({ findings, source, onNavigate, onOpenReport, onLoadSample,
 }) {
   const styles = useStyles();
   const conn = loadConn();
-  const captureRef = useRef<HTMLInputElement>(null);
-  const [analyzing, setAnalyzing] = useState(false);
-  const [note, setNote] = useState<{ intent: "error" | "success"; text: string } | null>(null);
-
-  async function onCapture(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    e.target.value = ""; // allow re-selecting the same file
-    if (!file) return;
-    if (!conn) { setNote({ intent: "error", text: "Sign in on the Fleet screen to analyze a capture on the server." }); return; }
-    setAnalyzing(true); setNote(null);
-    try {
-      const r = await analyzeCapture(conn, file);
-      const f = r.findings as Finding[];
-      onFindings(f, file.name);
-      setNote({ intent: "success", text: `Analyzed ${file.name} (${r.mode}) — recovered the runtime SBOM and found ${f.length} known-vulnerable loaded ${f.length === 1 ? "package" : "packages"}.` });
-    } catch (err) { setNote({ intent: "error", text: (err as Error).message }); }
-    finally { setAnalyzing(false); }
-  }
   const total = findings.length;
   const loaded = findings.filter((f) => f.loaded).length;
   const reachable = findings.filter((f) => f.reachable === true).length;
@@ -150,25 +132,20 @@ export function Home({ findings, source, onNavigate, onOpenReport, onLoadSample,
             <Subtitle2 block>Get your data in</Subtitle2>
             <Caption1 className={styles.dim}>Submit a capture and the platform analyzes it — or load an existing report.</Caption1>
 
-            {note && (
-              <MessageBar intent={note.intent} style={{ marginTop: tokens.spacingVerticalM }}>
-                <MessageBarBody>{note.text}</MessageBarBody>
-              </MessageBar>
-            )}
-
             <div className={styles.intakeCard} style={{ marginTop: tokens.spacingVerticalM }}>
               <ScanType20Regular className={styles.intakeIcon} />
               <div className={styles.grow}>
                 <Text weight="semibold">Analyze a capture</Text>
                 <Body1 block className={styles.dim}>
-                  Upload a memory capture and the server recovers its runtime SBOM and correlates it: a core dump, a
-                  Windows minidump, a <code>/proc</code> maps file, or a captured module snapshot (JSON).
+                  Upload a memory capture and the server recovers its runtime SBOM, versions, and correlates it — a core
+                  dump, a Windows minidump, a <code>/proc</code> maps file, or a snapshot. Add the app source for
+                  reachability, or switch on live feeds.
                 </Body1>
-                <input ref={captureRef} type="file" accept=".json,.dmp,.core,.bin,.map,.maps,.dump" onChange={onCapture} style={{ display: "none" }} />
-                <Button size="small" appearance="primary" icon={analyzing ? <Spinner size="tiny" /> : <ScanType20Regular />}
-                        disabled={analyzing} onClick={() => captureRef.current?.click()} style={{ marginTop: tokens.spacingVerticalS }}>
-                  {analyzing ? "Analyzing…" : "Analyze a capture…"}
-                </Button>
+                <AnalyzeDialog onFindings={onFindings}>
+                  <Button size="small" appearance="primary" icon={<ScanType20Regular />} style={{ marginTop: tokens.spacingVerticalS }}>
+                    Analyze a capture…
+                  </Button>
+                </AnalyzeDialog>
                 {!conn && <Caption1 className={styles.dim} style={{ display: "block", marginTop: tokens.spacingVerticalXS }}>Requires sign-in on the Fleet screen.</Caption1>}
               </div>
             </div>

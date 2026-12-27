@@ -144,11 +144,17 @@ export function healthWord(h: Health): string {
 }
 
 // ---- server-side capture analysis ----
-export type AnalyzeResult = { mode: string; findings: unknown[]; recovered: unknown };
+export type AnalyzeResult = { mode: string; findings: unknown[]; recovered: unknown; reachability?: boolean; online?: boolean };
 
-export async function analyzeCapture(c: Conn, file: File): Promise<AnalyzeResult> {
+export async function analyzeCapture(
+  c: Conn,
+  file: File,
+  opts: { online?: boolean; source?: File | null } = {},
+): Promise<AnalyzeResult> {
   const form = new FormData();
   form.append("file", file);
+  if (opts.online) form.append("online", "1");
+  if (opts.source) form.append("source", opts.source);
   let res: Response;
   try {
     res = await fetch(base(c.server) + "/v1/analyze", {

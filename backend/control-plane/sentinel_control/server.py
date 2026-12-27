@@ -215,13 +215,20 @@ def create_app(
         data = f.read()
         if not data:
             raise ApiError(400, "the uploaded capture is empty")
+        online = request.form.get("online", "").lower() in ("1", "true", "yes")
+        src = request.files.get("source")  # optional app source archive -> reachability
+        src_bytes = src.read() if src else None
         if not _feed_cache:
             _feed_cache.update(analyze.default_feed())
         try:
-            result = analyze.analyze_bytes(data, _feed_cache, filename=f.filename or "")
+            result = analyze.analyze_bytes(
+                data, _feed_cache, filename=f.filename or "", online=online,
+                source=src_bytes, source_name=(src.filename if src else "") or "",
+            )
         except RuntimeError as e:
             raise ApiError(501, f"cannot analyze this capture on the server: {e}")
-        store.audit(p["username"], "analyze", f"{f.filename or 'capture'} ({result['mode']})")
+        store.audit(p["username"], "analyze",
+                    f"{f.filename or 'capture'} ({result['mode']}{', online' if online else ''}{', +source' if src else ''})")
         return jsonify(result)
 
     # ---- incident investigation ----

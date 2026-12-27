@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   FluentProvider, webLightTheme, webDarkTheme, makeStyles, tokens, shorthands,
   Tab, TabList, Button, Input, Caption1, Tooltip, SelectTabEventHandler,
+  Toaster, useToastController, useId, Toast, ToastTitle, ToastBody,
 } from "@fluentui/react-components";
+import { NotifyContext, Notify } from "./toast";
 import {
   GridDots20Regular, ShieldError20Regular, Share20Regular, DocumentTable20Regular,
   Server20Regular, Search20Regular, QuestionCircle20Regular, Clock20Regular,
@@ -75,6 +77,17 @@ export function App() {
   const fileRef = useRef<HTMLInputElement>(null);
   const filterRef = useRef<HTMLInputElement>(null);
 
+  const toasterId = useId("toaster");
+  const { dispatchToast } = useToastController(toasterId);
+  const notify: Notify = ({ title, body, intent = "info" }) =>
+    dispatchToast(
+      <Toast>
+        <ToastTitle>{title}</ToastTitle>
+        {body && <ToastBody>{body}</ToastBody>}
+      </Toast>,
+      { intent },
+    );
+
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme); // keeps the SVG graph in sync
     localStorage.setItem("sentinel.theme", theme);
@@ -111,6 +124,8 @@ export function App() {
 
   return (
     <FluentProvider theme={theme === "dark" ? webDarkTheme : webLightTheme} className={styles.root}>
+      <NotifyContext.Provider value={notify}>
+      <Toaster toasterId={toasterId} position="top-end" />
       <header className={styles.header}>
         <span className={styles.brand}>Sentinel Runtime</span>
         <Caption1 className={styles.sub}>Incident-Response Platform</Caption1>
@@ -165,6 +180,7 @@ export function App() {
           <Caption1><span className={styles.num}>{shown.length}</span> shown · <span className={styles.num}>{reachable}</span> reachable</Caption1>
         )}
       </footer>
+      </NotifyContext.Provider>
     </FluentProvider>
   );
 }

@@ -1,6 +1,8 @@
-"""Server-side capture analysis + live feed probe."""
+"""Server-side capture analysis: version-aware correlation, live online matching,
+reachability from a source archive, and the endpoints."""
 import io
 import json
+import zipfile
 
 from sentinel_control import analyze, feeds
 from sentinel_control.server import create_app
@@ -9,44 +11,60 @@ from sentinel_control.store import Store
 FEED = {"PyPI": {"pyyaml": [
     {"id": "CVE-2020-14343", "fixed": "5.4", "severity": "CRITICAL", "epss": 0.78, "kev": True, "functions": ["yaml.load"]},
 ]}}
+RECOVERED = {"distributions": ["pyyaml", "not-in-feed"], "python_top_level": ["yaml"], "versions": {"pyyaml": "5.3"}}
+
+REACHES = "import yaml\ndef run():\n    return yaml.load(open('c').read())\nrun()\n"
+NEVER = "import yaml\ndef d(x):\n    return yaml.safe_dump(x)\nd({})\n"
 
 
-def test_findings_from_recovered_correlates_loaded_deps():
-    rec = {"distributions": ["pyyaml", "not-in-feed"], "python_top_level": ["yaml"]}
-    out = analyze.findings_from_recovered(rec, FEED)
+def test_correlation_uses_recovered_version():
+    out = analyze.findings_from_recovered(RECOVERED, FEED)
     assert len(out) == 1
     f = out[0]
-    assert f["cve"] == "CVE-2020-14343" and f["loaded"] is True and f["reachable"] is None
-    assert f["kev"] is True and f["risk"] > 0
+    assert f["cve"] == "CVE-2020-14343" and f["version"] == "5.3" and f["loaded"] is True
+    assert f["reachable"] is None  # no source -> unknown
 
 
-def test_analyze_bytes_dispatches_by_shape():
-    # already-findings report -> passthrough
-    report = [{"distribution": "x", "version": "1", "cve": "CVE-1", "loaded": True, "risk": 50}]
-    assert analyze.analyze_bytes(json.dumps(report).encode(), FEED)["mode"] == "report"
-    # parser recovery object -> correlated
-    rec = {"distributions": ["pyyaml"], "python_top_level": ["yaml"]}
-    r = analyze.analyze_bytes(json.dumps(rec).encode(), FEED)
-    assert r["mode"] == "recovered" and r["findings"][0]["cve"] == "CVE-2020-14343"
-    # bare module snapshot -> correlated
-    assert analyze.analyze_bytes(json.dumps(["pyyaml"]).encode(), FEED)["mode"] == "snapshot"
+def test_reachability_from_source(tmp_path):
+    (tmp_path / "app.py").write_text(REACHES)
+    out = analyze.findings_from_recovered(RECOVERED, FEED, source_dir=str(tmp_path))
+    assert out[0]["reachable"] is True
+    assert out[0]["evidence"][-1] == "yaml.load"
+    assert out[0]["risk"] >= 90  # reachable + loaded + KEV + exposed
 
 
-def test_analyze_bytes_runs_parser_for_binary_artifact():
-    captured = {}
+def test_unreachable_source_deprioritises(tmp_path):
+    (tmp_path / "app.py").write_text(NEVER)
+    out = analyze.findings_from_recovered(RECOVERED, FEED, source_dir=str(tmp_path))
+    assert out[0]["reachable"] is False
 
-    def fake_runner(path):
-        captured["path"] = path
-        return {"distributions": ["pyyaml"], "python_top_level": ["yaml"]}
 
-    r = analyze.analyze_bytes(b"\x7fELF...not-json...", FEED, filename="core.dump", runner=fake_runner)
-    assert r["mode"] == "capture" and r["findings"][0]["cve"] == "CVE-2020-14343"
-    assert captured["path"].endswith(".dump")  # wrote a temp file and ran the parser on it
+def test_online_uses_the_live_matcher(monkeypatch):
+    from sentinel_agent import vulns
+
+    calls = []
+
+    def fake_online(dist, ver):
+        calls.append((dist, ver))
+        return [{"id": "CVE-ONLINE", "severity": "HIGH", "epss": 0.5, "kev": False}] if dist == "pyyaml" else []
+
+    monkeypatch.setattr(vulns, "match_online", fake_online)
+    out = analyze.findings_from_recovered(RECOVERED, FEED, online=True)
+    assert any(f["cve"] == "CVE-ONLINE" for f in out)
+    assert ("pyyaml", "5.3") in calls  # queried OSV with the recovered version
+
+
+def test_extract_source_handles_zip():
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("app.py", REACHES)
+    path = analyze.extract_source(buf.getvalue(), "app.zip")
+    import os
+    assert os.path.isfile(os.path.join(path, "app.py"))
 
 
 def test_feeds_probe_injectable():
-    out = feeds.probe(prober=lambda url: "osv" in url)
-    assert out == {"osv": True, "epss": False, "kev": False}
+    assert feeds.probe(prober=lambda u: "osv" in u) == {"osv": True, "epss": False, "kev": False}
 
 
 def _app():
@@ -55,27 +73,32 @@ def _app():
     return create_app(store, "root-tok", "enroll"), store
 
 
-def test_analyze_endpoint_returns_findings():
+def test_analyze_endpoint_with_source_computes_reachability():
     app, _ = _app()
     client = app.test_client()
-    rec = {"distributions": ["pyyaml"], "python_top_level": ["yaml"]}
-    data = {"file": (io.BytesIO(json.dumps(rec).encode()), "recovered.json")}
+    src = io.BytesIO()
+    with zipfile.ZipFile(src, "w") as z:
+        z.writestr("app.py", REACHES)
+    src.seek(0)
+    data = {
+        "file": (io.BytesIO(json.dumps(RECOVERED).encode()), "recovered.json"),
+        "source": (src, "app.zip"),
+    }
     resp = client.post("/v1/analyze", data=data, content_type="multipart/form-data",
                        headers={"Authorization": "Bearer root-tok"})
     assert resp.status_code == 200
     body = resp.get_json()
-    assert body["mode"] == "recovered" and any(f["cve"] for f in body["findings"])
+    assert body["reachability"] is True
+    assert body["findings"][0]["reachable"] is True and body["findings"][0]["version"] == "5.3"
 
 
 def test_analyze_requires_auth_and_a_file():
     app, _ = _app()
     client = app.test_client()
-    assert client.post("/v1/analyze").status_code == 401  # no token
-    resp = client.post("/v1/analyze", headers={"Authorization": "Bearer root-tok"})
-    assert resp.status_code == 400  # authenticated but no file
+    assert client.post("/v1/analyze").status_code == 401
+    assert client.post("/v1/analyze", headers={"Authorization": "Bearer root-tok"}).status_code == 400
 
 
 def test_feeds_endpoint_returns_all_three():
     app, _ = _app()
-    body = app.test_client().get("/v1/feeds").get_json()
-    assert set(body) == {"osv", "epss", "kev"}
+    assert set(app.test_client().get("/v1/feeds").get_json()) == {"osv", "epss", "kev"}

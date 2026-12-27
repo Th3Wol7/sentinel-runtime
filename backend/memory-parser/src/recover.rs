@@ -8,13 +8,15 @@
 //! - `distributions`: package names seen via `*.dist-info` / `*.egg-info`
 //!   metadata (installed, not necessarily loaded).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Default, PartialEq)]
 pub struct Recovered {
     pub shared_objects: Vec<String>,
     pub distributions: Vec<String>,
     pub python_top_level: Vec<String>,
+    /// distribution -> version, recovered from the `name-version.dist-info` dir.
+    pub versions: Vec<(String, String)>,
 }
 
 fn basename(p: &str) -> &str {
@@ -35,21 +37,27 @@ fn after_site_packages(p: &str) -> Option<&str> {
     None
 }
 
-/// `foo-1.2.3` -> `foo`. The version segment starts with a digit; package names
-/// may themselves contain `-`, so only strip a trailing numeric-leading part.
-fn strip_version(name: &str) -> &str {
+/// `foo-1.2.3` -> ("foo", Some("1.2.3")). The version segment starts with a
+/// digit; package names may themselves contain `-`, so only split a trailing
+/// numeric-leading part.
+fn split_name_version(name: &str) -> (&str, Option<&str>) {
     if let Some((left, right)) = name.rsplit_once('-') {
         if right.chars().next().is_some_and(|c| c.is_ascii_digit()) {
-            return left;
+            return (left, Some(right));
         }
     }
-    name
+    (name, None)
+}
+
+fn strip_version(name: &str) -> &str {
+    split_name_version(name).0
 }
 
 pub fn recover(paths: &[String]) -> Recovered {
     let mut sos = BTreeSet::new();
     let mut dists = BTreeSet::new();
     let mut tops = BTreeSet::new();
+    let mut versions: BTreeMap<String, String> = BTreeMap::new();
 
     for p in paths {
         if is_shared_object(p) {
@@ -64,7 +72,11 @@ pub fn recover(paths: &[String]) -> Recovered {
                 .strip_suffix(".dist-info")
                 .or_else(|| seg.strip_suffix(".egg-info"))
             {
-                dists.insert(strip_version(name).to_string());
+                let (base, ver) = split_name_version(name);
+                dists.insert(base.to_string());
+                if let Some(v) = ver {
+                    versions.insert(base.to_string(), v.to_string());
+                }
             } else if seg != "__pycache__" {
                 // package dir ("numpy") or single-file module ("six.py",
                 // "_cffi_backend.cpython-311-...so") -> top-level import name.
@@ -80,6 +92,7 @@ pub fn recover(paths: &[String]) -> Recovered {
         shared_objects: sos.into_iter().collect(),
         distributions: dists.into_iter().collect(),
         python_top_level: tops.into_iter().collect(),
+        versions: versions.into_iter().collect(),
     }
 }
 
@@ -129,6 +142,12 @@ mod tests {
     fn distinfo_yields_distribution_with_version_stripped() {
         let r = recover(&paths());
         assert_eq!(r.distributions, vec!["PyYAML".to_string()]);
+    }
+
+    #[test]
+    fn distinfo_recovers_the_version() {
+        let r = recover(&paths());
+        assert_eq!(r.versions, vec![("PyYAML".to_string(), "6.0".to_string())]);
     }
 
     #[test]
