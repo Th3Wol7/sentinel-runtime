@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-PKGS=(agent reachability orchestrator vulnintel graph-engine timeline reporting runtimes assistant control-plane)
+PKGS=(agent reachability orchestrator vulnintel graph-engine timeline reporting runtimes assistant control-plane mcp-server)
 echo "Installing Python packages (editable)…"
 pip install $(printf -- '-e ./backend/%s ' "${PKGS[@]}") pytest
 

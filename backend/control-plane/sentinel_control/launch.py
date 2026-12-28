@@ -14,6 +14,7 @@ import argparse
 import json
 import os
 import secrets
+import shutil
 import webbrowser
 from pathlib import Path
 
@@ -29,7 +30,7 @@ BANNER = """
   Sign in         :  {user}  /  {pw}
   State directory :  {dir}
 {dash_note}
-  Press Ctrl+C to stop.
+{tools_note}  Press Ctrl+C to stop.
 """
 
 
@@ -50,6 +51,20 @@ def _load_or_create_config(data_dir: Path) -> dict:
     except OSError:
         pass
     return cfg
+
+
+def _preflight() -> str:
+    """Tell the user up front what optional pieces are missing, instead of a
+    silent failure later. Nothing here blocks startup — the dashboard and
+    report analysis work without any of it."""
+    notes = []
+    if not shutil.which("sentinel-memory-parser"):
+        notes.append(
+            "  NOTE: raw core/minidump parsing needs the memory-parser binary — build it with\n"
+            "        cargo build --release --manifest-path backend/memory-parser/Cargo.toml\n"
+            "        (analyzing already-generated reports works without it).\n"
+        )
+    return "".join(notes)
 
 
 def _find_dashboard() -> str | None:
@@ -103,7 +118,7 @@ def main(argv: list[str] | None = None) -> int:
         limiter=LoginLimiter(),
     )
     print(BANNER.format(url=url, user=cfg["admin_user"], pw=cfg["admin_password"],
-                        dir=data_dir.resolve(), dash_note=dash_note), flush=True)
+                        dir=data_dir.resolve(), dash_note=dash_note, tools_note=_preflight()), flush=True)
     if dashboard and not args.no_browser:
         try:
             webbrowser.open(url)

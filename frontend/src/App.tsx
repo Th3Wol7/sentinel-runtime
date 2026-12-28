@@ -87,10 +87,10 @@ const NAV_FOOT: NavItem[] = [
 
 export function App() {
   const [view, setView] = useState<View>("overview");
-  const [findings, setFindings] = useState<Finding[]>(SAMPLE);
-  const [recovered, setRecovered] = useState<Recovered>(SAMPLE_RECOVERED);
+  const [findings, setFindings] = useState<Finding[]>([]);
+  const [recovered, setRecovered] = useState<Recovered>(null);
   const [active, setActive] = useState<string | null>(null);
-  const [source, setSource] = useState("Sample data");
+  const [source, setSource] = useState("No data");
   const [theme, setTheme] = useState(() => localStorage.getItem("sentinel.theme") || "dark");
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem("sentinel.rail") === "1");
   const [analyzeOpen, setAnalyzeOpen] = useState(false);
@@ -201,7 +201,7 @@ export function App() {
           </main>
 
           <footer className="statusbar">
-            <span className="status-dot">Connected to {source}</span>
+            <span className="status-dot">{findings.length ? `Connected to ${source}` : "No data loaded"}</span>
             {showCounts && (
               <span className="status-right">
                 <span><span className="num">{findings.length}</span> findings</span>

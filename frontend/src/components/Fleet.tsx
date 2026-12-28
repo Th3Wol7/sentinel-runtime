@@ -106,6 +106,7 @@ export function Fleet() {
             </Field>
           )}
           <Button appearance="primary" onClick={signIn}>Sign in</Button>
+          <Caption1 className={styles.dim}>First time? Sign in as <strong>admin</strong> with the password <code>sentinel-up</code> printed in your terminal (also in <code>sentinel-data/config.json</code>). See Help - Sign in &amp; credentials.</Caption1>
           {error && <MessageBar intent="error"><MessageBarBody>{error}</MessageBarBody></MessageBar>}
         </div>
       </Card>

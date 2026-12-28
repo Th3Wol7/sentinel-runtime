@@ -37,13 +37,14 @@ const TASKS: Task[] = [
     steps: ["On Home, read the posture and Fix these first.", "In Vulnerabilities, select a finding for its full risk breakdown.", "Open Reports for an executive summary or technical list; download as text, CSV, or JSON."] },
 ];
 
-const CAPABILITIES: [string, string][] = [
-  ["Memory Forensics", "Recover what a process actually loaded - live /proc, an ELF core, or a Windows minidump - not a manifest."],
-  ["Runtime SBOM", "A bill of materials from the loaded set, not the installed set."],
-  ["Reachability Analysis", "Whether a vulnerability's function is reachable from an entry point - static call graph plus runtime traces."],
-  ["Attack Graphs", "A visual map from the application through each component and vulnerability to the affected code."],
-  ["Container Awareness", "Resolve the container and pod, and fold host exposure into the score."],
-  ["Exploit Prediction", "EPSS likelihood plus the CISA KEV catalog - what's actually being weaponised."],
+// [capability, what it does, where in the UI you use it]
+const CAPABILITIES: [string, string, string][] = [
+  ["Memory Forensics", "Recover what a process actually loaded - live /proc, an ELF core, or a Windows minidump - not a manifest. Flags injected code, RWX pages and reflective loads, and fuses a compromise verdict.", "Forensics -> Memory Forensics. Analyze a capture, then read the anomalies, IOC/signature hits and the verdict chain."],
+  ["Runtime SBOM", "A bill of materials from the loaded set, not the installed set.", "Forensics -> Runtime SBOM. Each component links to its findings; click one to jump to the CVE."],
+  ["Reachability Analysis", "Whether a vulnerability's function is reachable from an entry point - static call graph plus runtime traces.", "Risk -> Reachability. 'Reachable' findings are what to fix first."],
+  ["Attack Graphs", "A visual map from the application through each component and vulnerability to the affected code.", "Infrastructure -> Attack Graph. Select a finding to highlight its path."],
+  ["Container Awareness", "Resolve the container and pod, and fold host exposure into the score.", "Infrastructure -> Container Awareness; the host context also shows on Home."],
+  ["Exploit Prediction", "EPSS likelihood plus the CISA KEV catalog - what's actually being weaponised.", "Risk -> Exploit Prediction, and the Known-exploited count on Home."],
 ];
 const RISK_FACTORS: [string, string][] = [
   ["Severity", "+40 critical · +30 high · +15 medium · +5 low"], ["Loaded into memory", "+30"],
@@ -66,8 +67,8 @@ const TERMS: [string, string][] = [
 ];
 
 const SECTIONS: [string, string][] = [
-  ["overview", "Overview"], ["start", "Get started"], ["tasks", "How-to tasks"],
-  ["capabilities", "Capabilities"], ["risk", "Risk model"], ["faq", "FAQ"], ["glossary", "Glossary"],
+  ["overview", "Overview"], ["start", "Get started"], ["signin", "Sign in & credentials"], ["tasks", "How-to tasks"],
+  ["capabilities", "Capabilities"], ["integration", "AI integration"], ["risk", "Risk model"], ["faq", "FAQ"], ["glossary", "Glossary"],
 ];
 
 export function Help() {
@@ -107,6 +108,33 @@ sentinel-up                 # http://127.0.0.1:8787</code>
             </Card>
           )}
 
+          {section === "signin" && (
+            <Card>
+              <Title3 block>Sign in & credentials</Title3>
+              <Body1 block className={styles.p} style={{ marginTop: tokens.spacingVerticalM }}>
+                Fleet and Administration need an operator account. You do not create one by hand - <code>sentinel-up</code> generates
+                it on first start.
+              </Body1>
+              <Subtitle2 className={styles.h} block>Your first login</Subtitle2>
+              <Body1 block className={styles.p}>
+                Username <strong>admin</strong>. The password is generated once and <strong>printed in the terminal</strong> where you
+                ran <code>sentinel-up</code>, and saved to <code>sentinel-data/config.json</code> (the <code>admin_password</code> field).
+                On the Fleet screen the control plane address is already filled in - just enter admin and that password.
+              </Body1>
+              <Subtitle2 className={styles.h} block>Change or reset it</Subtitle2>
+              <ol className={styles.ol}>
+                <li className={styles.li}><Body1>From the app: <strong>Administration -&gt; Operators</strong> to reset the password, add teammates (viewer or admin), or remove accounts.</Body1></li>
+                <li className={styles.li}><Body1>Fresh start: stop the server, delete <code>sentinel-data/config.json</code>, and run <code>sentinel-up</code> again to mint new credentials.</Body1></li>
+                <li className={styles.li}><Body1>Docker / Compose: set <code>SENTINEL_ADMIN_PASSWORD</code> before the first start.</Body1></li>
+              </ol>
+              <Subtitle2 className={styles.h} block>Teammates & automation</Subtitle2>
+              <Body1 block className={styles.p}>
+                Admins add operators under Administration; scripts and CI use long-lived <strong>API keys</strong> (Administration -&gt; API keys),
+                shown once on creation. Protect your own account with <strong>two-factor</strong> under Administration -&gt; Two-factor.
+              </Body1>
+            </Card>
+          )}
+
           {section === "tasks" && (
             <Card>
               <Title3 block>How-to tasks</Title3>
@@ -125,9 +153,38 @@ sentinel-up                 # http://127.0.0.1:8787</code>
           {section === "capabilities" && (
             <Card>
               <Title3 block>The six capabilities</Title3>
-              {CAPABILITIES.map(([name, desc]) => (
-                <div key={name}><Subtitle2 className={styles.h} block>{name}</Subtitle2><Body1 block className={styles.p}>{desc}</Body1></div>
+              <Caption1 className={styles.dim}>What each does and where to use it in this dashboard.</Caption1>
+              {CAPABILITIES.map(([name, desc, where]) => (
+                <div key={name}>
+                  <Subtitle2 className={styles.h} block>{name}</Subtitle2>
+                  <Body1 block className={styles.p}>{desc}</Body1>
+                  <Caption1 block className={styles.dim} style={{ marginBottom: tokens.spacingVerticalM }}><strong>In the UI:</strong> {where}</Caption1>
+                </div>
               ))}
+            </Card>
+          )}
+
+          {section === "integration" && (
+            <Card>
+              <Title3 block>Use Sentinel as an AI skill</Title3>
+              <Body1 block className={styles.p} style={{ marginTop: tokens.spacingVerticalM }}>
+                Sentinel ships an <strong>MCP server</strong> (<code>sentinel-mcp</code>) that exposes its analysis as tools any
+                MCP-capable AI client can call - <code>analyze_runtime_risk</code> (rank a workload's vulnerabilities) and
+                <code> generate_report</code>. MCP is a vendor-neutral standard, so one server works across Claude, OpenAI
+                Codex / ChatGPT, Google Antigravity, and other MCP clients.
+              </Body1>
+              <Subtitle2 className={styles.h} block>Install the server</Subtitle2>
+              <code className={styles.cli}>pip install ./backend/agent ./backend/reachability \
+            ./backend/orchestrator ./backend/reporting ./backend/mcp-server
+sentinel-mcp            # your AI client launches this for you</code>
+              <Subtitle2 className={styles.h} block>Add it to a client</Subtitle2>
+              <ol className={styles.ol}>
+                <li className={styles.li}><Body1><strong>Claude Code:</strong> <code>/plugin marketplace add Th3Wol7/sentinel-runtime</code> then <code>/plugin install sentinel-runtime@th3wol7</code>.</Body1></li>
+                <li className={styles.li}><Body1><strong>Claude Desktop / Antigravity / other MCP clients:</strong> add the server block from <code>plugin/mcp.json</code>.</Body1></li>
+                <li className={styles.li}><Body1><strong>OpenAI Codex CLI:</strong> append <code>plugin/openai/codex-config.toml</code> to <code>~/.codex/config.toml</code>.</Body1></li>
+                <li className={styles.li}><Body1><strong>ChatGPT connectors:</strong> expose <code>sentinel-mcp</code> over a remote endpoint, then add it as a connector.</Body1></li>
+              </ol>
+              <Body1 block className={styles.dim}>Full install and marketplace-submission guide: <code>plugin/README.md</code> in the repository.</Body1>
             </Card>
           )}
 

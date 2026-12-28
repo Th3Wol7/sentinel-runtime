@@ -28,3 +28,9 @@ plugins.discover()                    # every installed entry point
 
 This surfaces dynamically-loaded extensions (framework plugins, CLI entry
 points) a static dependency list would miss.
+
+## Use Sentinel inside an AI client (MCP)
+Sentinel ships an MCP server (`sentinel-mcp`, in [`backend/mcp-server`](../backend/mcp-server))
+that exposes `analyze_runtime_risk` and `generate_report` to any MCP-capable
+client — Claude, OpenAI Codex/ChatGPT, Google Antigravity, and others. Install
+and marketplace-submission steps are in [`plugin/`](../plugin).

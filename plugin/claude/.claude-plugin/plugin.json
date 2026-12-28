@@ -1,0 +1,15 @@
+{
+  "name": "sentinel-runtime",
+  "version": "0.1.0",
+  "description": "Rank a workload's vulnerabilities by runtime risk — what loaded, what is reachable, what is exploitable — and render reports.",
+  "author": { "name": "Th3Wol7" },
+  "homepage": "https://github.com/Th3Wol7/sentinel-runtime",
+  "license": "Apache-2.0",
+  "keywords": ["security", "sbom", "vulnerability", "memory-forensics", "incident-response"],
+  "mcpServers": {
+    "sentinel-runtime": {
+      "command": "sentinel-mcp",
+      "args": []
+    }
+  }
+}

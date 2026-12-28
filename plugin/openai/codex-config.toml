@@ -1,0 +1,7 @@
+# OpenAI Codex CLI — register Sentinel Runtime as an MCP tool server.
+# Append this block to ~/.codex/config.toml, then restart Codex.
+# `sentinel-mcp` must be on PATH (pip install ./backend/mcp-server and siblings).
+
+[mcp_servers.sentinel-runtime]
+command = "sentinel-mcp"
+args = []

@@ -1,0 +1,11 @@
+{
+  "name": "th3wol7",
+  "owner": { "name": "Th3Wol7" },
+  "plugins": [
+    {
+      "name": "sentinel-runtime",
+      "source": "./plugin/claude",
+      "description": "Runtime software supply-chain intelligence: analyze a workload and rank its vulnerabilities by what actually loaded, is reachable, and is exploitable."
+    }
+  ]
+}
