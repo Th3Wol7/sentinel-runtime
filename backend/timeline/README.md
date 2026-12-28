@@ -1,12 +1,12 @@
-# timeline — incident timeline reconstruction
+# timeline: incident timeline reconstruction
 
 Reconstructs a chronological sequence of typed events during an incident from
 two sources, merged and time-ordered:
 
-- **Host events** — by diffing two process-state snapshots: `process_created`,
+- **Host events**, by diffing two process-state snapshots: `process_created`,
   `process_terminated`, `library_loaded`, `module_injected`, `file_opened`,
   `network_connection`, and `privilege_escalation` (euid → 0).
-- **Control-plane events** — from the audit log: `user_login` and
+- **Control-plane events**, from the audit log: `user_login` and
   `privilege_escalation` (an admin session).
 
 ## Use
@@ -40,5 +40,5 @@ pytest -q   # 6: all host event kinds from a snapshot diff, injected-vs-loaded,
   other users' processes.
 - `module_injected` is a heuristic (mapped, file-less executable regions:
   `(deleted)`, `memfd:`, anonymous). Confirm with the memory-parser.
-- Host-event timestamps are the snapshot time, not the exact moment — resolution
+- Host-event timestamps are the snapshot time, not the exact moment, resolution
   is the snapshot interval. Tighter timing needs eBPF/auditd, out of scope here.

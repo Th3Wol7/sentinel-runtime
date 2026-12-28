@@ -1,7 +1,7 @@
-# graph-engine — Runtime Attack Graph
+# graph-engine: Runtime Attack Graph
 
 Turns orchestrator findings into an attack graph and exports it for Neo4j
-(Cypher) or the dashboard (JSON). No database required to *build* the graph —
+(Cypher) or the dashboard (JSON). No database required to *build* the graph;
 the Cypher imports into Neo4j when you want the interactive view.
 
 ## Model
@@ -14,7 +14,7 @@ the Cypher imports into Neo4j when you want the interactive view.
 The **REACHES** edge is the exploit path: it exists only for a vulnerable
 function the app can actually reach (reachability/runtime verdict from the
 orchestrator). With `context=`, optional `Process` / `Port` / `CloudInstance`
-nodes extend the chain toward the attack surface — added only when that host
+nodes extend the chain toward the attack surface, added only when that host
 data is supplied, never faked.
 
 ## Use

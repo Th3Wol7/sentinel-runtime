@@ -2,7 +2,7 @@
 
 Measured on the project's own CI/dev machines. Reproduce with the commands shown.
 
-## Memory parser — scale (the headline result)
+## Memory parser, scale (the headline result)
 Streaming the ELF header + `NT_FILE` note instead of loading the file makes
 `--core` **constant cost regardless of core size**.
 
@@ -14,7 +14,7 @@ Streaming the ELF header + `NT_FILE` note instead of loading the file makes
 # build a valid 8GB sparse core with a small note, then:
 /usr/bin/time -v sentinel-memory-parser --core big.core --format json
 ```
-So 32–64 GB cores are the same ~2 MB / instant for `NT_FILE` recovery. `--scan-memory`
+So 32 to 64 GB cores are the same ~2 MB / instant for `NT_FILE` recovery. `--scan-memory`
 streams `PT_LOAD` in 1 MB chunks (flat memory) and parallelizes with `--threads`.
 
 ## Test coverage (correctness over time)
@@ -31,6 +31,6 @@ Every component ships tests that run on every push (CI, all green):
 
 ## False-positive reduction (the product thesis)
 On the bundled sample, the same `pyyaml` CVE scores **100** when the vulnerable
-`yaml.load` is reachable and **69.4** when loaded-but-unreachable — a 30-point
+`yaml.load` is reachable and **69.4** when loaded-but-unreachable, a 30-point
 reachability-driven re-rank. Host context (internet-exposed/root/privileged) and
 business criticality shift it further.

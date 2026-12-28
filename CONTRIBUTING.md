@@ -7,7 +7,7 @@ Thanks for helping improve Sentinel Runtime.
   covered and the full pipeline passes.
 - Prefer the **standard library**; add a dependency only when it genuinely earns
   its place (and never for a few lines).
-- Keep the change small and focused — finish every part it touches (callers,
+- Keep the change small and focused, finish every part it touches (callers,
   tests, docs), nothing speculative.
 
 ## Repository layout
@@ -41,5 +41,5 @@ Per component: `cd backend/<name> && pytest -q`;
 - TypeScript: the project's design tokens in `frontend/src/styles`.
 
 ## Reporting bugs / requesting features
-Use the issue templates. Security issues: see [SECURITY.md](SECURITY.md) — do not
+Use the issue templates. Security issues: see [SECURITY.md](SECURITY.md), do not
 open a public issue.

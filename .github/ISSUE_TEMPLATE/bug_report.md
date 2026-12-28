@@ -25,4 +25,4 @@ labels: bug
 paste relevant output
 ```
 
-> For security vulnerabilities, do NOT file a public issue — see SECURITY.md.
+> For security vulnerabilities, do NOT file a public issue, see SECURITY.md.

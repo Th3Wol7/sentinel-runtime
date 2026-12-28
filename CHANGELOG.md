@@ -15,8 +15,16 @@ All notable changes to this project are documented here. The format is based on
 - **Analysis:** static + runtime reachability, reflection/API-endpoint detection,
   multi-ecosystem CVE correlation with EPSS/KEV/advisories/PoC/maturity, runtime
   risk engine with host context and business criticality.
+- **Forensics:** memory anomaly detection (injected/RWX executable memory,
+  reflective loads, suspicious backing), IOC and signature scanning (optional
+  yara-x engine), module integrity against a known-good SHA-256 set,
+  relocation-aware inline-hook detection (ELF cores, PE minidumps), Volatility 3
+  evidence normalization, and a confidence-scored compromise verdict with an
+  evidence chain.
 - **Platform:** control plane (enrollment, RBAC, MFA, API keys, LDAP/OIDC, audit,
   session refresh), agent fleet, incident investigation (search + notes),
   evidence-grounded AI assistant, attack graph, timeline, reporting.
-- **UX/Deploy:** React dashboard (analysis, fleet, investigate), Docker images,
-  Docker Compose, Helm chart (kind-verified: PVC durability, upgrade, ingress).
+- **UX/Deploy:** React + Fluent UI dashboard (left-rail navigation, dark-first
+  design, cross-entity search, sortable/expandable grids, process-tree timeline,
+  Memory Forensics compromise view), Docker images, Docker Compose, Helm chart
+  (kind-verified: PVC durability, upgrade, ingress).

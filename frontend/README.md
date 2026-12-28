@@ -1,50 +1,57 @@
-# dashboard — React Investigation UI
+# dashboard (React)
 
-Visualizes the attack graph and risk-ranked findings from the orchestrator.
-Vite + React + TypeScript, no UI framework — hand-written design system.
+The investigation UI for Sentinel Runtime. Built on Microsoft Fluent UI with a
+custom cybersecurity design language: a left navigation rail, a dark-first theme,
+a restrained cyan accent, and semantic severity colors. Vite, React, TypeScript.
 
 ## Run
 
 ```bash
 npm install
-npm run dev       # http://localhost:5173
-npm run build     # type-check + production build to dist/
+npm run dev     # http://localhost:5173
+npm run build   # type-check and production build to dist/
 ```
 
-## Views
+## Layout
 
-- **Analysis** — renders a bundled sample with zero backend, or **Open report**
-  loads `sentinel-orchestrate --json`. Fast filter (press `/`) with saved views;
-  the graph **scroll-zooms and drag-pans**. Select a vulnerability to trace its
-  path; the exploit-path edge is drawn only for reachable ones. Keyboard: `1`/`2`/`3`
-  switch tabs.
-- **Investigate** — search the evidence index (processes / components /
-  vulnerabilities / containers), add case notes, and ask the **AI assistant**
-  (answers grounded in case evidence with citations; the LLM key stays
-  server-side). Uses the Fleet sign-in.
-- **Fleet** — signs in to the [control plane](../backend/control-plane) with a
-  username + password. Lists enrolled agents with health, version, last-seen,
-  and their latest reported scan; polls every 5s. **Admins** can request an
-  upgrade, remove an agent, and add operators (set a username/password/role);
-  **viewers** get a read-only view. Same-origin behind the Ingress (no CORS), or
-  cross-origin with `SENTINEL_CORS_ORIGINS` set.
+A left rail groups the modules (Overview, Risk, Forensics, Infrastructure,
+Investigate, Fleet) with Admin and Help in the footer. The top bar carries the
+breadcrumb, a global search, the primary Analyze action, and the theme toggle.
+Route modules are code-split and load on first navigation.
+
+## Modules
+
+- Overview: an operational posture band (severity distribution, key counts) and
+  the findings to fix first.
+- Vulnerabilities: a master-detail grid with Known-exploited, Reachable, and
+  Loaded facets, and a full risk-factor breakdown per CVE.
+- Reachability, Runtime SBOM, Exploit Prediction: contextual lenses over the same
+  findings, with sortable and expandable tables.
+- Attack Graph: an interactive canvas from the application through components and
+  vulnerabilities to the affected code. Scroll to zoom, drag to pan, click a
+  component to collapse its branch.
+- Memory Forensics: recovered capture artifacts plus the compromise assessment
+  (verdict, confidence, evidence chain, anomalies) from the parser and orchestrator.
+- Container Awareness: the workload's container, pod, and host posture.
+- Timeline: a reconstructed event timeline with a Process tree view derived from
+  process-creation events.
+- Case and Evidence: search the evidence index, keep case notes, ask the grounded
+  assistant, and export a case to Markdown.
+- Reports: executive and technical reports, exportable as text, CSV, or JSON.
+- Fleet: sign in to the control plane, manage enrolled agents, operators, and keys.
+
+## Global search
+
+The top-bar search (press `/`) is cross-entity: a term surfaces matching
+vulnerabilities, components, affected code, and hosts or containers from the
+loaded findings, and selecting a result navigates to it.
 
 ## Design
 
-Styled as a standard mid-2010s Microsoft desktop forensic tool (think MMC /
-Event Viewer): light Segoe UI chrome, blue accent bar, a command bar, a column
-list view, a relationship pane, and a status bar. Tokens in
-[`src/styles/tokens.css`](src/styles/tokens.css):
-
-- **Plain language only** — no code, identifiers, JSON, or CLI jargon anywhere
-  in the UI. Routine names are humanized; statuses read as sentences
-  ("Active in memory", "The affected code runs during normal operation").
-- Single hue (212): neutral grays + one Windows-blue accent. Severity is shown
-  in words and a same-hue swatch, never a second colour.
-- Tabular numerals; no thin weights on small text; buttons never wrap.
-- `100svh` so mobile chrome doesn't jank; `overflow-x: hidden` + a responsive
-  list reflow so nothing scrolls sideways or clips; classic dotted focus ring,
-  always present. Motion is minimal and respects `prefers-reduced-motion`.
-
-Open Graph / Twitter meta and a preview image live in
-[`index.html`](index.html) and [`public/preview.svg`](public/preview.svg).
+Fluent UI v9 is the component foundation. A custom brand ramp and a re-tinted
+neutral ramp in [`src/styles/theme.ts`](src/styles/theme.ts) give every Fluent
+component the product's slate-and-cyan identity rather than the default Fluent
+blue; CSS custom properties in [`src/styles/tokens.css`](src/styles/tokens.css)
+drive the shell and the SVG views. Severity and system health use dedicated
+semantic colors. Dark is the default; a light theme is available from the top bar.
+Motion is minimal and respects `prefers-reduced-motion`.

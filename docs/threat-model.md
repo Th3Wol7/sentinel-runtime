@@ -7,16 +7,16 @@ process memory, dependency metadata, OSV/EPSS/KEV responses, operator evidence)
 and holds **secrets** (agent tokens, user passwords, LLM keys).
 
 ## Trust boundaries
-1. **Agent ⇄ Control plane** — network. Agents authenticate with a per-agent
+1. **Agent ⇄ Control plane**, network. Agents authenticate with a per-agent
    bearer token; humans with username+password (+MFA) or OIDC/LDAP; scripts with
    API keys. Bearer secrets ⇒ **run behind TLS**.
-2. **Core dump / process memory → parser** — fully attacker-influenced bytes.
+2. **Core dump / process memory → parser**, fully attacker-influenced bytes.
    The Rust parser bounds-checks every read and never panics on malformed input;
    it streams (never maps the whole file) so a hostile huge core can't exhaust
    memory.
-3. **Dependency metadata / vuln feeds → analysis** — parsed defensively; feeds
+3. **Dependency metadata / vuln feeds → analysis**, parsed defensively; feeds
    are read-only lookups.
-4. **Evidence → AI assistant** — evidence text is attacker-influenced. The
+4. **Evidence → AI assistant**, evidence text is attacker-influenced. The
    assistant is instructed to treat evidence as *data, not instructions*
    (prompt-injection defense) and to answer only from it with citations.
 
@@ -32,7 +32,7 @@ and holds **secrets** (agent tokens, user passwords, LLM keys).
 | Supply-chain of the platform itself | stdlib-only components; pinned images; CI builds + tests every push |
 
 ## Known residual risks
-- No TLS is enforced by default (deployment concern — terminate at the ingress).
+- No TLS is enforced by default (deployment concern, terminate at the ingress).
 - The assistant can still be wrong; answers ship with the exact evidence shown.
-- The agent registry is SQLite + a process lock — not a sharded, HA fleet store.
+- The agent registry is SQLite + a process lock, not a sharded, HA fleet store.
 - No rate/cost limiting on outbound LLM or feed calls yet.

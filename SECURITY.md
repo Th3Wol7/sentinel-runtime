@@ -16,7 +16,7 @@ keys). See [`docs/threat-model.md`](docs/threat-model.md) for trust boundaries a
 mitigations.
 
 ### Operator responsibilities
-- **Terminate TLS** in front of the control plane — tokens and passwords are
+- **Terminate TLS** in front of the control plane, tokens and passwords are
   bearer secrets.
 - Keep `SENTINEL_*` secrets in `.env`/a secret manager, never in version control
   (`.env` is git-ignored; see `.env.example`).

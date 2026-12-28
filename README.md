@@ -5,7 +5,7 @@
 **Runtime Software Supply-Chain Intelligence Platform**
 
 Static SBOMs say *"these libraries exist."* Sentinel says which ones **loaded**,
-which are **reachable**, and which are **actually exploitable** — ranked by
+which are **reachable**, and which are **actually exploitable**, ranked by
 runtime risk.
 
 ![CI](https://github.com/Th3Wol7/sentinel-runtime/actions/workflows/ci.yml/badge.svg)
@@ -27,10 +27,10 @@ CVEs. Sentinel Runtime answers the questions that matter during an incident:
 - Given runtime context (internet-exposed, root, privileged, business
   criticality), how **exploitable is it right now**?
 
-It combines memory forensics, runtime SBOM recovery, reachability analysis,
-multi-ecosystem vulnerability intelligence, an attack graph, a timeline, incident
-investigation, and an evidence-grounded AI assistant — behind a central control
-plane, agent fleet, and dashboard.
+It combines memory forensics with compromise assessment, runtime SBOM recovery,
+reachability analysis, multi-ecosystem vulnerability intelligence, an attack
+graph, a timeline, incident investigation, and an evidence-grounded AI assistant,
+behind a central control plane, agent fleet, and dashboard.
 
 ## Features
 
@@ -43,8 +43,9 @@ plane, agent fleet, and dashboard.
 | **Risk engine** | loaded · executed · reachable · internet-exposed · root · privileged · business-criticality → one score |
 | **Graph / Timeline** | Attack graph (deps, process tree, network) → JSON/Cypher; incident timeline from snapshot diffs + audit |
 | **Platform** | Control plane (enroll, RBAC, MFA, API keys, LDAP/OIDC, audit, session refresh), agent fleet, investigation (search + notes), reporting (MD/HTML/CSV/PDF) |
-| **AI assistant** | Evidence-grounded answers with citations — pluggable hosted or local LLM providers |
-| **Dashboard** | Analysis, Fleet, and Investigate views |
+| **Forensics** | Memory anomaly detection (injected/RWX exec, reflective loads, suspicious backing); IOC and signature scanning (optional yara-x); module integrity (SHA-256); relocation-aware inline-hook detection (ELF cores, PE minidumps); compromise verdict with evidence chain |
+| **AI assistant** | Evidence-grounded answers with citations; pluggable hosted or local LLM providers |
+| **Dashboard** | Left-rail navigation; posture overview, vulnerability prioritization, attack graph, memory forensics with compromise assessment, process-tree timeline, investigation, reports, and fleet; dark-first with cross-entity search |
 
 ## Architecture
 
@@ -83,9 +84,9 @@ docker-compose.yml   local stack (control plane + dashboard)
 
 ## Prerequisites
 
-- Python ≥ 3.9, Rust (stable), Node ≥ 20 — for local development.
-- Docker + Docker Compose — to run the stack.
-- `gdb` + `python3-dbg` — only for CPython core recovery (`pycore`).
+- Python ≥ 3.9, Rust (stable), Node ≥ 20 for local development.
+- Docker and Docker Compose to run the stack.
+- `gdb` and `python3-dbg`, only for CPython core recovery (`pycore`).
 - Live memory acquisition on Linux (`/proc`) and Windows (minidump); offline
   dump/core parsing and the analysis/UI tooling run cross-platform.
 - Images build for `linux/amd64` and `linux/arm64` (CI builds both via buildx).
@@ -120,7 +121,7 @@ cargo build --release --manifest-path backend/memory-parser/Cargo.toml
 
 All runtime config is via environment variables (see [`.env.example`](.env.example)):
 control-plane tokens/admin login, CORS origins, optional OIDC/LDAP, and optional
-AI provider/key. Never commit `.env` — it is git-ignored.
+AI provider/key. Never commit `.env`; it is git-ignored.
 
 ## Development commands
 

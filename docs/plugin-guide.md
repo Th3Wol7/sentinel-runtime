@@ -13,7 +13,7 @@ Sentinel is built from small packages with stable seams, so most extension is
 | A report format | [`reporting/render.py`](../backend/reporting/sentinel_report/render.py) | a `to_<fmt>(report)` renderer |
 | An attack-graph layer | [`graph-engine/build.py`](../backend/graph-engine/sentinel_graph/build.py) | add nodes/edges from events/context |
 
-Each seam has pure, testable functions — follow the neighbouring tests.
+Each seam has pure, testable functions, follow the neighbouring tests.
 
 ## Runtime plugin discovery
 Sentinel also *detects* plugin systems in the target. Python plugins are

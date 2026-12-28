@@ -1,12 +1,12 @@
-# assistant — evidence-grounded AI investigation assistant
+# assistant: evidence-grounded AI investigation assistant
 
 Answers incident questions **only from the evidence you give it**, with
-citations — not a chatbot. It retrieves the most relevant evidence, puts just
+citations, not a chatbot. It retrieves the most relevant evidence, puts just
 that in front of the model, and instructs it to cite item numbers and say
 "Insufficient evidence" rather than hallucinate.
 
 Works with **the major hosted LLM APIs and any local OpenAI-compatible
-server** (Ollama, llama.cpp, vLLM) — selected via `SENTINEL_AI_PROVIDER`. Stdlib only.
+server** (Ollama, llama.cpp, vLLM), selected via `SENTINEL_AI_PROVIDER`. Stdlib only.
 
 ## Use
 
@@ -36,7 +36,7 @@ pytest -q   # 9: retrieval ranking, grounded prompt + citation parsing,
 
 ## Known limits
 
-- Retrieval is term-overlap (lexical), not embeddings — fine for the structured
+- Retrieval is term-overlap (lexical), not embeddings, fine for the structured
   evidence here; swap in a vector index for prose corpora.
 - Grounding + citations constrain hallucination but don't eliminate it; the
   answer always ships with the exact evidence it was shown.

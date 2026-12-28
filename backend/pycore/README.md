@@ -1,14 +1,14 @@
-# pycore — CPython module-table recovery from a core dump
+# pycore: CPython module-table recovery from a core dump
 
 Recovers the modules a CPython process actually had loaded (`sys.modules`) by
-reading its **interpreter state out of a core dump** — including in-memory-only
+reading its **interpreter state out of a core dump**, including in-memory-only
 modules that leave no file-backed mapping for the Rust [`../memory-parser`](../memory-parser)
 to find.
 
 Walks `_PyRuntime → interpreters.head → modules` (a dict), decoding PyObjects
 with CPython's own `libpython.py` (shipped in `python3-dbg`). All reads, no
-function calls, so it works on a dead core, not just a live process — and the
-struct layouts are correct for that exact build, across CPython 3.8–3.13.
+function calls, so it works on a dead core, not just a live process, and the
+struct layouts are correct for that exact build, across CPython 3.8 to 3.13.
 
 ## Requirements (Linux)
 
@@ -38,7 +38,7 @@ cd ../agent && python -m sentinel_agent.cli scan --snapshot t.json
 CI generates a real core dump from `python3-dbg` with a known import set and
 asserts recovery is complete (zero missing vs the process's own `sys.modules`).
 Locally verified on Ubuntu 22.04 / CPython 3.10.12: 97/97 modules recovered,
-plus late imports from the shutdown path — nothing missed.
+plus late imports from the shutdown path, nothing missed.
 
 ## Known limits (shortcuts)
 

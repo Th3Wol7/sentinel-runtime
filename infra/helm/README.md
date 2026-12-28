@@ -46,7 +46,7 @@ helm install sentinel ./helm \
 ```
 
 The Ingress serves the dashboard at `/` and routes `/v1` + `/healthz` to the
-control plane, so the Fleet view calls the API **same-origin** — enter the
+control plane, so the Fleet view calls the API **same-origin**, enter the
 ingress URL as the control-plane address, no CORS needed. (Both are verified on
 a real kind cluster in CI: PVC durability across a pod restart, token
 preservation across `helm upgrade`, and ingress routing to both services.)
@@ -63,7 +63,7 @@ Then open the dashboard Fleet view → `http://localhost:8787` + the admin token
 
 - Agents re-enroll on pod restart (ephemeral `/tmp` state), so restarts create
   new fleet entries. Durable per-node identity is future work.
-- `emptyDir` by default — enable persistence for a registry that survives a
+- `emptyDir` by default, enable persistence for a registry that survives a
   control-plane restart.
 - Tokens are bearer secrets: expose the service over TLS (ingress/termination)
   before leaving the cluster, and scope `corsOrigins` (never `*`).

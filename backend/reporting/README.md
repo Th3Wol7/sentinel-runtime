@@ -1,7 +1,7 @@
-# reporting — reports & exports
+# reporting: reports & exports
 
 Turns orchestrator findings (and, for incidents, timeline events) into reports
-and exports. Stdlib only — including a built-in PDF writer, so **PDF export needs
+and exports. Stdlib only, including a built-in PDF writer, so **PDF export needs
 no dependency**.
 
 ## Use
@@ -33,5 +33,5 @@ pytest -q   # 5: executive counts, CSV round-trip, markdown content, a structura
 
 ## Known limits
 
-- The PDF writer is text-only (Helvetica, uncompressed) — correct and portable,
+- The PDF writer is text-only (Helvetica, uncompressed), correct and portable,
   but no charts or styling. For richer PDFs, render the HTML and print it.

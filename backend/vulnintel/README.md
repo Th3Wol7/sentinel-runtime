@@ -1,9 +1,9 @@
-# vulnintel — multi-ecosystem vulnerability intelligence
+# vulnintel: multi-ecosystem vulnerability intelligence
 
 Correlates dependencies **across ecosystems** with CVEs (OSV.dev) and enriches
 them with **live EPSS** (FIRST) and the **CISA KEV** catalog. Stdlib only.
 
-One API covers them all — the dependencies the [`runtimes`](../runtimes)
+One API covers them all, the dependencies the [`runtimes`](../runtimes)
 component recovers (Go, Java→Maven, .NET→NuGet, Node→npm) plus Python (PyPI).
 
 ## Use
@@ -15,7 +15,7 @@ sentinel-vulnintel -i comps.json --online --epss --kev --json
 ```
 
 `-i` is a JSON list of `{name, version, ecosystem}`. Output: one row per CVE with
-`severity`, live `epss`, and a `kev` flag — sorted KEV-and-EPSS first.
+`severity`, live `epss`, and a `kev` flag, sorted KEV-and-EPSS first.
 
 | Source | What |
 |--------|------|
@@ -25,8 +25,8 @@ sentinel-vulnintel -i comps.json --online --epss --kev --json
 | OSV references | vendor/security advisory links and public-PoC detection (`advisories`) |
 
 Each row also carries `advisories` (advisory URLs), `advisory_sources` (those
-links labelled by feed — Red Hat, Debian, Ubuntu, SUSE, Oracle, Gentoo, Arch,
-NVD, MITRE, GitHub, CISA, CERT/CC, Snyk — recovered by host even when OSV leaves
+links labelled by feed, Red Hat, Debian, Ubuntu, SUSE, Oracle, Gentoo, Arch,
+NVD, MITRE, GitHub, CISA, CERT/CC, Snyk, recovered by host even when OSV leaves
 the reference untyped), `poc` (a public exploit was found), and `maturity`
 (`active` = KEV, `poc` = public exploit, `theoretical`), and rows are ranked by
 maturity then EPSS.

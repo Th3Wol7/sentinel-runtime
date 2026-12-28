@@ -1,4 +1,4 @@
-# agent — Runtime Dependency Recovery (Python)
+# agent: Runtime Dependency Recovery (Python)
 
 The one working component today. Recovers what a Python process **actually
 loaded** (not just what `pip` installed) and correlates it against a CVE feed
@@ -22,12 +22,12 @@ sentinel-agent snapshot > t.json         # capture loaded modules (run in target
 
 ## How it works
 
-- `recover.py` — `installed_distributions()` (static SBOM) vs `classify()` which
+- `recover.py`, `installed_distributions()` (static SBOM) vs `classify()` which
   marks each distribution **LOADED / NOT_LOADED** from live `sys.modules` or a
   snapshot. Pure functions, so they're unit-tested without a live interpreter.
-- `vulns.py` — offline feed match (`data/vulns.sample.json`) or OSV.dev, plus
+- `vulns.py`, offline feed match (`data/vulns.sample.json`) or OSV.dev, plus
   `risk_score()` = severity + loaded + EPSS + KEV.
-- `cli.py` — wires the real environment in.
+- `cli.py`, wires the real environment in.
 
 ## Tests
 

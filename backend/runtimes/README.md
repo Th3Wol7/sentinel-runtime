@@ -1,11 +1,11 @@
-# runtimes — multi-runtime dependency discovery
+# runtimes: multi-runtime dependency discovery
 
 Recovers third-party dependencies from non-Python runtimes, each from its most
 authoritative source. Stdlib only.
 
 | Runtime | Source | Notes |
 |---------|--------|-------|
-| **Go** | `.go.buildinfo` embedded in the binary | the real set — Go links statically |
+| **Go** | `.go.buildinfo` embedded in the binary | the real set, Go links statically |
 | **Java** | classpath (process cmdline) + mapped `.jar` files | version parsed from the JAR name |
 | **.NET** | `*.deps.json` | the runtime's own dependency manifest |
 | **Node** | `package-lock.json` (v1/v2/v3) | full installed module tree |
@@ -35,7 +35,7 @@ pytest -q   # 6: Go buildinfo (text + carved from binary), Java classpath + JAR
 
 - Reports the dependency *inventory* per ecosystem. Cross-ecosystem CVE
   correlation (Go vuln DB, Maven/OSS Index, NuGet, npm advisories) is a
-  Vulnerability-Intelligence extension — the current feed is PyPI-only.
+  Vulnerability-Intelligence extension, the current feed is PyPI-only.
 - Java/Node recover what's installed/on the classpath; narrowing to what's
   actually *loaded* at runtime (as the CPython agent does) needs per-runtime
-  instrumentation (JVMTI, `require` cache) — future work.
+  instrumentation (JVMTI, `require` cache), future work.

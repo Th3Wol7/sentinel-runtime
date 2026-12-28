@@ -1,4 +1,4 @@
-# CPython module-table walking — plan & status
+# CPython module-table walking: plan & status
 
 Goal: recover the modules a CPython process actually had loaded (`sys.modules`)
 from a **core dump**, including in-memory-only modules that leave no file-backed
@@ -13,10 +13,10 @@ mapping in `NT_FILE` and no path string for `--scan-memory` to carve.
 
 CPython ships `Tools/gdb/libpython.py`, installed as the gdb autoload script in
 `python3-dbg`. Loaded against a core dump with matching debug symbols, gdb can
-introspect live Python state — including `sys.modules` — using the *correct*
+introspect live Python state, including `sys.modules`, using the *correct*
 struct offsets for that exact build. We wrap gdb in batch mode, parse its
 output, and emit the same `--format agent` module list the rest of the pipeline
-consumes. No hand-coded offsets, works across 3.8–3.13.
+consumes. No hand-coded offsets, works across 3.8 to 3.13.
 
 Rough shape:
 ```
@@ -67,7 +67,7 @@ go here if you want zero gdb dependency. It additionally needs:
 - The exact CPython version(s) to support, and whether they're distro builds.
 - `python3-dbg` (or a `.debug` file) so I can read true offsets via DWARF rather
   than hardcoding them.
-- Optionally allowing an ELF crate (`object`/`goblin`) — though the current
+- Optionally allowing an ELF crate (`object`/`goblin`), though the current
   parser is dependency-free and I'd keep it that way if feasible.
 
 ## Recommendation
