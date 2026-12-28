@@ -60,7 +60,7 @@ def _preflight() -> str:
     notes = []
     if not shutil.which("sentinel-memory-parser"):
         notes.append(
-            "  NOTE: raw core/minidump parsing needs the memory-parser binary — build it with\n"
+            "  NOTE: raw core/minidump parsing needs the memory-parser binary - build it with\n"
             "        cargo build --release --manifest-path backend/memory-parser/Cargo.toml\n"
             "        (analyzing already-generated reports works without it).\n"
         )
