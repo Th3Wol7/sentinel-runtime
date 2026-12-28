@@ -9,7 +9,8 @@ re-ranking is the whole point.
 """
 from __future__ import annotations
 
-from sentinel_agent import recover, vulns
+from sentinel_agent import evidence as provenance, recover, vulns
+from pathlib import Path
 from sentinel_reach import callgraph, reach
 
 
@@ -32,12 +33,22 @@ def investigate(
     context: dict | None = None,
     components: list[dict] | None = None,
     comp_feed: dict | None = None,
+    artifact: bytes | None = None,
+    target: dict | None = None,
+    acquired_at: str | None = None,
+    memory: bool = False,
 ) -> list[dict]:
-    classified = recover.classify(installed, loaded, pkg_to_dist)
+    aliases = pkg_to_dist if pkg_to_dist is not None else {"yaml": ["pyyaml"]}
+    classified = recover.classify(installed, loaded, aliases)
+    source = {}
 
     seen = parent = None
     if source_dir:
         cg = callgraph.build(source_dir)
+        if cg.skipped or not cg.module_nodes:
+            raise ValueError("Incomplete source graph")
+        source = {p.relative_to(source_dir).as_posix(): provenance.digest(p.read_bytes())
+                  for p in Path(source_dir).rglob("*.py")}
         seen, parent = reach.reachable(cg)
     executed = set(executed) if executed else None
 
@@ -51,7 +62,7 @@ def investigate(
             # Runtime observation is ground truth: if we saw the function run, it
             # is reachable, no matter what static analysis concluded.
             if executed and funcs:
-                hit = next((fn for fn in funcs if reach.find_match(fn, executed)), None)
+                hit = next((fn for fn in funcs if fn in executed), None)
                 if hit:
                     reachable, evidence = True, [f"observed executing {hit}"]
             if reachable is None and seen is not None and funcs:
@@ -66,7 +77,9 @@ def investigate(
                     "distribution": item["distribution"],
                     "version": item["version"],
                     "cve": v["id"],
-                    "loaded": loaded_flag,
+                    "loaded": loaded_flag or bool(executed and executed.intersection(funcs)),
+                    "executed": bool(executed and executed.intersection(funcs)) or None,
+                    "installed": True,
                     "functions": funcs,
                     "reachable": reachable,
                     "evidence": evidence,
@@ -76,14 +89,6 @@ def investigate(
                     "epss": v.get("epss", 0.0),
                     "kev": v.get("kev", False),
                     "fixed_version": v.get("fixed"),
-                    "risk": vulns.risk_score(
-                        v.get("severity", "MEDIUM"),
-                        loaded_flag,
-                        v.get("epss", 0.0),
-                        v.get("kev", False),
-                        reachable,
-                        context,
-                    ),
                 }
             )
     # Merge multi-ecosystem components (Go/Java/.NET/Node from `runtimes`) into
@@ -97,7 +102,7 @@ def investigate(
                     "distribution": v["name"],
                     "version": v["version"],
                     "cve": v["cve"],
-                    "loaded": True,  # a recovered dependency is in use
+                    "loaded": False,
                     "functions": [],
                     "reachable": None,
                     "evidence": None,
@@ -108,9 +113,12 @@ def investigate(
                     "epss": v["epss"],
                     "kev": v["kev"],
                     "fixed_version": v.get("fixed"),
-                    "risk": vulns.risk_score(v["severity"], True, v["epss"], v["kev"], None, context),
                 }
             )
-
-    rows.sort(key=lambda r: r["risk"], reverse=True)
-    return rows
+    inputs = [installed, sorted(loaded), sorted(executed or []), components, context, source]
+    meta = provenance.metadata(
+        artifact if artifact is not None else inputs,
+        {"feed_hash": provenance.digest([feed, comp_feed]), "aliases": aliases,
+         "mode": "orchestrator", "inputs_hash": provenance.digest(inputs)},
+        target, acquired_at, memory)
+    return provenance.finalize(rows, meta)

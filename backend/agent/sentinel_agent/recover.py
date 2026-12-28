@@ -47,8 +47,7 @@ def classify(
 ) -> list[dict]:
     """Classify each installed distribution as LOADED or NOT_LOADED.
 
-    NOT_LOADED packages are installed but never imported this run -> not part of
-    the runtime attack surface, so their CVEs are far lower priority.
+    NOT_LOADED means absent from this snapshot. Earlier activity is unknown.
     """
     pkg_to_dist = _packages_to_distributions() if pkg_to_dist is None else pkg_to_dist
     loaded_names = loaded_top_level(loaded_modules)

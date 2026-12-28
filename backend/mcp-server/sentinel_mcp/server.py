@@ -18,9 +18,11 @@ from mcp.server.mcpserver import MCPServer
 mcp = MCPServer("sentinel-runtime")
 
 
-def build_orchestrate_cmd(source=None, snapshot=None, core=None, core_python=None):
+def build_orchestrate_cmd(source=None, snapshot=None, core=None, core_python=None, inventory=None):
     """Argument list for `sentinel-orchestrate --json`. Pure, so it is unit-tested."""
     cmd = ["sentinel-orchestrate", "--json"]
+    if inventory:
+        cmd += ["--inventory", inventory]
     if source:
         cmd += ["--source", source]
     if snapshot:
@@ -43,16 +45,16 @@ def _run(cmd: list[str]) -> str:
 # SDK versions; empty strings mean "not provided" and the builder skips them.
 @mcp.tool()
 def analyze_runtime_risk(source: str = "", snapshot: str = "",
-                         core: str = "", core_python: str = "") -> str:
+                         core: str = "", core_python: str = "", inventory: str = "") -> str:
     """Rank a workload's vulnerabilities by runtime risk — what loaded, what is
-    reachable, and what is actually exploitable.
+    and what paths were identified. Supply inventory for bare module lists and cores.
 
     Provide at least one of: ``source`` (app tree for reachability analysis),
     ``snapshot`` (JSON file listing the target's loaded modules), or ``core``
     (ELF core dump; add ``core_python`` for CPython sys.modules recovery).
     Returns the findings as JSON.
     """
-    return _run(build_orchestrate_cmd(source, snapshot, core, core_python))
+    return _run(build_orchestrate_cmd(source, snapshot, core, core_python, inventory))
 
 
 @mcp.tool()

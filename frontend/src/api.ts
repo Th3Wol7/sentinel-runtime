@@ -178,6 +178,14 @@ export async function listReports(c: Conn): Promise<ReportSummary[]> {
   return data.reports;
 }
 
+export async function downloadInvestigation(c: Conn, id: string) {
+  const response = await fetch(base(c.server) + "/v1/reports/" + encodeURIComponent(id), {
+    headers: { Authorization: "Bearer " + c.token },
+  });
+  if (!response.ok) throw new Error("Report unavailable");
+  return response.blob();
+}
+
 export async function getReport(c: Conn, id: string) {
   const data = await req(c, "/v1/reports/" + encodeURIComponent(id));
   if (!data || typeof data !== "object" || !("id" in data) || data.id !== id
@@ -189,7 +197,7 @@ export async function getReport(c: Conn, id: string) {
   return { findings: data.findings, recovered: data.recovered };
 }
 
-export type AnalyzeResult = { id: string; mode: string; findings: unknown[]; recovered: unknown; reachability?: boolean; online?: boolean };
+export type AnalyzeResult = { metadata?: { coverage?: string; attribution?: string }; id: string; mode: string; findings: unknown[]; recovered: unknown; reachability?: boolean; online?: boolean };
 
 export async function analyzeCapture(
   c: Conn,

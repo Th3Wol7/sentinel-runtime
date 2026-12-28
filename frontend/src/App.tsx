@@ -12,7 +12,7 @@ import {
   Memory16Regular, BoxMultiple20Regular, Flowchart20Regular, Cube20Regular, Target20Regular,
   ScanType20Regular, Beaker20Regular, Settings20Regular, MoreHorizontal20Regular,
 } from "@fluentui/react-icons";
-import { Conn, getReport, listReports, loadConn, ReportSummary, STORE_KEY } from "./api";
+import { Conn, downloadInvestigation, getReport, listReports, loadConn, ReportSummary, STORE_KEY } from "./api";
 import { Finding, Recovered, SAMPLE, SAMPLE_RECOVERED } from "./data";
 import { NotifyContext, Notify } from "./toast";
 import { sentinelDark, sentinelLight } from "./styles/theme";
@@ -286,6 +286,18 @@ function Dashboard({ conn, changeSession }: { conn: Conn | null; changeSession: 
               {view === "reports" && conn && (
                 <section aria-label="My analyses" style={{ marginBottom: 20 }}>
                   <h2>My analyses</h2>
+                  {selected && <Button size="small" onClick={async () => {
+                    try {
+                      const report = await downloadInvestigation(conn, selected);
+                      const link = document.createElement("a");
+                      link.href = URL.createObjectURL(report);
+                      link.download = "investigation-" + selected + ".json";
+                      link.click();
+                      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+                    } catch {
+                      notify({ intent: "error", title: "Could not export investigation" });
+                    }
+                  }}>Export investigation</Button>}
                   <Button size="small" disabled={loading} onClick={() => refreshHistory(false)}>Refresh history</Button>
                   {!reports.length && <p>{failed ? "History unavailable." : "No saved analyses yet."}</p>}
                   <div style={{ maxHeight: "30vh", overflowY: "auto" }}>

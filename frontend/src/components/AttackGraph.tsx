@@ -19,7 +19,7 @@ type GNode = {
   y: number;
   reach?: boolean;
 };
-type GEdge = { from: string; to: string; type: "dep" | "vuln" | "infn" | "reaches" };
+type GEdge = { observed: boolean; confidence: number; evidence_source: string; from: string; to: string; type: "dep" | "vuln" | "infn" | "reaches" };
 
 const NODE_W = 152;
 const NODE_H = 44;
@@ -49,7 +49,8 @@ function layout(findings: Finding[], collapsed: Set<string>) {
   add(app);
 
   for (const f of findings) {
-    const pkgId = `pkg:${f.distribution}`;
+    const inferred = { observed: false, confidence: 50, evidence_source: f.finding_id ?? "Imported finding" };
+    const pkgId = `pkg:${f.distribution}@${f.version}`;
     const pkg = add({
       id: pkgId,
       kind: "pkg",
@@ -59,7 +60,7 @@ function layout(findings: Finding[], collapsed: Set<string>) {
       x: COLS.pkg,
       y: 0,
     });
-    edges.push({ from: app.id, to: pkg, type: "dep" });
+    edges.push({ ...inferred, from: app.id, to: pkg, type: "dep" });
     if (collapsed.has(pkgId)) continue; // hidden: downstream vulns + affected code
     const cve = add({
       id: `cve:${f.cve}`,
@@ -70,8 +71,10 @@ function layout(findings: Finding[], collapsed: Set<string>) {
       x: COLS.cve,
       y: 0,
     });
-    edges.push({ from: pkg, to: cve, type: "vuln" });
+    edges.push({ ...inferred, from: pkg, to: cve, type: "vuln" });
     for (const fn of f.functions) {
+      const last = f.evidence?.[f.evidence.length - 1];
+      const matched = f.reachable === true && (last === fn || last === "observed executing " + fn);
       const fid = add({
         id: `fn:${fn}`,
         kind: "fn",
@@ -80,10 +83,10 @@ function layout(findings: Finding[], collapsed: Set<string>) {
         full: `Affected code “${lastSeg(fn)}” in ${firstSeg(fn)}`,
         x: COLS.fn,
         y: 0,
-        reach: f.reachable === true,
+        reach: matched,
       });
-      edges.push({ from: cve, to: fid, type: "infn" });
-      if (f.reachable === true) edges.push({ from: app.id, to: fid, type: "reaches" });
+      edges.push({ ...inferred, from: cve, to: fid, type: "infn" });
+      if (matched) edges.push({ ...inferred, observed: f.executed === true, confidence: f.executed ? 90 : 50, from: app.id, to: fid, type: "reaches" });
     }
   }
 
@@ -228,7 +231,7 @@ export function AttackGraph({ findings, active }: { findings: Finding[]; active:
       <div className="graph-legend">
         <span className="legend-item"><span className="legend-swatch app" />Application</span>
         <span className="legend-item"><span className="legend-swatch" />Component / vulnerability</span>
-        <span className="legend-item"><span className="legend-swatch reach" />Reachable code</span>
+        <span className="legend-item"><span className="legend-swatch reach" />Matched path · dashed edges inferred</span>
         <span className="legend-item"><span className="legend-line" />Reachable path</span>
         <span className="legend-item legend-hint">Click a component to collapse its branch · scroll to zoom · drag to pan</span>
       </div>
@@ -260,7 +263,8 @@ export function AttackGraph({ findings, active }: { findings: Finding[]; active:
                 key={i}
                 className={`edge${e.type === "reaches" ? " reaches" : ""}${on ? " on" : ""}`}
                 d={edgePath(a, b)}
-              />
+                strokeDasharray={e.observed ? undefined : "5 3"}
+              ><title>{e.observed ? "Observed" : "Inferred"} · {e.confidence}/100 · {e.evidence_source}</title></path>
             );
           })}
         </g>

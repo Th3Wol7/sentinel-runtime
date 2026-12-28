@@ -21,10 +21,10 @@ def reachable(cg: CallGraph, roots: set[str] | None = None) -> tuple[set[str], d
         roots |= {fq for fq in cg.defined if fq.rsplit(".", 1)[-1] in cg.referenced}
     seen = set(roots)
     parent: dict[str, str | None] = {r: None for r in roots}
-    q = deque(roots)
+    q = deque(sorted(roots))
     while q:
         node = q.popleft()
-        for target in cg.edges.get(node, ()):
+        for target in sorted(cg.edges.get(node, ())):
             if target not in seen:
                 seen.add(target)
                 parent[target] = node
@@ -36,7 +36,7 @@ def find_match(target: str, names: set[str]) -> str | None:
     """A reached name matching `target` — exact, or any symbol inside it
     (`yaml` matches `yaml.load`)."""
     prefix = target + "."
-    for n in names:
+    for n in sorted(names):
         if n == target or n.startswith(prefix):
             return n
     return None

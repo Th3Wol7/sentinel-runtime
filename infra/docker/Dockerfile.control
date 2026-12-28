@@ -1,13 +1,25 @@
 # Sentinel Runtime control plane. Build from the repo root:
 #   docker build -f infra/docker/Dockerfile.control -t sentinel-control .
+FROM rust:1-bookworm AS parser
+WORKDIR /src
+COPY backend/memory-parser/src/ ./src/
+# The default parser uses only the standard library. Keep optional signature dependencies out.
+RUN rustc --edition=2021 -O src/main.rs -o sentinel-memory-parser
+
 FROM python:3.12-slim
+COPY --from=parser /src/sentinel-memory-parser /usr/local/bin/
+COPY backend/graph-engine/ /app/graph-engine/
+COPY backend/agent/ /app/agent/
+COPY backend/reachability/ /app/reachability/
 
 WORKDIR /app
 COPY backend/control-plane/ /app/control-plane/
 COPY backend/assistant/ /app/assistant/
 # assistant lets the control plane serve /v1/assist with a server-side key;
 # the [ldap] extra bundles ldap3 so LDAP/AD auth works out of the box.
-RUN pip install --no-cache-dir "/app/control-plane[ldap]" /app/assistant
+COPY infra/docker/control-constraints.txt /app/
+RUN python -m pip install --no-cache-dir pip==26.3.1
+RUN python -m pip install --no-cache-dir -c control-constraints.txt "/app/control-plane[ldap]" /app/assistant /app/agent /app/reachability /app/graph-engine
 
 EXPOSE 8787
 ENTRYPOINT ["sentinel-control"]

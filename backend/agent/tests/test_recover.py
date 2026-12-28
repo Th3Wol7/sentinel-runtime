@@ -42,3 +42,20 @@ def test_correlate_sorts_by_runtime_risk():
     # even though both carry risk — assert loaded requests is flagged vulnerable.
     req = next(r for r in report if r["distribution"] == "requests")
     assert req["status"] == "LOADED" and req["vulnerabilities"]
+
+
+def test_target_cli_uses_trace_and_target_inventory(tmp_path, capsys):
+    import json
+    from sentinel_agent.cli import main
+
+    artifact = tmp_path / "target.json"
+    artifact.write_text(json.dumps({
+        "target": {"system": "test", "pid": 10, "process": "orders"}, "inventory": True,
+        "versions": {"pyyaml": "5.3"}, "imports_by_distribution": {"pyyaml": ["yaml"]},
+        "python_top_level": ["yaml"], "executed": ["yaml.load"], "acquired_at": "2026-01-01T00:00:00Z",
+    }))
+    assert main(["scan", "--snapshot", str(artifact), "--json"]) == 0
+    rows = json.loads(capsys.readouterr().out)
+    assert len(rows) == 1
+    finding = rows[0]["vulnerabilities"][0]
+    assert finding["states"]["executed"] and finding["risk"] == rows[0]["max_risk"] == 100

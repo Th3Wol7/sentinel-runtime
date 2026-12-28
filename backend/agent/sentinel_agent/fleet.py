@@ -12,7 +12,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from . import __version__, recover
+from . import __version__
 
 DEFAULT_STATE = Path.home() / ".sentinel" / "agent.json"
 
@@ -54,16 +54,24 @@ def heartbeat(state: dict, status: str = "ok") -> dict:
     )
 
 
-def upload_scan(state: dict) -> None:
-    payload = {
-        "loaded": recover.current_loaded_modules(),
-        "installed": len(recover.installed_distributions()),
-        "version": __version__,
-    }
+def upload_scan(state: dict, artifact: Path) -> None:
+    import os
+    import socket
+    from .evidence import digest
+
+    raw = artifact.read_bytes()
+    data = json.loads(raw)
+    target = data.get("target", {})
+    if (target.get("system") != socket.gethostname() or type(target.get("pid")) is not int
+            or target["pid"] <= 0 or target["pid"] == os.getpid()
+            or not target.get("process") or target["process"].lower().startswith("sentinel-")):
+        raise ValueError("Expected a separate local workload snapshot")
+    payload = {"loaded": data["python_top_level"], "installed": len(data["distributions"]),
+               "version": __version__, "target": target, "evidence_hash": digest(raw), "snapshot": data}
     _request("POST", f"{state['server']}/v1/agents/{state['agent_id']}/results", _auth(state), payload)
 
 
-def run(state: dict, interval: float, state_path: Path, scan_every: int = 10) -> None:
+def run(state: dict, interval: float, state_path: Path, scan_every: int = 10, artifact: Path | None = None) -> None:
     """Heartbeat loop. Survives control-plane outages (retries); exits only when
     the control plane removes this agent. Honors 'upgrade' by logging it."""
     beat = 0
@@ -90,9 +98,9 @@ def run(state: dict, interval: float, state_path: Path, scan_every: int = 10) ->
             return
         if command and command.get("action") == "upgrade":
             print(f"upgrade requested to version {command.get('version')} (current {__version__})")
-        if beat % scan_every == 0:
+        if artifact and beat % scan_every == 0:
             try:
-                upload_scan(state)
+                upload_scan(state, artifact)
             except urllib.error.URLError:
                 pass  # transient; next cycle retries
         beat += 1
@@ -112,7 +120,9 @@ def main(argv: list[str] | None = None) -> int:
     r = sub.add_parser("run", help="heartbeat + report on an interval")
     r.add_argument("--interval", type=float, default=30.0)
 
-    sub.add_parser("once", help="one heartbeat and one scan upload")
+    r.add_argument("--artifact", type=Path, help="cooperative target snapshot, otherwise heartbeat only")
+    once = sub.add_parser("once", help="one heartbeat and one target snapshot upload")
+    once.add_argument("--artifact", type=Path, required=True)
     sub.add_parser("status", help="print saved enrollment")
 
     args = p.parse_args(argv)
@@ -133,11 +143,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"server {state['server']}  agent {state['agent_id']}")
     elif args.cmd == "once":
         heartbeat(state)
-        upload_scan(state)
+        upload_scan(state, args.artifact)
         print("heartbeat + scan sent")
     elif args.cmd == "run":
         try:
-            run(state, args.interval, state_path)
+            run(state, args.interval, state_path, artifact=args.artifact)
         except urllib.error.HTTPError as exc:
             raise SystemExit(f"control plane rejected the agent: {exc.code}")
     return 0

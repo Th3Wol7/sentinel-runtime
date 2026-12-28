@@ -29,7 +29,9 @@ def from_findings(findings: list[dict]) -> list[dict]:
                 "kind": "cve",
                 "key": f["cve"],
                 "data": {"package": f.get("distribution"), "version": f.get("version"),
-                         "risk": f.get("risk"), "reachable": f.get("reachable")},
+                         "risk": f.get("risk"), "reachable": f.get("reachable"),
+                         "finding_id": f.get("finding_id"), "states": f.get("states"),
+                         "artifact": (f.get("provenance") or {}).get("evidence_hash")},
             })
         if f.get("distribution"):
             out.append({

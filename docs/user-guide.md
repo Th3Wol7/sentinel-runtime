@@ -1,22 +1,15 @@
 # User Guide
 
 ## Install (from the repo)
-Each component is an independent package.
-
-```bash
-pip install -e ./agent -e ./reachability -e ./orchestrator -e ./vulnintel \
-            -e ./graph-engine -e ./timeline -e ./reporting -e ./runtimes \
-            -e ./assistant -e ./control-plane
-# Rust parser:
-cargo build --release --manifest-path memory-parser/Cargo.toml
-# Dashboard:
-cd dashboard && npm install && npm run build
-```
+Run `bash scripts/install.sh` from the repository root. Build the default parser with
+`cargo build --locked --release --manifest-path backend/memory-parser/Cargo.toml`
+and put its release directory on PATH. Follow the [verified workflow](../sentinel-validation/README.md)
+to create workload.json. The examples below are secondary exports.
 
 ## Analyze a service (local)
 ```bash
 # 1. Recover + correlate + rank (loaded -> vulnerable -> reachable -> risk)
-sentinel-orchestrate --source ./app --json > findings.json
+sentinel-orchestrate --snapshot workload.json --source ./app --json > findings.json
 
 # 2. Report
 sentinel-report -i findings.json --type executive --format pdf -o report.pdf
@@ -29,7 +22,7 @@ cat findings.json | sentinel-graph --format cypher | cypher-shell
 ```bash
 sentinel-memory-parser --core core.1234 --format agent > loaded.json   # streams huge cores
 sentinel-pycore --core core.1234 --python python3.10-dbg --format agent # CPython sys.modules
-sentinel-orchestrate --source ./app --snapshot loaded.json --json
+sentinel-orchestrate --source ./app --snapshot loaded.json --inventory target-versions.json --json
 ```
 
 ## Non-Python runtimes

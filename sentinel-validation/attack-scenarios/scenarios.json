@@ -1,0 +1,7 @@
+{
+  "python": "Live Python process imports an inert YAML module with synthetic vulnerable distribution metadata.",
+  "java": "A Java classpath names a vulnerable logging JAR. No class execution is claimed.",
+  "container": "A saved container inventory declares an affected HTTP package without import evidence.",
+  "kev": "The Java fixture has a frozen known-exploited advisory. No local exploit is inferred.",
+  "patched": "The same container inventory uses the fixed version."
+}

@@ -44,8 +44,9 @@ export function AnalyzeDialog({ onFindings, children, open: openProp, onOpenChan
       setOpen(false);
       notify({
         intent: "success",
-        title: "Analysis complete",
-        body: `Recovered the SBOM from ${capture.name} (${r.mode})` +
+        title: r.mode === "report" ? "Unverified import" : r.metadata?.attribution === "missing"
+          ? "No target attribution" : r.metadata?.coverage === "partial" ? "Partial coverage" : "Analysis complete",
+        body: `Processed ${capture.name} (${r.mode})` +
           (r.reachability ? ", reachability analyzed" : "") + (online ? ", live feeds" : "") +
           ` - ${f.length} vulnerable ${f.length === 1 ? "package" : "packages"}.`,
       });

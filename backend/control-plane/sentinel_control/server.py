@@ -225,6 +225,8 @@ def create_app(
                 data, _feed_cache, filename=f.filename or "", online=online,
                 source=src_bytes, source_name=(src.filename if src else "") or "",
             )
+        except ValueError as e:
+            raise ApiError(400, str(e))
         except RuntimeError as e:
             raise ApiError(501, f"cannot analyze this capture on the server: {e}")
         result["id"] = store.save_report(p["username"], f.filename or "capture", result)  # per-user history

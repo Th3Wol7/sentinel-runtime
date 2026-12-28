@@ -16,6 +16,10 @@ runtime risk.
 
 ---
 
+## Verify an investigation
+
+Use the [validation walkthrough](sentinel-validation/README.md) to collect a Python workload snapshot, generate a report and replay its findings and graph. The bundled feed contains four example packages. Missing coverage cannot establish a clean workload. Static paths and runtime observations have different meanings. Neither proves exploitation.
+
 ## Overview
 
 A static bill of materials lists every installed dependency and floods you with
@@ -25,7 +29,7 @@ CVEs. Sentinel Runtime answers the questions that matter during an incident:
 - Which **vulnerable functions** were called / are reachable?
 - Is the vulnerable code reachable from the **attack surface**?
 - Given runtime context (internet-exposed, root, privileged, business
-  criticality), how **exploitable is it right now**?
+  criticality), how **urgent is further investigation**?
 
 It combines memory forensics with compromise assessment, runtime SBOM recovery,
 reachability analysis, multi-ecosystem vulnerability intelligence, an attack
@@ -36,8 +40,8 @@ behind a central control plane, agent fleet, and dashboard.
 
 | Area | What |
 |------|------|
-| **Acquisition** | Live `/proc` (Linux) + native Windows minidump capture; ELF cores & `.dmp` (streaming, 8 GB in ~2 MB RAM, multi-threaded, resumable, gzip snapshots); container/pod → PID resolver (docker/crictl/cgroup); CPython `sys.modules` from cores via gdb |
-| **Recovery** | Loaded-vs-installed deps; Python, native `.so`, and **Go / Java / .NET / Node** |
+| **Acquisition** | Live `/proc` (Linux) + native Windows minidump capture; ELF cores & `.dmp` (streaming, ELF mapping notes, multi-threaded, resumable, gzip snapshots); container/pod → PID resolver (docker/crictl/cgroup); CPython `sys.modules` from cores via gdb |
+| **Recovery** | Python imports and native mappings. Separate Go, Java, .NET and Node inventory adapters |
 | **Reachability** | Static call graph + escape analysis + runtime tracer; reflection & API-endpoint detection |
 | **Vuln intel** | Multi-ecosystem OSV correlation + live EPSS + CISA KEV + advisories/PoC/maturity |
 | **Risk engine** | loaded · executed · reachable · internet-exposed · root · privileged · business-criticality → one score |
@@ -96,7 +100,7 @@ docker-compose.yml   local stack (control plane + dashboard)
 ```bash
 git clone https://github.com/Th3Wol7/sentinel-runtime && cd sentinel-runtime
 scripts/bundle-dashboard.sh                   # builds the UI into the package
-pip install ./backend/control-plane ./backend/agent   # control plane ships the UI; agent adds the vuln feed
+pip install ./backend/control-plane ./backend/agent ./backend/graph-engine ./backend/reachability
 sentinel-up                                   # opens http://127.0.0.1:8787
 ```
 
@@ -138,7 +142,7 @@ cd frontend              && npm run dev     # http://localhost:5173
 
 ### Example: analyze a service
 ```bash
-sentinel-orchestrate --source ./app --json > findings.json
+sentinel-orchestrate --snapshot workload.json --source ./app --json > findings.json
 sentinel-report  -i findings.json --type executive --format pdf -o report.pdf
 cat findings.json | sentinel-graph --format cypher | cypher-shell
 ```

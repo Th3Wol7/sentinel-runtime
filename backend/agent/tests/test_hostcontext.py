@@ -3,7 +3,8 @@ from sentinel_agent import hostcontext, vulns
 
 def test_classify_derives_risk_flags():
     c = hostcontext.classify({"euid": 0, "public_listener": True, "in_container": True, "cap_sys_admin": False})
-    assert c["root"] and c["internet_exposed"] and c["privileged"] and c["in_container"]
+    assert c["root"] and c["public_listener"] and c["in_container"]
+    assert c["internet_exposed"] is None and not c["privileged"]
 
     # non-root but holds CAP_SYS_ADMIN -> still privileged; not internet-exposed.
     c2 = hostcontext.classify({"euid": 1000, "public_listener": False, "in_container": False, "cap_sys_admin": True})

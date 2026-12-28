@@ -1,6 +1,6 @@
 """sentinel-agent: recover runtime dependencies and correlate CVEs.
 
-    sentinel-agent scan                 # scan THIS interpreter
+    Use sentinel_agent.capture.snapshot() inside the target for versioned scans.
     sentinel-agent scan --snapshot s.json   # scan a captured target process
     sentinel-agent snapshot > s.json    # capture loaded modules (run inside target)
     sentinel-agent snapshot --out s.json.gz # capture, gzip-compressed
@@ -20,7 +20,7 @@ from . import containers, recover, vulns
 _DEFAULT_FEED = Path(__file__).with_name("data") / "vulns.sample.json"
 
 
-def read_snapshot(path: str) -> list:
+def read_snapshot(path: str) -> list | dict:
     """Load a snapshot, transparently decompressing gzip (magic 1f 8b)."""
     data = Path(path).read_bytes()
     if data[:2] == b"\x1f\x8b":
@@ -48,15 +48,31 @@ def _cmd_resolve(args) -> int:
 
 
 def _cmd_scan(args) -> int:
-    installed = recover.installed_distributions()
-    if args.snapshot:
-        loaded = read_snapshot(args.snapshot)
-    else:
-        loaded = recover.current_loaded_modules()
-
-    classified = recover.classify(installed, loaded)
+    data = read_snapshot(args.snapshot)
+    if not isinstance(data, dict) or not data.get("target") or not data.get("inventory"):
+        raise SystemExit("Supply a workload snapshot with its own inventory")
+    aliases = {}
+    for dist, imports in data["imports_by_distribution"].items():
+        for name in imports:
+            aliases.setdefault(name, []).append(dist)
+    classified = recover.classify(data["versions"], data["python_top_level"], aliases)
     feed = None if args.online else vulns.load_feed(args.feed)
     report = vulns.correlate(classified, feed, online=args.online)
+    from . import evidence
+    raw = Path(args.snapshot).read_bytes()
+    meta = evidence.metadata(raw, {"online": args.online, "feed_hash": evidence.digest(feed or report)},
+                             data["target"], data.get("acquired_at"))
+    executed = set(data.get("executed", []))
+    for item in report:
+        for v in item["vulnerabilities"]:
+            hit = next((name for name in sorted(v.get("functions", [])) if name in executed), None)
+            v.update(reachable=True if hit else None, evidence=[hit] if hit else None,
+                     executed=True if hit else None, context=data.get("context", {}),
+                     distribution=item["distribution"], version=item["version"], cve=v["id"],
+                     installed=True, loaded=bool(hit) or item["status"] == "LOADED", severity=v.get("severity", "MEDIUM"))
+            evidence.finalize([v], meta)
+        item["max_risk"] = max((v["risk"] for v in item["vulnerabilities"]), default=0)
+    report.sort(key=lambda item: (-item["max_risk"], item["distribution"]))
 
     if args.json:
         json.dump(report, sys.stdout, indent=2)
@@ -78,7 +94,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     scan = sub.add_parser("scan", help="recover deps and correlate CVEs")
-    scan.add_argument("--snapshot", help="JSON file of loaded module names from a target process")
+    scan.add_argument("--snapshot", required=True, help="JSON file of loaded module names from a target process")
     scan.add_argument("--feed", default=str(_DEFAULT_FEED), help="offline vuln feed (JSON)")
     scan.add_argument("--online", action="store_true", help="query OSV.dev instead of the offline feed")
     scan.add_argument("--json", action="store_true", help="machine-readable output")

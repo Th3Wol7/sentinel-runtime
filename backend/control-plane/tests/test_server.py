@@ -49,11 +49,18 @@ def test_enroll_info_returns_token_for_admin(server):
     assert e.value.code == 401
 
 
-def test_full_agent_lifecycle(server):
+def test_full_agent_lifecycle(server, tmp_path):
     # Enroll via the real client, then heartbeat + upload a scan.
     state = fleet.enroll(server, ENROLL, "web-01")
     assert fleet.heartbeat(state)["command"] is None
-    fleet.upload_scan(state)
+    import subprocess
+    import sys
+
+    artifact = tmp_path / "target.json"
+    artifact.write_bytes(subprocess.check_output([
+        sys.executable, "-c", "import json; from sentinel_agent.capture import snapshot; print(json.dumps(snapshot()))"
+    ]))
+    fleet.upload_scan(state, artifact)
 
     # Admin sees the agent, healthy, with its uploaded result.
     agents = _admin(f"{server}/v1/agents")["agents"]

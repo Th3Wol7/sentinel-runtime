@@ -53,8 +53,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -e ./backend/agent -e ./backend/assistant -e "./backend/control-plane[dev]"
+      - run: pip install -e ./backend/agent -e ./backend/reachability -e ./backend/graph-engine -e ./backend/assistant -e "./backend/control-plane[dev]"
       - run: pytest -q backend/control-plane
+      - run: python sentinel-validation/evaluate.py
 
   timeline:
     name: timeline (python)
@@ -277,6 +278,8 @@ jobs:
         with:
           cluster_name: sentinel
           config: .github/kind-multinode.yaml
+      - name: Replay an investigation inside the shipped image
+        run: docker run --rm -i --network none --entrypoint python sentinel-control:0.1.0 - < sentinel-validation/image_check.py
       - name: Load images into kind
         run: kind load docker-image sentinel-control:0.1.0 sentinel-agent:0.1.0 --name sentinel
       - name: Install chart (durable PVC)

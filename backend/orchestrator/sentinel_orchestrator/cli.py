@@ -1,9 +1,8 @@
 """sentinel-orchestrate: full runtime supply-chain investigation.
 
-    sentinel-orchestrate --source ./app                      # scan THIS interpreter
+    sentinel-orchestrate --snapshot workload.json --json
     sentinel-orchestrate --source ./app --snapshot t.json    # a captured process
-    sentinel-orchestrate --source ./app --core core.1234 --core-python python3.10-dbg
-    sentinel-orchestrate --source ./app --json
+    sentinel-orchestrate --source ./app --inventory versions.json --core core.1234 --core-python python3.10-dbg
 
 --source is the app tree used for reachability. --core recovers loaded modules
 by unioning the Rust memory-parser (file-backed) with pycore (in-memory CPython
@@ -18,7 +17,7 @@ import sys
 from pathlib import Path
 
 import sentinel_agent
-from sentinel_agent import recover, vulns
+from sentinel_agent import vulns
 
 from . import investigate
 
@@ -62,11 +61,12 @@ def _loaded_modules(args) -> list[str]:
                 "no modules recovered from core — build the memory-parser or pass --core-python for pycore"
             )
         return merged
-    return recover.current_loaded_modules()
+    raise SystemExit("Provide --snapshot or --core and a target inventory")
 
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="sentinel-orchestrate", description=__doc__)
+    p.add_argument("--inventory", help="target distribution-to-version JSON map")
     p.add_argument("--source", help="app source tree for reachability analysis")
     p.add_argument("--snapshot", help="JSON list of loaded modules from a target")
     p.add_argument("--core", help="ELF core dump (unions memory-parser + pycore)")
@@ -75,7 +75,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--pycore", help="path to pycore/cli.py (default: sibling in repo)")
     p.add_argument("--feed", default=str(_DEFAULT_FEED), help="offline vuln feed")
     p.add_argument("--executed", help="JSON list of executed functions from sentinel-trace")
-    p.add_argument("--context", help="host-context JSON; default: collect from this host")
+    p.add_argument("--context", help="host-context JSON; default: unknown")
     p.add_argument("--no-context", action="store_true", help="ignore host context")
     p.add_argument("--json", action="store_true")
     args = p.parse_args(argv)
@@ -89,15 +89,38 @@ def main(argv: list[str] | None = None) -> int:
     elif args.context:
         context = json.loads(Path(args.context).read_text(encoding="utf-8"))
     else:
-        from sentinel_agent import hostcontext
+        context = None
 
-        context = hostcontext.collect()  # internet-exposed / root / privileged
-
+    if bool(args.snapshot) == bool(args.core):
+        p.error("Choose exactly one target artifact")
+    payload = {}
+    loaded = _loaded_modules(args)
+    aliases = {"yaml": ["pyyaml"]}
+    if isinstance(loaded, dict) and loaded.get("target") and loaded.get("inventory"):
+        payload = loaded
+        inventory = payload["versions"]
+        if not args.context and not args.no_context:
+            context = payload.get("context")
+        if not args.executed:
+            executed = set(payload.get("executed", []))
+        loaded = payload["python_top_level"]
+        for dist, names in payload.get("imports_by_distribution", {}).items():
+            for name in names:
+                aliases[name] = [dist]
+    elif args.inventory and isinstance(loaded, list):
+        inventory = json.loads(Path(args.inventory).read_text(encoding="utf-8"))
+    else:
+        p.error("Supply a target snapshot or add --inventory for a core or module list")
     rows = investigate.investigate(
-        recover.installed_distributions(),
-        _loaded_modules(args),
+        inventory,
+        loaded,
         vulns.load_feed(args.feed),
         args.source,
+        pkg_to_dist=aliases,
+        artifact=Path(args.snapshot or args.core).read_bytes(),
+        memory=bool(args.core),
+        target=payload.get("target"),
+        acquired_at=payload.get("acquired_at"),
         executed=executed,
         context=context,
     )

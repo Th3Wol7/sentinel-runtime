@@ -216,7 +216,7 @@ export function RuntimeSBOM({ findings, onOpenCve }: { findings: Finding[]; onOp
 
   return (
     <div>
-      {heading(styles, "The bill of materials from the loaded set, not the installed set. A component resident in memory is attack surface; one merely installed is not. Click a component to list its vulnerabilities.")}
+      {heading(styles, "Components with findings. Load status reflects available evidence. Click a component to list its vulnerabilities.")}
       <Table sortable>
         <TableHeader><TableRow>
           <SortHeader label="Component" col="component" sort={sort} setSort={setSort} />
@@ -247,7 +247,7 @@ export function RuntimeSBOM({ findings, onOpenCve }: { findings: Finding[]; onOp
                     </div>
                   )}
                 </TableCell>
-                <TableCell><Badge appearance="tint" color={e.loaded ? "success" : "informative"}>{e.loaded ? "Loaded" : "Installed only"}</Badge></TableCell>
+                <TableCell><Badge appearance="tint" color={e.loaded ? "success" : "informative"}>{e.loaded ? "Loaded" : "Load unconfirmed"}</Badge></TableCell>
                 <TableCell>{e.vulns.length}</TableCell>
                 <TableCell>{urgencyBadge(e.top)}</TableCell>
               </TableRow>
@@ -264,7 +264,7 @@ export function Reachability({ findings, onOpenCve }: { findings: Finding[]; onO
   const styles = useStyles();
   const buckets: [string, string, Finding[]][] = [
     ["Reachable", "A path exists from an entry point to the vulnerable code - fix first.", findings.filter((f) => f.reachable === true)],
-    ["Not reached", "Loaded, but the vulnerable function is never called - deprioritised.", findings.filter((f) => f.reachable === false)],
+    ["Not reached", "No static path found. Runtime execution remains possible.", findings.filter((f) => f.reachable === false)],
     ["Not assessed", "Reachability unknown. Add the app source when analyzing to resolve it.", findings.filter((f) => f.reachable == null)],
   ];
   return (
@@ -353,7 +353,7 @@ export function ExploitPrediction({ findings, onOpenCve }: { findings: Finding[]
             <TableRow key={f.cve + f.distribution} className={styles.row} onClick={() => onOpenCve(f.cve)}>
               <TableCell><Text weight="semibold">{f.distribution}</Text> <Caption1 className={styles.dim}>{f.cve}</Caption1></TableCell>
               <TableCell>{f.kev ? <Badge appearance="filled" color="danger">KEV - act now</Badge> : <Caption1 className={styles.dim}>Not listed</Caption1>}</TableCell>
-              <TableCell><span className={styles.mono}>{Math.round((f.epss ?? 0) * 100)}%</span></TableCell>
+              <TableCell><span className={styles.mono}>{f.epss == null ? "Unknown" : Math.round(f.epss * 100) + "%"}</span></TableCell>
               <TableCell>{severityWord(f.severity)}{f.maturity ? ` · ${f.maturity}` : ""}</TableCell>
               <TableCell>{urgencyBadge(f)}</TableCell>
             </TableRow>

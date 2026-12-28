@@ -25,7 +25,11 @@ def _version_tuple(v: str) -> tuple[int, ...]:
 
 
 def _version_in_range(version: str, upper_exclusive: str) -> bool:
-    return _version_tuple(version) < _version_tuple(upper_exclusive)
+    if not all(x.isascii() and x.isdigit() for value in (version, upper_exclusive) for x in value.split(".")):
+        return False
+    left, right = _version_tuple(version), _version_tuple(upper_exclusive)
+    width = max(len(left), len(right))
+    return left + (0,) * (width - len(left)) < right + (0,) * (width - len(right))
 
 
 def load_feed(path: str | Path) -> dict:
@@ -64,8 +68,8 @@ def match_online(distribution: str, version: str) -> list[dict]:
                 "id": vuln.get("id", "UNKNOWN"),
                 "fixed": "",
                 "severity": _osv_severity(vuln),
-                "epss": 0.0,
-                "kev": False,
+                "epss": None,
+                "kev": None,
             }
         )
     return out
@@ -79,43 +83,26 @@ def _osv_severity(vuln: dict) -> str:
     return "MEDIUM"
 
 
-def risk_score(
-    severity: str,
-    loaded: bool,
-    epss: float,
-    kev: bool,
-    reachable: bool | None = None,
-    context: dict | None = None,
-) -> float:
-    """Runtime Risk Score (0-100). Loaded + KEV + high EPSS dominate CVSS alone.
+def breakdown(severity, loaded, epss, kev, reachable=None, context=None):
+    context = context or {}
+    if epss is not None and not 0 <= epss <= 1:
+        raise ValueError("EPSS outside [0,1]")
+    points = {
+        "severity": _SEVERITY_BASE.get(severity.upper(), 10),
+        "loaded": 30 if loaded is True else 0,
+        "epss": (epss or 0) * 20,
+        "kev": 10 if kev is True else 0,
+        "path": 15 if reachable is True else -5 if reachable is False else 0,
+        "exposure": 15 if context.get("internet_exposed") is True else 0,
+        "privilege": 10 if context.get("root") is True or context.get("privileged") is True else 0,
+        "criticality": {"critical": 20, "high": 10, "low": -10}.get(context.get("criticality"), 0),
+    }
+    total = round(sum(points.values()), 1)
+    return {"points": points, "subtotal": total, "score": min(max(total, 0), 100)}
 
-    `reachable` is the reachability-engine verdict for the vulnerable function:
-    True boosts, False (analyzed, no static path) strongly deprioritizes — this
-    is the false positive the platform exists to kill. None = not analyzed.
 
-    `context` is the host situation (from `hostcontext`): an internet-exposed,
-    root, or privileged-container process is a far more attractive target.
-    """
-    score = _SEVERITY_BASE.get(severity.upper(), 10)
-    if loaded:
-        score += 30
-    score += epss * 20
-    if kev:
-        score += 10
-    if reachable is True:
-        score += 15
-    elif reachable is False:
-        score -= 25
-    if context:
-        if context.get("internet_exposed"):
-            score += 15
-        if context.get("root"):
-            score += 10
-        if context.get("privileged"):
-            score += 10
-        # Business criticality of the affected asset.
-        score += {"critical": 20, "high": 10, "normal": 0, "low": -10}.get(context.get("criticality"), 0)
-    return min(max(round(score, 1), 0.0), 100.0)
+def risk_score(severity, loaded, epss, kev, reachable=None, context=None):
+    return breakdown(severity, loaded, epss, kev, reachable, context)["score"]
 
 
 def correlate(classified: list[dict], feed: dict | None, online: bool = False) -> list[dict]:

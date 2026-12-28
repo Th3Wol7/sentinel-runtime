@@ -62,3 +62,12 @@ def test_cypher_export_is_mergeable():
     assert "MERGE (n:Application {id: \"app:svc\"})" in cy
     assert "MERGE (a)-[r:REACHES]->(b)" in cy
     assert cy.count(";") == len(g["nodes"]) + len(g["edges"])  # one statement each
+
+
+def test_only_supported_function_gets_an_edge():
+    row = dict(ROWS[0], functions=["yaml.load", "yaml.full_load"], finding_id="record-1")
+    edges = build.build_graph([row])["edges"]
+    assert all(e["evidence_source"] and "confidence" in e and "observed" in e for e in edges)
+    paths = [e for e in edges if e["type"] == "REACHES"]
+    assert len(paths) == 1 and paths[0]["target"] == "fn:yaml.load" and not paths[0]["observed"]
+    assert build.build_graph([dict(row, executed=True)])["edges"][-2]["observed"]

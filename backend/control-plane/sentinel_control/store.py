@@ -86,6 +86,8 @@ class Store:
               id TEXT PRIMARY KEY, owner TEXT, name TEXT, mode TEXT,
               ts REAL, findings INTEGER, payload TEXT
             );
+            CREATE TRIGGER IF NOT EXISTS reports_immutable BEFORE UPDATE ON reports
+            BEGIN SELECT RAISE(ABORT, 'saved reports cannot be updated'); END;
             CREATE INDEX IF NOT EXISTS reports_owner_ts ON reports(owner, ts DESC);
             """
         )

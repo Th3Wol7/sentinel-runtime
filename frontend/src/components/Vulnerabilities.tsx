@@ -123,6 +123,15 @@ function detail(f: Finding, styles: ReturnType<typeof useStyles>) {
       </div>
       <Body1 block className={styles.dim}>{f.distribution} version {f.version}{f.ecosystem ? ` · ${f.ecosystem}` : ""}</Body1>
 
+      {f.provenance && (
+        <details className={styles.section}>
+          <summary>Evidence · {f.assessment} · {f.detection_method} · {f.confidence}/100 confidence</summary>
+          <div className={styles.evidence}>{f.finding_id}</div>
+          <p>{f.provenance.timestamp} · {f.states?.reachable} · Exploitability unknown</p>
+          <p>{f.recommendation}</p>
+          <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{JSON.stringify(f.provenance, null, 2)}</pre>
+        </details>
+      )}
       <Field className={styles.section} label={<InfoLabel info="0-100. The sum of the factors below, clamped to the range.">Runtime risk</InfoLabel>} hint={`${urgency(f.risk)} - ${f.risk} of 100`}>
         <ProgressBar value={f.risk / 100} thickness="large" color={f.risk >= 70 ? "error" : f.risk >= 40 ? "warning" : "success"} />
       </Field>

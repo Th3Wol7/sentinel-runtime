@@ -1,6 +1,6 @@
 # agent: Runtime Dependency Recovery (Python)
 
-The one working component today. Recovers what a Python process **actually
+Recovers what a Python process **actually
 loaded** (not just what `pip` installed) and correlates it against a CVE feed
 with a runtime-aware risk score.
 
@@ -12,12 +12,13 @@ pip install -e ".[dev]"   # or just run with `python -m sentinel_agent.cli`
 
 ## Commands
 
+Create the workload snapshot inside the application using [the evidence workflow](../../sentinel-validation/README.md).
+
 ```bash
-sentinel-agent scan                      # scan this interpreter (offline feed)
 sentinel-agent scan --snapshot t.json    # scan a captured target process
-sentinel-agent scan --online             # correlate via OSV.dev
-sentinel-agent scan --json               # machine-readable
-sentinel-agent snapshot > t.json         # capture loaded modules (run in target)
+sentinel-agent scan --snapshot t.json --online             # correlate via OSV.dev
+sentinel-agent scan --snapshot t.json --json               # machine-readable
+sentinel-agent snapshot                  # diagnostic module list only, no inventory
 ```
 
 ## How it works

@@ -1,0 +1,1 @@
+{"target":{"system":"validation-pod","process":"orders","pid":1},"acquired_at":"2026-01-01T00:00:00Z","distributions":["requests"],"versions":{"requests":"2.25.0"},"python_top_level":[],"inventory":true}

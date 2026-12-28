@@ -36,6 +36,15 @@ export type Recovered = {
 } | null;
 
 export type Finding = {
+  assessment?: string;
+  finding_id?: string;
+  executed?: boolean | null;
+  confidence?: number;
+  detection_method?: string;
+  risk_breakdown?: { points: Record<string, number> };
+  provenance?: { evidence_hash: string; timestamp: string; ruleset_version: string };
+  states?: { reachable: string };
+  recommendation?: string;
   distribution: string;
   version: string;
   cve: string;
@@ -70,7 +79,7 @@ export function urgencyLevel(risk: number): "critical" | "severe" | "elevated" |
 }
 
 export function activityLabel(f: Finding): string {
-  return f.loaded ? "Active in memory" : "Installed only";
+  return f.loaded ? "Active in memory" : "Load unconfirmed";
 }
 
 export function reachLabel(f: Finding): string {
@@ -80,8 +89,8 @@ export function reachLabel(f: Finding): string {
 }
 
 export function reachSentence(f: Finding): string {
-  if (f.reachable === true) return "The affected code runs during normal operation of this service.";
-  if (f.reachable === false) return "The component is loaded, but the affected code is never run.";
+  if (f.reachable === true) return "A path was identified. Check the method for execution evidence.";
+  if (f.reachable === false) return "No static path found. Execution remains possible.";
   return "Whether the affected code can run has not been assessed.";
 }
 
@@ -113,6 +122,11 @@ const CRITICALITY: Record<string, number> = { critical: 20, high: 10, normal: 0,
 // Reproduces backend vulns.risk_score so the UI can show every contribution and
 // have it sum to the engine's score. Keep in step with that function.
 export function riskFactors(f: Finding): RiskFactor[] {
+  if (f.risk_breakdown) {
+    return Object.entries(f.risk_breakdown.points).map(([label, points]) => ({
+      label, points, hint: f.provenance?.ruleset_version ?? "Recorded factor",
+    }));
+  }
   const out: RiskFactor[] = [];
   const base = SEVERITY_BASE[(f.severity || "MEDIUM").toUpperCase()] ?? 10;
   out.push({ label: `${severityWord(f.severity)} severity`, points: base, hint: "Baseline from the vulnerability's published severity." });

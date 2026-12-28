@@ -40,11 +40,13 @@ def module_name(root: Path, file: Path) -> str:
 def build(root: str | Path) -> CallGraph:
     root = Path(root)
     cg = CallGraph()
+    cg.skipped = []
     parsed: list[tuple[str, ast.Module]] = []
-    for file in root.rglob("*.py"):
+    for file in sorted(root.rglob("*.py")):
         try:
             tree = ast.parse(file.read_text(encoding="utf-8"))
         except (SyntaxError, UnicodeDecodeError):
+            cg.skipped.append(str(file.relative_to(root)))
             continue  # skip unparseable files rather than abort the whole scan
         mod = module_name(root, file)
         parsed.append((mod, tree))

@@ -14,9 +14,10 @@ _CAP_SYS_ADMIN = 1 << 21
 
 def classify(signals: dict) -> dict:
     root = signals.get("euid") == 0
-    privileged = bool(signals.get("cap_sys_admin")) or (root and signals.get("in_container"))
+    privileged = bool(signals.get("cap_sys_admin"))
     return {
-        "internet_exposed": bool(signals.get("public_listener")),
+        "public_listener": bool(signals.get("public_listener")),
+        "internet_exposed": signals.get("verified_internet_exposure"),
         "root": root,
         "privileged": privileged,
         "in_container": bool(signals.get("in_container")),

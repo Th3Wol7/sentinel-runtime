@@ -3,7 +3,7 @@
 Turns an uploaded artifact into findings the dashboard renders, so the platform
 *does* the work rather than only displaying it. Accepts:
 
-  - a findings report (JSON list of findings)      -> passed through
+  - a findings report (JSON list of findings)      -> isolated as unverified claims
   - the memory-parser's `--format json` recovery    -> correlated (with versions)
   - a bare loaded-modules snapshot (JSON list)       -> correlated
   - a raw memory artifact (/proc maps, ELF core,
@@ -19,135 +19,169 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import tarfile
 import tempfile
 import zipfile
 
-_SEVERITY_BASE = {"CRITICAL": 40, "HIGH": 30, "MEDIUM": 15, "LOW": 5}
+from enum import Enum
+from pathlib import Path
+
+from sentinel_agent import evidence, vulns
+from sentinel_reach import callgraph, reach
+from sentinel_graph.build import build_graph
 
 
-def _risk(loaded: bool, severity: str, epss: float, kev: bool, reachable) -> float:
-    try:
-        from sentinel_agent import vulns
-
-        return vulns.risk_score(severity, loaded, epss or 0.0, kev, reachable)
-    except Exception:
-        score = _SEVERITY_BASE.get((severity or "MEDIUM").upper(), 10)
-        score += 30 if loaded else 0
-        score += (epss or 0.0) * 20
-        score += 10 if kev else 0
-        score += 15 if reachable is True else (-25 if reachable is False else 0)
-        return min(100.0, max(0.0, round(score, 1)))
+def default_feed():
+    from importlib.resources import files
+    return json.loads(files("sentinel_agent").joinpath("data/vulns.sample.json").read_text(encoding="utf-8"))
 
 
-def default_feed() -> dict:
-    """The bundled offline vuln feed (from the agent package), or empty."""
-    try:
-        from importlib.resources import files
-
-        return json.loads(files("sentinel_agent").joinpath("data/vulns.sample.json").read_text(encoding="utf-8"))
-    except Exception:
-        return {}
-
-
-def _matcher(online: bool, feed: dict):
-    """A `(distribution, version) -> [records]` matcher, offline or live OSV."""
-    try:
-        from sentinel_agent import vulns
-
-        if online:
-            return lambda dist, ver: vulns.match_online(dist, ver)
-        return lambda dist, ver: vulns.match_offline(dist, ver, feed)
-    except Exception:
-        pypi = (feed or {}).get("PyPI", {})
-        return lambda dist, ver: pypi.get(dist, [])  # name-only fallback if the agent isn't installed
-
-
-def _reachability_index(source_dir: str):
-    """(seen, parent) from the app's call graph, or (None, None)."""
-    try:
-        from sentinel_reach import callgraph, reach
-
-        cg = callgraph.build(source_dir)
-        return reach.reachable(cg)
-    except Exception:
-        return None, None
-
-
-def findings_from_recovered(recovered: dict, feed: dict, online: bool = False, source_dir: str | None = None) -> list[dict]:
-    """Loaded distributions recovered from the capture, correlated (version-aware)."""
-    match = _matcher(online, feed)
-    versions = dict(recovered.get("versions") or {})
-    seen = parent = None
+def findings_from_recovered(recovered, feed, online=False, source_dir=None, *, raw=None, mode="recovered",
+                            source_hash=None, snapshot=None, metadata=None):
+    if not online and not feed.get("PyPI"):
+        raise ValueError("Missing vulnerability feed")
+    names = recovered.get("distributions", [])
+    versions = recovered.get("versions", {})
+    imports = recovered.get("python_top_level", [])
+    executed = recovered.get("executed", [])
+    for values in (names, imports, executed):
+        if not isinstance(values, list) or not all(isinstance(x, str) for x in values):
+            raise ValueError("Expected a list of names")
+    if not isinstance(versions, dict) or not all(isinstance(v, str) for v in versions.values()):
+        raise ValueError("Invalid version map")
+    if "acquired_at" in recovered:
+        from datetime import datetime
+        acquired = recovered["acquired_at"]
+        if not isinstance(acquired, str) or datetime.fromisoformat(acquired.replace("Z", "+00:00")).tzinfo is None:
+            raise ValueError("Expected a timestamp with time zone")
+    target = recovered.get("target")
+    if target is not None:
+        if not isinstance(target, dict) or not all(isinstance(target.get(k), str) and target[k] for k in ("system", "process")):
+            raise ValueError("Invalid target identity")
+        if type(target.get("pid")) is not int or target["pid"] <= 0 or target["process"].lower().startswith("sentinel-"):
+            raise ValueError("Invalid or collector target")
+    context = recovered.get("context") or {}
+    if not isinstance(context, dict) or not isinstance(context.get("criticality", ""), str):
+        raise ValueError("Invalid workload context")
+    if executed and not target:
+        raise ValueError("Execution evidence requires target identity")
+    loaded = {x.lower().split(".")[0] for x in imports}
+    aliases = recovered.get("imports_by_distribution", {})
+    if not isinstance(aliases, dict) or not all(isinstance(v, list) and all(isinstance(x, str) for x in v)
+                                                for v in aliases.values()):
+        raise ValueError("Invalid import mapping")
+    index = None
     if source_dir:
-        seen, parent = _reachability_index(source_dir)
-
-    out: list[dict] = []
-    for dist in recovered.get("distributions", []) or []:
-        version = versions.get(dist, "unknown")
-        for rec in match(dist, version):
-            funcs = rec.get("functions", []) or []
-            reachable = None
-            evidence = None
-            if seen is not None and funcs:
-                from sentinel_reach import reach
-
-                reachable = False
-                for fn in funcs:
-                    path = reach.path_to(fn, seen, parent)
+        graph = callgraph.build(source_dir)
+        if not graph.module_nodes or graph.skipped:
+            raise ValueError("No complete Python source graph available")
+        index = reach.reachable(graph)
+    matches = {}
+    rows = []
+    skipped = []
+    for dist in sorted(set(names)):
+        version = versions.get(dist, "")
+        if not version or (not online and not re.fullmatch(r"[0-9]+(?:\.[0-9]+)*", version)) or version == "unknown":
+            skipped.append(dist)
+            continue
+        if online:
+            records = snapshot[dist] if snapshot is not None else vulns.match_online(dist, version)
+        else:
+            records = vulns.match_offline(dist, version, feed)
+        matches[dist] = records
+        modules = aliases.get(dist, ["yaml" if dist.lower() == "pyyaml" else dist.lower().replace("-", "_")])
+        for record in records:
+            functions = sorted(record.get("functions", []))
+            hit = next((fn for fn in functions if fn in executed), None)
+            path = [hit] if hit else None
+            if not path and index:
+                for fn in functions:
+                    path = reach.path_to(fn, *index)
                     if path:
-                        reachable, evidence = True, path
                         break
-            out.append({
-                "distribution": dist,
-                "version": version,
-                "cve": rec.get("id") or rec.get("cve"),
-                "loaded": True,
-                "functions": funcs,
-                "reachable": reachable,
-                "evidence": evidence,
-                "severity": rec.get("severity", "MEDIUM"),
-                "epss": rec.get("epss", 0.0),
-                "kev": rec.get("kev", False),
-                "fixed_version": rec.get("fixed"),
-                "risk": _risk(True, rec.get("severity", "MEDIUM"), rec.get("epss", 0.0), rec.get("kev", False), reachable),
+            rows.append({
+                "load_evidence": sorted(loaded.intersection(modules)),
+                "context": context, "distribution": dist, "version": version, "cve": record["id"],
+                "installed": True if recovered.get("inventory") is True else None,
+                "loaded": bool(hit or loaded.intersection(modules)), "executed": bool(hit) or None,
+                "functions": functions, "reachable": True if path else False if index and functions else None,
+                "evidence": path, "severity": record.get("severity", "MEDIUM"),
+                "epss": record.get("epss"), "kev": record.get("kev"), "fixed_version": record.get("fixed"),
             })
-    out.sort(key=lambda r: r["risk"], reverse=True)
-    return out
+    settings = {"mode": mode, "online": online, "feed_hash": evidence.digest(matches if online else feed),
+                "source_hash": source_hash, "recovery_hash": evidence.digest(recovered)}
+    meta = evidence.metadata(raw if raw is not None else recovered, settings, target,
+                             recovered.get("acquired_at"), mode == "capture")
+    if metadata is not None:
+        metadata.update(meta)
+        metadata["skipped_versions"] = skipped
+        metadata["matched_rules"] = matches
+        metadata["feed_scope"] = "recorded online matches" if online else "supplied offline rules"
+        metadata["attribution"] = "supplied" if target and meta["timestamp"] else "missing"
+        metadata["coverage"] = "partial" if skipped or not names else "submitted versions only"
+    return evidence.finalize(rows, meta)
+
+
+class Artifact(Enum):
+    CORE = "--core"
+    DUMP = "--dump"
+    MAPS = "--maps"
+
+
+def artifact_kind(header: bytes) -> Artifact:
+    if header.startswith(b"\x7fELF"):
+        return Artifact.CORE
+    if header.startswith(b"MDMP"):
+        return Artifact.DUMP
+    if re.match(rb"[0-9a-fA-F]+-[0-9a-fA-F]+\s+[r-][w-][x-][ps]", header):
+        return Artifact.MAPS
+    raise ValueError("Unsupported capture format")
 
 
 def run_parser(path: str, parser: str = "sentinel-memory-parser") -> dict:
+    with open(path, "rb") as stream:
+        kind = artifact_kind(stream.read(128))
     exe = shutil.which(parser) or parser
     try:
-        proc = subprocess.run([exe, path, "--format", "json"], capture_output=True, text=True, timeout=120)
+        proc = subprocess.run([exe, kind.value, path, "--format", "json"], capture_output=True, text=True, timeout=120)
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError("Parser timed out") from exc
     except FileNotFoundError as e:
         raise RuntimeError("the memory-parser binary is not installed (build backend/memory-parser)") from e
     if proc.returncode != 0:
         raise RuntimeError(proc.stderr.strip() or "memory-parser failed")
-    return json.loads(proc.stdout)
+    parsed = json.loads(proc.stdout)
+    parsed["source"] = kind.name
+    parsed.pop("pid", None)
+    parsed["parser_hash"] = evidence.digest(Path(exe).read_bytes())
+    return parsed
 
 
 def extract_source(data: bytes, filename: str) -> str:
     """Extract an uploaded .zip or .tar.gz application source to a temp dir."""
     tmp = tempfile.mkdtemp(prefix="sentinel-src-")
-    bio = tempfile.SpooledTemporaryFile()
-    bio.write(data)
-    bio.seek(0)
-    if filename.endswith(".zip") or zipfile.is_zipfile(bio):
-        bio.seek(0)
-        with zipfile.ZipFile(bio) as z:
-            z.extractall(tmp)  # shortcut: trusts the archive; upgrade with path-traversal guards for untrusted uploads
-    else:
-        bio.seek(0)
-        with tarfile.open(fileobj=bio) as t:
-            t.extractall(tmp)
-    return tmp
+    try:
+        with tempfile.SpooledTemporaryFile() as bio:
+            bio.write(data)
+            bio.seek(0)
+            if zipfile.is_zipfile(bio):
+                with zipfile.ZipFile(bio) as z:
+                    z.extractall(tmp)
+            else:
+                bio.seek(0)
+                with tarfile.open(fileobj=bio) as t:
+                    t.extractall(tmp, filter="data")
+        return tmp
+    except Exception as exc:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise ValueError("Invalid source archive") from exc
 
 
 def analyze_bytes(data: bytes, feed: dict, filename: str = "", online: bool = False,
-                  source: bytes | None = None, source_name: str = "", runner=run_parser) -> dict:
+                  source: bytes | None = None, source_name: str = "", runner=run_parser, *, snapshot=None) -> dict:
     """Return {mode, findings, recovered} for an uploaded artifact (+ optional source)."""
     src_dir = None
     try:
@@ -161,7 +195,8 @@ def analyze_bytes(data: bytes, feed: dict, filename: str = "", online: bool = Fa
             parsed = None
 
         if isinstance(parsed, list) and parsed and all(isinstance(x, dict) and "cve" in x for x in parsed):
-            return {"mode": "report", "findings": parsed, "recovered": None}
+            return {"mode": "report", "findings": [], "imported_claims": parsed, "recovered": None,
+                    "metadata": evidence.metadata(data, {"mode": "unverified import"}), "verified": False}
         if isinstance(parsed, dict) and ("distributions" in parsed or "python_top_level" in parsed):
             rec = parsed
             mode = "recovered"
@@ -182,8 +217,14 @@ def analyze_bytes(data: bytes, feed: dict, filename: str = "", online: bool = Fa
                     pass
             mode = "capture"
 
-        findings = findings_from_recovered(rec, feed, online=online, source_dir=src_dir)
-        return {"mode": mode, "findings": findings, "recovered": rec,
+        meta = {}
+        findings = findings_from_recovered(rec, feed, online, src_dir, raw=data, mode=mode,
+                                           source_hash=evidence.digest(source) if source else None,
+                                           snapshot=snapshot, metadata=meta)
+        target = meta["target"]
+        subject = f"{target['system']}/{target['process']}@{target['pid']}" if target["pid"] else "unattributed"
+        graph = build_graph(findings, app=subject)
+        return {"mode": mode, "graph": graph, "metadata": meta, "findings": findings, "recovered": rec,
                 "reachability": src_dir is not None, "online": online}
     finally:
         if src_dir:

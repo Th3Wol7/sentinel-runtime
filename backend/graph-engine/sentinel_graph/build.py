@@ -9,8 +9,7 @@ We build the part grounded in data the pipeline actually produces today:
                                                        -IN_FUNCTION-> (Function)
     (Application) -REACHES {risk}-> (Function)     # only when reachable
 
-The REACHES edge *is* the exploit path: it exists only for a vulnerable function
-the app can actually reach. Process / port / cloud nodes are added when that host
+REACHES links an observed call or a static path. Exploitability remains unknown. Process / port / cloud nodes are added when that host
 context is supplied (`context=`), otherwise omitted rather than faked.
 """
 from __future__ import annotations
@@ -30,11 +29,15 @@ def build_graph(
         nodes.setdefault(nid, {"id": nid, "label": label, **props})
         return nid
 
+    reference = "supplied context"
+    observed = False
+
     def edge(src: str, dst: str, etype: str, **props) -> None:
-        key = (src, dst, etype)
+        key = (src, dst, etype, reference)
         if key not in seen_edges:
             seen_edges.add(key)
-            edges.append({"source": src, "target": dst, "type": etype, **props})
+            edges.append({"source": src, "target": dst, "type": etype, "observed": observed,
+                          "confidence": 90 if observed else 50, "evidence_source": reference, **props})
 
     app_id = node(f"app:{app}", "Application", name=app)
 
@@ -59,7 +62,9 @@ def build_graph(
             edge(cont_id or proc_id or app_id, cid, "HOSTED_ON")
 
     # Process tree + network graph from timeline events.
-    for e in events or []:
+    for i, e in enumerate(events or []):
+        reference = f"event:{i}"
+        observed = e.get("observed") is True
         kind, subject = e.get("kind"), e.get("subject", "")
         pid = subject.split(":", 1)[0]
         if kind in _PROCESS_EVENTS:
@@ -75,14 +80,25 @@ def build_graph(
             conn = node(f"net:{e.get('detail', '')}", "Connection", endpoint=e.get("detail", ""))
             edge(proc, conn, "CONNECTS_TO")
 
-    for r in rows:
-        pkg = node(f"pkg:{r['distribution']}", "Package", version=r["version"], loaded=r["loaded"])
+    versions = {}
+    for row in rows:
+        versions.setdefault(row["distribution"], set()).add((row.get("ecosystem", "PyPI"), row["version"]))
+    for i, r in enumerate(rows):
+        reference = r.get("finding_id") or f"finding:{i}"
+        observed = False
+        package = "pkg:" + r["distribution"]
+        if len(versions[r["distribution"]]) > 1:
+            package += ":" + r.get("ecosystem", "PyPI") + "@" + r["version"]
+        pkg = node(package, "Package", version=r["version"], loaded=r["loaded"])
         edge(app_id, pkg, "DEPENDS_ON")
         cve = node(f"cve:{r['cve']}", "CVE", risk=r["risk"], reachable=r["reachable"])
         edge(pkg, cve, "HAS_VULNERABILITY")
         for fn in r.get("functions") or []:
             fid = node(f"fn:{fn}", "Function", name=fn)
             edge(cve, fid, "IN_FUNCTION")
-            if r["reachable"]:  # the exploit path: reachable vulnerable function
+            path = r.get("evidence") or []
+            if r["reachable"] and path and path[-1] in (fn, "observed executing " + fn):
+                observed = r.get("executed") is True
                 edge(app_id, fid, "REACHES", risk=r["risk"])
+                observed = False
     return {"nodes": list(nodes.values()), "edges": edges}

@@ -1,0 +1,66 @@
+{
+  "python": {
+    "scenario": "Live Python process imports an inert YAML module with synthetic vulnerable distribution metadata.",
+    "expected": [
+      "CVE-2020-14343"
+    ],
+    "actual": [
+      "CVE-2020-14343"
+    ],
+    "false_positives": [],
+    "false_negatives": [],
+    "confidence": [
+      90
+    ]
+  },
+  "java": {
+    "scenario": "A Java classpath names a vulnerable logging JAR. No class execution is claimed.",
+    "expected": [
+      "CVE-2021-44228"
+    ],
+    "actual": [
+      "CVE-2021-44228"
+    ],
+    "false_positives": [],
+    "false_negatives": [],
+    "confidence": [
+      30
+    ]
+  },
+  "container": {
+    "scenario": "A saved container inventory declares an affected HTTP package without import evidence.",
+    "expected": [
+      "CVE-2023-32681"
+    ],
+    "actual": [
+      "CVE-2023-32681"
+    ],
+    "false_positives": [],
+    "false_negatives": [],
+    "confidence": [
+      60
+    ]
+  },
+  "kev": {
+    "scenario": "The Java fixture has a frozen known-exploited advisory. No local exploit is inferred.",
+    "expected": [
+      "CVE-2021-44228"
+    ],
+    "actual": [
+      "CVE-2021-44228"
+    ],
+    "false_positives": [],
+    "false_negatives": [],
+    "confidence": [
+      30
+    ]
+  },
+  "patched": {
+    "scenario": "The same container inventory uses the fixed version.",
+    "expected": [],
+    "actual": [],
+    "false_positives": [],
+    "false_negatives": [],
+    "confidence": []
+  }
+}
