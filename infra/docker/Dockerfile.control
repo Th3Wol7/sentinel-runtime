@@ -6,7 +6,7 @@ COPY backend/memory-parser/src/ ./src/
 # The default parser uses only the standard library. Keep optional signature dependencies out.
 RUN rustc --edition=2021 -O src/main.rs -o sentinel-memory-parser
 
-FROM python:3.12-slim
+FROM python:3.15-slim
 COPY --from=parser /src/sentinel-memory-parser /usr/local/bin/
 COPY backend/graph-engine/ /app/graph-engine/
 COPY backend/agent/ /app/agent/
