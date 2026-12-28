@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "sentinel-runtime": {
+      "command": "sentinel-mcp",
+      "args": [],
+      "env": {}
+    }
+  }
+}

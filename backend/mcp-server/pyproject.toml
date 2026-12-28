@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sentinel-mcp"
+version = "0.1.0"
+description = "Model Context Protocol server exposing Sentinel Runtime's analysis as tools"
+requires-python = ">=3.10"
+license = { text = "Apache-2.0" }
+# Needs the analysis CLIs on PATH (install the sibling packages too):
+#   pip install -e ../orchestrator -e ../reporting -e .
+dependencies = ["mcp>=2"]
+
+[project.scripts]
+sentinel-mcp = "sentinel_mcp.server:main"
+
+[project.optional-dependencies]
+dev = ["pytest>=7"]
+
+[tool.setuptools]
+packages = ["sentinel_mcp"]

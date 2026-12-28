@@ -70,8 +70,8 @@ function buildTree(events: TimelineEvent[]): { roots: Proc[]; children: Map<numb
 
 export function Timeline() {
   const styles = useStyles();
-  const [events, setEvents] = useState<TimelineEvent[]>(SAMPLE_EVENTS);
-  const [source, setSource] = useState("Sample incident");
+  const [events, setEvents] = useState<TimelineEvent[]>([]);
+  const [source, setSource] = useState("No data");
   const [filter, setFilter] = useState<string>("");
   const [view, setView] = useState<"events" | "tree">("events");
   const fileRef = useRef<HTMLInputElement>(null);
@@ -128,6 +128,7 @@ export function Timeline() {
             </>
           )}
           <Button icon={<ArrowImport20Regular />} onClick={() => fileRef.current?.click()}>Load events</Button>
+          <Button appearance="subtle" onClick={() => { setEvents(SAMPLE_EVENTS); setSource("Sample incident"); setFilter(""); }}>Load sample</Button>
           <input ref={fileRef} type="file" accept="application/json,.json" onChange={onFile} style={{ display: "none" }} />
         </div>
       </div>
