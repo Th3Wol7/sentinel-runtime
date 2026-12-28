@@ -13,10 +13,6 @@ import {
   MfaRequired, removeAgent, Role, timeAgo, upgradeAgent,
 } from "../api";
 
-const STORE_KEY = "sentinel.fleet.conn";
-function loadConn(): Conn | null {
-  try { const raw = sessionStorage.getItem(STORE_KEY); return raw ? (JSON.parse(raw) as Conn) : null; } catch { return null; }
-}
 const roleWord = (r: Role) => (r === "admin" ? "Administrator" : "Viewer");
 const healthColor = (h: Agent["health"]) =>
   ({ healthy: "success", stale: "warning", offline: "danger", pending: "informative" }[h] as any);
@@ -34,9 +30,8 @@ const useStyles = makeStyles({
   actions: { display: "flex", gap: tokens.spacingHorizontalS, marginTop: tokens.spacingVerticalL },
 });
 
-export function Fleet() {
+export function Fleet({ conn, setConn }: { conn: Conn | null; setConn: (value: Conn | null) => void }) {
   const styles = useStyles();
-  const [conn, setConn] = useState<Conn | null>(loadConn);
   const [server, setServer] = useState(defaultServer);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -58,7 +53,6 @@ export function Fleet() {
 
   useEffect(() => {
     if (!conn) return;
-    sessionStorage.setItem(STORE_KEY, JSON.stringify(conn));
     refresh(conn);
     const id = window.setInterval(() => refresh(conn), 5000);
     return () => window.clearInterval(id);
@@ -80,7 +74,7 @@ export function Fleet() {
       else setError((e as Error).message);
     }
   }
-  function signOut() { sessionStorage.removeItem(STORE_KEY); setConn(null); setAgents([]); setSelected(null); }
+  function signOut() { setConn(null); setAgents([]); setSelected(null); }
   async function act(fn: () => Promise<unknown>) {
     if (!conn) return;
     try { await fn(); await refresh(conn); } catch (e) { setError((e as Error).message); }

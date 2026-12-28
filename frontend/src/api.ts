@@ -117,7 +117,7 @@ export const mfaSetup = (c: Conn) => req(c, "/v1/mfa/setup", "POST") as Promise<
 export const mfaEnable = (c: Conn, code: string) => req(c, "/v1/mfa/enable", "POST", { code });
 export const mfaDisable = (c: Conn, code: string) => req(c, "/v1/mfa/disable", "POST", { code });
 
-const STORE_KEY = "sentinel.fleet.conn";
+export const STORE_KEY = "sentinel.fleet.conn";
 export function loadConn(): Conn | null {
   try {
     const raw = sessionStorage.getItem(STORE_KEY);
@@ -166,7 +166,30 @@ export function healthWord(h: Health): string {
 }
 
 // ---- server-side capture analysis ----
-export type AnalyzeResult = { mode: string; findings: unknown[]; recovered: unknown; reachability?: boolean; online?: boolean };
+export type ReportSummary = { id: string; name: string; mode: string; ts: number; findings: number };
+
+export async function listReports(c: Conn): Promise<ReportSummary[]> {
+  const data = await req(c, "/v1/reports");
+  if (!data || typeof data !== "object" || !("reports" in data) || !Array.isArray(data.reports)
+    || !data.reports.every(r => r && typeof r.id === "string" && typeof r.name === "string"
+      && typeof r.mode === "string" && Number.isFinite(r.ts) && Number.isInteger(r.findings))) {
+    throw new Error("Invalid report history.");
+  }
+  return data.reports;
+}
+
+export async function getReport(c: Conn, id: string) {
+  const data = await req(c, "/v1/reports/" + encodeURIComponent(id));
+  if (!data || typeof data !== "object" || !("id" in data) || data.id !== id
+    || !("findings" in data) || !Array.isArray(data.findings)
+    || !data.findings.every(f => f && typeof f.cve === "string")
+    || !("recovered" in data) || typeof data.recovered !== "object" || Array.isArray(data.recovered)) {
+    throw new Error("Invalid saved report.");
+  }
+  return { findings: data.findings, recovered: data.recovered };
+}
+
+export type AnalyzeResult = { id: string; mode: string; findings: unknown[]; recovered: unknown; reachability?: boolean; online?: boolean };
 
 export async function analyzeCapture(
   c: Conn,

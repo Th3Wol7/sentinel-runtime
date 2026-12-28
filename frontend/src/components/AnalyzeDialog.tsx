@@ -16,7 +16,7 @@ const useStyles = makeStyles({
 });
 
 export function AnalyzeDialog({ onFindings, children, open: openProp, onOpenChange }: {
-  onFindings: (f: Finding[], source: string, recovered: Recovered) => void;
+  onFindings: (f: Finding[], source: string, recovered: Recovered, id: string) => void;
   children?: React.ReactElement; // the trigger button (omit for controlled use)
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -40,7 +40,7 @@ export function AnalyzeDialog({ onFindings, children, open: openProp, onOpenChan
     try {
       const r = await analyzeCapture(conn, capture, { online, source });
       const f = r.findings as Finding[];
-      onFindings(f, capture.name, (r.recovered ?? null) as Recovered);
+      onFindings(f, capture.name, (r.recovered ?? null) as Recovered, r.id);
       setOpen(false);
       notify({
         intent: "success",

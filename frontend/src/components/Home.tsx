@@ -45,7 +45,7 @@ const useStyles = makeStyles({
 export function Home({ findings, source, onNavigate, onOpenReport, onLoadSample, onOpenCve, onFindings }: {
   findings: Finding[]; source: string;
   onNavigate: (v: View) => void; onOpenReport: () => void; onLoadSample: () => void; onOpenCve: (cve: string) => void;
-  onFindings: (f: Finding[], source: string, recovered: Recovered) => void;
+  onFindings: (f: Finding[], source: string, recovered: Recovered, id: string) => void;
 }) {
   const styles = useStyles();
   const conn = loadConn();

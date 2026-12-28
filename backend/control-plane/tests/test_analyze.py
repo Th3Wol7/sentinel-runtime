@@ -99,6 +99,43 @@ def test_analyze_requires_auth_and_a_file():
     assert client.post("/v1/analyze", headers={"Authorization": "Bearer root-tok"}).status_code == 400
 
 
+def test_private_history_survives_restart(tmp_path):
+    path = str(tmp_path / "history.db")
+    store = Store(path)
+    store.create_user("ada", "pw", "viewer")
+    client = create_app(store, "root-tok", "enroll").test_client()
+
+    def login():
+        token = client.post("/v1/login", json={"username": "ada", "password": "pw"}).get_json()["token"]
+        return {"Authorization": f"Bearer {token}"}
+
+    owner = login()
+    results = []
+    for name in ("first.json", "second.json"):
+        data = {"file": (io.BytesIO(json.dumps(RECOVERED).encode()), name)}
+        results.append(client.post("/v1/analyze", data=data, headers=owner).get_json())
+
+    store = Store(path)
+    client = create_app(store, "root-tok", "enroll").test_client()
+    owner = login()
+    other = {"Authorization": "Bearer root-tok"}
+    url = "/v1/reports"
+    assert client.get(url).status_code == 401
+    rows = client.get(url, headers=owner).get_json()["reports"]
+    assert [r["id"] for r in rows] == [r["id"] for r in reversed(results)]
+    assert rows[0]["name"] == "second.json" and "payload" not in rows[0]
+    assert client.get(url, headers=other).get_json()["reports"] == []
+    detail = url + "/" + rows[1]["id"]
+    assert client.get(detail, headers=other).status_code == 404
+    assert client.delete(detail, headers=other).status_code == 404
+    assert client.get(detail, headers=owner).get_json() == results[0]
+    assert client.delete(detail, headers=owner).status_code == 200
+    assert client.get(detail, headers=owner).status_code == 404
+    store.delete_user("ada")
+    store.create_user("ada", "pw", "viewer")
+    assert client.get(url, headers=login()).get_json()["reports"] == []
+
+
 def test_feeds_endpoint_returns_all_three():
     app, _ = _app()
     assert set(app.test_client().get("/v1/feeds").get_json()) == {"osv", "epss", "kev"}

@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import {
-  FluentProvider, Spinner,
+  FluentProvider, Spinner, Select,
   Button, Tooltip,
   Menu, MenuTrigger, MenuPopover, MenuList, MenuItem,
   Toaster, useToastController, useId, Toast, ToastTitle, ToastBody,
@@ -12,6 +12,7 @@ import {
   Memory16Regular, BoxMultiple20Regular, Flowchart20Regular, Cube20Regular, Target20Regular,
   ScanType20Regular, Beaker20Regular, Settings20Regular, MoreHorizontal20Regular,
 } from "@fluentui/react-icons";
+import { Conn, getReport, listReports, loadConn, ReportSummary, STORE_KEY } from "./api";
 import { Finding, Recovered, SAMPLE, SAMPLE_RECOVERED } from "./data";
 import { NotifyContext, Notify } from "./toast";
 import { sentinelDark, sentinelLight } from "./styles/theme";
@@ -85,7 +86,76 @@ const NAV_FOOT: NavItem[] = [
   { id: "help", label: "Help", icon: <QuestionCircle20Regular /> },
 ];
 
+const selectionKey = "sentinel.reportId";
+
 export function App() {
+  const [conn, setConn] = useState(loadConn);
+  function changeSession(next: Conn | null) {
+    if (next) sessionStorage.setItem(STORE_KEY, JSON.stringify(next));
+    else sessionStorage.removeItem(STORE_KEY);
+    sessionStorage.removeItem(selectionKey);
+    setConn(next);
+  }
+  return <Dashboard key={conn ? "signed-in" : "guest"} conn={conn} changeSession={changeSession} />;
+}
+
+function Dashboard({ conn, changeSession }: { conn: Conn | null; changeSession: (next: Conn | null) => void }) {
+  const [reports, setReports] = useState<ReportSummary[]>([]);
+  const [selected, setSelected] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const revision = useRef(0);
+  const historyRequest = useRef(0);
+
+  function select(id: string) {
+    revision.current++;
+    setLoading(false);
+    setSelected(id);
+    if (id) sessionStorage.setItem(selectionKey, id);
+    else sessionStorage.removeItem(selectionKey);
+  }
+
+  async function openReport(report: ReportSummary) {
+    if (!conn) return;
+    const request = ++revision.current;
+    setLoading(true);
+    try {
+      const result = await getReport(conn, report.id);
+      if (request !== revision.current) return;
+      select(report.id);
+      setFindings(result.findings);
+      setRecovered(result.recovered);
+      setSource(report.name);
+      setActive(null);
+    } catch (error) {
+      if (request !== revision.current) return;
+      setLoading(false);
+      setFailed(true);
+      notify({ intent: "error", title: "Could not open analysis", body: String(error) });
+    }
+  }
+
+  async function refreshHistory(restore: boolean) {
+    if (!conn) return;
+    const request = ++historyRequest.current;
+    const initialSelection = revision.current;
+    setFailed(false);
+    try {
+      const rows = await listReports(conn);
+      if (request !== historyRequest.current) return;
+      setReports(rows);
+      const last = sessionStorage.getItem(selectionKey);
+      if (restore && initialSelection === revision.current && rows.length) await openReport(rows.find(r => r.id === last) ?? rows[0]);
+    } catch {
+      if (request === historyRequest.current) setFailed(true);
+    }
+  }
+
+  useEffect(() => {
+    refreshHistory(true);
+    return () => { revision.current++; historyRequest.current++; };
+  }, [conn]);
+
   const [view, setView] = useState<View>("overview");
   const [findings, setFindings] = useState<Finding[]>([]);
   const [recovered, setRecovered] = useState<Recovered>(null);
@@ -128,12 +198,14 @@ export function App() {
       try {
         const data = JSON.parse(txt);
         if (!Array.isArray(data) || !data.every((d) => d && typeof d.cve === "string")) throw new Error("bad");
-        setFindings(data as Finding[]); setSource(file.name); setActive(null); setRecovered(null); go("vulns");
+        select(""); setFindings(data as Finding[]); setSource(file.name); setActive(null); setRecovered(null); go("vulns");
       } catch { notify({ intent: "error", title: "Could not open report", body: "The file is not a valid analysis report." }); }
     });
   }
-  const loadSample = () => { setFindings(SAMPLE); setSource("Sample data"); setRecovered(SAMPLE_RECOVERED); setActive(null); };
-  const onFindings = (f: Finding[], name: string, rec: Recovered) => {
+  const loadSample = () => { select(""); setFindings(SAMPLE); setSource("Sample data"); setRecovered(SAMPLE_RECOVERED); setActive(null); };
+  const onFindings = (f: Finding[], name: string, rec: Recovered, id: string) => {
+    select(id);
+    refreshHistory(false);
     setFindings(f); setSource(name); setRecovered(rec); setActive(null); go("vulns");
   };
 
@@ -160,6 +232,25 @@ export function App() {
             </div>
             <span className="topbar-spacer" />
             <div className="topbar-actions">
+              {!conn ? (
+                <Button appearance="subtle" icon={<Clock20Regular />} onClick={() => go("fleet")}>My analyses</Button>
+              ) : failed ? (
+                <Button onClick={() => refreshHistory(!selected)}>Retry history</Button>
+              ) : (
+                <Select aria-label="My analyses" title="My analyses" style={{ maxWidth: "min(26vw, 320px)" }}
+                  value={loading ? "" : selected} disabled={loading || !reports.length}
+                  onChange={(_, data) => {
+                    const row = reports.find(r => r.id === data.value);
+                    if (row) openReport(row);
+                  }}>
+                  <option value="" disabled>{loading ? "Loading analysis…" : reports.length ? "My analyses" : "No saved analyses"}</option>
+                  {reports.map(r => (
+                    <option key={r.id} value={r.id}>
+                      {r.name} · {new Date(r.ts * 1000).toLocaleString()} · {r.mode} · {r.findings} findings
+                    </option>
+                  ))}
+                </Select>
+              )}
               <GlobalSearch findings={findings} onOpenCve={openCve} onNavigate={(v) => go(v as View)} />
               <Button appearance="primary" icon={<ScanType20Regular />} onClick={() => setAnalyzeOpen(true)}>Analyze</Button>
               <input ref={fileRef} type="file" accept="application/json,.json" onChange={onFile} style={{ display: "none" }} />
@@ -182,7 +273,7 @@ export function App() {
           </header>
 
           <main className="content">
-            <Suspense fallback={<div style={{ display: "flex", justifyContent: "center", padding: "48px" }}><Spinner label="Loading…" /></div>}>
+            <Suspense key={selected} fallback={<div style={{ display: "flex", justifyContent: "center", padding: "48px" }}><Spinner label="Loading…" /></div>}>
               {view === "overview" && <Home findings={findings} source={source} onNavigate={(v) => go(v as View)} onOpenReport={() => fileRef.current?.click()} onLoadSample={loadSample} onOpenCve={openCve} onFindings={onFindings} />}
               {view === "vulns" && <Vulnerabilities findings={findings} active={active} onActivate={setActive} />}
               {view === "forensics" && <MemoryForensics recovered={recovered} source={source} onFindings={onFindings} />}
@@ -192,8 +283,25 @@ export function App() {
               {view === "containers" && <ContainerAwareness findings={findings} onOpenCve={openCve} />}
               {view === "exploit" && <ExploitPrediction findings={findings} onOpenCve={openCve} />}
               {view === "timeline" && <Timeline />}
+              {view === "reports" && conn && (
+                <section aria-label="My analyses" style={{ marginBottom: 20 }}>
+                  <h2>My analyses</h2>
+                  <Button size="small" disabled={loading} onClick={() => refreshHistory(false)}>Refresh history</Button>
+                  {!reports.length && <p>{failed ? "History unavailable." : "No saved analyses yet."}</p>}
+                  <div style={{ maxHeight: "30vh", overflowY: "auto" }}>
+                    {reports.map(r => (
+                      <div key={r.id} style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 12, paddingBlock: 4 }}>
+                        <Button appearance={r.id === selected ? "primary" : "secondary"}
+                          aria-pressed={r.id === selected} disabled={loading} onClick={() => openReport(r)}
+                          style={{ overflowWrap: "anywhere" }}>{r.name}</Button>
+                        <span>{new Date(r.ts * 1000).toLocaleString()} · {r.mode} · {r.findings} findings</span>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
               {view === "reports" && <Reports findings={findings} source={source} />}
-              {view === "fleet" && <Fleet />}
+              {view === "fleet" && <Fleet conn={conn} setConn={changeSession} />}
               {view === "investigate" && <Investigate />}
               {view === "admin" && <Admin />}
               {view === "help" && <Help />}
@@ -201,7 +309,7 @@ export function App() {
           </main>
 
           <footer className="statusbar">
-            <span className="status-dot">{findings.length ? `Connected to ${source}` : "No data loaded"}</span>
+            <span className="status-dot">{selected || findings.length ? `Connected to ${source}` : "No data loaded"}</span>
             {showCounts && (
               <span className="status-right">
                 <span><span className="num">{findings.length}</span> findings</span>

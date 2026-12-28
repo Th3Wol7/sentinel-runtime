@@ -82,6 +82,11 @@ class Store:
               id INTEGER PRIMARY KEY AUTOINCREMENT, case_id TEXT, author TEXT,
               ts REAL, body TEXT, evidence_id INTEGER
             );
+            CREATE TABLE IF NOT EXISTS reports (
+              id TEXT PRIMARY KEY, owner TEXT, name TEXT, mode TEXT,
+              ts REAL, findings INTEGER, payload TEXT
+            );
+            CREATE INDEX IF NOT EXISTS reports_owner_ts ON reports(owner, ts DESC);
             """
         )
         # Migrate older registries that predate the MFA columns.
@@ -129,6 +134,9 @@ class Store:
     def delete_user(self, username: str) -> bool:
         with self._lock:
             cur = self._db.execute("DELETE FROM users WHERE username=?", (username,))
+            if cur.rowcount:
+                self._db.execute("DELETE FROM reports WHERE owner=?", (username,))
+                self._db.execute("DELETE FROM api_keys WHERE owner=?", (username,))
             self._db.execute("DELETE FROM sessions WHERE username=?", (username,))
             self._db.commit()
             return cur.rowcount > 0
@@ -351,6 +359,40 @@ class Store:
             "evidence": [{**dict(r), "data": json.loads(r["data"] or "{}")} for r in ev],
             "notes": self.list_notes(case_id, limit=10000),
         }
+
+    # ---- saved analysis reports (per-user history) ----
+    def save_report(self, owner: str, name: str, result: dict) -> str:
+        rid = secrets.token_hex(8)
+        with self._lock:
+            self._db.execute(
+                "INSERT INTO reports (id,owner,name,mode,ts,findings,payload) VALUES (?,?,?,?,?,?,?)",
+                (rid, owner, name or "capture", result.get("mode", ""), time.time(),
+                 len(result.get("findings") or []), json.dumps(result)),
+            )
+            self._db.commit()
+        return rid
+
+    def list_reports(self, owner: str) -> list[dict]:
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT id,name,mode,ts,findings FROM reports WHERE owner=? ORDER BY ts DESC, rowid DESC",
+                (owner,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def get_report(self, owner: str, rid: str) -> dict | None:
+        """Owner-scoped: a user can only load their own reports."""
+        with self._lock:
+            row = self._db.execute(
+                "SELECT payload FROM reports WHERE id=? AND owner=?", (rid, owner)
+            ).fetchone()
+        return {**json.loads(row["payload"]), "id": rid} if row else None
+
+    def delete_report(self, owner: str, rid: str) -> bool:
+        with self._lock:
+            cur = self._db.execute("DELETE FROM reports WHERE id=? AND owner=?", (rid, owner))
+            self._db.commit()
+            return cur.rowcount > 0
 
     # ---- admin operations ----
     def set_config(self, agent_id: str, config: dict) -> None:

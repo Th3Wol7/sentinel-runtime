@@ -137,14 +137,14 @@ function anomaliesCard(recovered: NonNullable<Recovered>, styles: ReturnType<typ
 
 // 1 ── Memory Forensics ───────────────────────────────────────────────
 export function MemoryForensics({ recovered, source, onFindings }: {
-  recovered: Recovered; source: string; onFindings: (f: Finding[], src: string, rec: Recovered) => void;
+  recovered: Recovered; source: string; onFindings: (f: Finding[], src: string, recovered: Recovered, id: string) => void;
 }) {
   const styles = useStyles();
   const versions = recovered?.versions || {};
   return (
     <div>
       {heading(styles, "What a process actually loaded, recovered from a capture - not a manifest. Submit a core dump, Windows minidump, /proc maps, or a snapshot.")}
-      <AnalyzeDialog onFindings={(f, src) => onFindings(f, src, recovered)}>
+      <AnalyzeDialog onFindings={onFindings}>
         <Button appearance="primary" icon={<ScanType20Regular />}>Analyze a capture…</Button>
       </AnalyzeDialog>
 

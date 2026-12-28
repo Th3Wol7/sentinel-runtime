@@ -227,9 +227,31 @@ def create_app(
             )
         except RuntimeError as e:
             raise ApiError(501, f"cannot analyze this capture on the server: {e}")
+        result["id"] = store.save_report(p["username"], f.filename or "capture", result)  # per-user history
         store.audit(p["username"], "analyze",
                     f"{f.filename or 'capture'} ({result['mode']}{', online' if online else ''}{', +source' if src else ''})")
         return jsonify(result)
+
+    @app.get("/v1/reports")
+    def reports_list():
+        p = require("viewer")
+        return jsonify({"reports": store.list_reports(p["username"])})
+
+    @app.get("/v1/reports/<rid>")
+    def report_get(rid):
+        p = require("viewer")
+        rep = store.get_report(p["username"], rid)
+        if not rep:
+            raise ApiError(404, "unknown report")
+        return jsonify(rep)
+
+    @app.delete("/v1/reports/<rid>")
+    def report_delete(rid):
+        p = require("viewer")
+        if not store.delete_report(p["username"], rid):
+            raise ApiError(404, "unknown report")
+        store.audit(p["username"], "delete_report", rid)
+        return jsonify({"ok": True})
 
     # ---- incident investigation ----
     @app.get("/v1/search")
