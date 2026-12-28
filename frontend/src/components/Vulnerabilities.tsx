@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   makeStyles, tokens, shorthands,
-  Badge, Text, Title2, Title3, Subtitle2, Body1, Caption1, Divider, Button, InfoLabel,
-  ProgressBar, Field, mergeClasses,
+  Badge, Text, Title3, Subtitle2, Body1, Caption1, Divider, Button, InfoLabel,
+  ProgressBar, Field, mergeClasses, ToggleButton,
 } from "@fluentui/react-components";
 import { ShieldTask20Regular, Open16Regular } from "@fluentui/react-icons";
 import {
@@ -18,6 +18,7 @@ const LEVEL_COLOR: Record<string, string> = {
 };
 
 const useStyles = makeStyles({
+  toolbar: { display: "flex", alignItems: "center", gap: tokens.spacingHorizontalS, flexWrap: "wrap", marginBottom: tokens.spacingVerticalL },
   split: { display: "grid", gridTemplateColumns: "minmax(300px, 380px) minmax(0, 1fr)", gap: tokens.spacingHorizontalL, alignItems: "start" },
   single: { gridTemplateColumns: "minmax(0, 1fr)" },
   list: {
@@ -62,28 +63,35 @@ export function Vulnerabilities({ findings, active, onActivate }: {
 }) {
   const styles = useStyles();
   const sorted = useMemo(() => [...findings].sort((a, b) => b.risk - a.risk), [findings]);
+  const [facet, setFacet] = useState({ kev: false, reach: false, loaded: false });
+  const visible = useMemo(() => sorted.filter((f) =>
+    (!facet.kev || f.kev) && (!facet.reach || f.reachable === true) && (!facet.loaded || f.loaded)
+  ), [sorted, facet]);
   const [selCve, setSelCve] = useState<string | null>(active);
   useEffect(() => { if (active) setSelCve(active); }, [active]);
-  const selected = sorted.find((f) => f.cve === selCve) ?? sorted[0] ?? null;
+  const selected = sorted.find((f) => f.cve === selCve) ?? visible[0] ?? sorted[0] ?? null;
   const select = (cve: string) => { setSelCve(cve); onActivate(cve); };
 
   if (findings.length === 0) {
     return <Body1 className={styles.dim}>No findings to show. Open an analysis report or analyze a capture to begin.</Body1>;
   }
 
-  const reachableN = findings.filter((f) => f.reachable === true).length;
+  const reachableN = visible.filter((f) => f.reachable === true).length;
 
   return (
     <div>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: tokens.spacingVerticalL }}>
-        <Title2>Vulnerabilities</Title2>
-        <Caption1 className={styles.dim}>{findings.length} findings · {reachableN} reachable · ranked by runtime risk</Caption1>
+      <div className={styles.toolbar}>
+        <Caption1 className={styles.dim}>Prioritise by</Caption1>
+        <ToggleButton size="small" checked={facet.kev} onClick={() => setFacet((s) => ({ ...s, kev: !s.kev }))}>Known-exploited</ToggleButton>
+        <ToggleButton size="small" checked={facet.reach} onClick={() => setFacet((s) => ({ ...s, reach: !s.reach }))}>Reachable</ToggleButton>
+        <ToggleButton size="small" checked={facet.loaded} onClick={() => setFacet((s) => ({ ...s, loaded: !s.loaded }))}>Loaded</ToggleButton>
       </div>
 
       <div className={mergeClasses(styles.split)}>
         <div className={styles.list} role="listbox" aria-label="Findings">
-          <div className={styles.listHead}><Caption1 className={styles.dim}>Risk · Component · Exploit</Caption1></div>
-          {sorted.map((f) => (
+          <div className={styles.listHead}><Caption1 className={styles.dim}>{visible.length} of {findings.length} shown · {reachableN} reachable · ranked by runtime risk</Caption1></div>
+          {visible.length === 0 && <div style={{ padding: tokens.spacingVerticalL }}><Caption1 className={styles.dim}>No findings match these filters.</Caption1></div>}
+          {visible.map((f) => (
             <button key={f.cve + f.distribution} role="option" aria-selected={selected?.cve === f.cve}
                     className={mergeClasses(styles.row, selected?.cve === f.cve && styles.rowSel)}
                     onClick={() => select(f.cve)}>

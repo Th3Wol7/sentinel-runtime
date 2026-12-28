@@ -9,14 +9,190 @@
 //!   modulelist @ Rva of StreamType==4: u32 NumberOfModules, then N × MINIDUMP_MODULE (108 B)
 //!   MINIDUMP_MODULE.ModuleNameRva @ offset 20 -> MINIDUMP_STRING { u32 byte-len, UTF-16LE }
 
+use crate::anomaly::{Anomaly, Region};
+
 const SIGNATURE: &[u8; 4] = b"MDMP";
 const MODULE_LIST_STREAM: u32 = 4;
+const MEMORY64_LIST_STREAM: u32 = 9;
+const MEMORY_INFO_LIST_STREAM: u32 = 16;
 const MODULE_RECORD_SIZE: usize = 108; // sizeof(MINIDUMP_MODULE)
 const NAME_RVA_OFFSET: usize = 20; // MINIDUMP_MODULE.ModuleNameRva
+
+// Windows page protections (MINIDUMP_MEMORY_INFO.Protect) and region types.
+const PAGE_EXECUTE_ANY: u32 = 0xF0; // EXECUTE | EXECUTE_READ | EXECUTE_READWRITE | EXECUTE_WRITECOPY
+const PAGE_WRITE_ANY: u32 = 0x04 | 0x08 | 0x40 | 0x80; // READWRITE | WRITECOPY | EXEC_READWRITE | EXEC_WRITECOPY
+const MEM_COMMIT: u32 = 0x1000;
+const MEM_IMAGE: u32 = 0x100_0000;
+const MEM_MAPPED: u32 = 0x4_0000;
 
 fn u32_at(b: &[u8], off: usize) -> Option<u32> {
     b.get(off..off.checked_add(4)?)
         .map(|s| u32::from_le_bytes(s.try_into().unwrap()))
+}
+
+fn u64_at(b: &[u8], off: usize) -> Option<u64> {
+    b.get(off..off.checked_add(8)?)
+        .map(|s| u64::from_le_bytes(s.try_into().unwrap()))
+}
+
+/// RVA of the first stream of `stype` in the directory, or None.
+fn find_stream(data: &[u8], stype: u32) -> Option<usize> {
+    let n_streams = u32_at(data, 8)? as usize;
+    let dir_rva = u32_at(data, 12)? as usize;
+    for k in 0..n_streams {
+        let e = dir_rva.checked_add(k.checked_mul(12)?)?;
+        if u32_at(data, e)? == stype {
+            return Some(u32_at(data, e + 8)? as usize);
+        }
+    }
+    None
+}
+
+/// First four bytes mapped at `addr`, via the Memory64List, as "PE"/"ELF" magic.
+fn magic_at(data: &[u8], addr: u64) -> Option<&'static str> {
+    let rva = find_stream(data, MEMORY64_LIST_STREAM)?;
+    let n = u64_at(data, rva)? as usize;
+    let base_rva = u64_at(data, rva + 8)? as usize;
+    let mut off = base_rva;
+    for k in 0..n {
+        let e = rva.checked_add(16)?.checked_add(k.checked_mul(16)?)?;
+        let start = u64_at(data, e)?;
+        let size = u64_at(data, e + 8)?;
+        if addr >= start && addr < start.checked_add(size)? {
+            let pos = off.checked_add((addr - start) as usize)?;
+            let head = data.get(pos..pos.checked_add(4)?)?;
+            return if head.starts_with(b"MZ") {
+                Some("PE")
+            } else if head.starts_with(b"\x7fELF") {
+                Some("ELF")
+            } else {
+                None
+            };
+        }
+        off = off.checked_add(size as usize)?;
+    }
+    None
+}
+
+/// Memory regions from the MemoryInfoList (page protections + region type) so
+/// RWX and private-executable (injected) memory in a minidump is detectable —
+/// the Windows analogue of a core dump's PT_LOAD flags.
+pub fn memory_regions(data: &[u8]) -> Vec<Region> {
+    let Some(rva) = find_stream(data, MEMORY_INFO_LIST_STREAM) else { return Vec::new() };
+    let (Some(hdr), Some(entry_sz), Some(count)) =
+        (u32_at(data, rva), u32_at(data, rva + 4), u64_at(data, rva + 8))
+    else {
+        return Vec::new();
+    };
+    let base = rva + hdr as usize;
+    let mut out = Vec::new();
+    for i in 0..count as usize {
+        let Some(e) = base.checked_add(i.checked_mul(entry_sz as usize).unwrap_or(usize::MAX)) else { break };
+        let (Some(start), Some(region_sz), Some(state), Some(protect), Some(rtype)) = (
+            u64_at(data, e),
+            u64_at(data, e + 24),
+            u32_at(data, e + 32),
+            u32_at(data, e + 36),
+            u32_at(data, e + 40),
+        ) else {
+            break;
+        };
+        if state & MEM_COMMIT == 0 {
+            continue; // reserved/free memory carries no code
+        }
+        let exec = protect & PAGE_EXECUTE_ANY != 0;
+        let write = protect & PAGE_WRITE_ANY != 0;
+        if !exec && !write {
+            continue;
+        }
+        let backed = rtype == MEM_IMAGE || rtype == MEM_MAPPED;
+        let path = backed.then(|| "mapped image".to_string());
+        let magic = if exec && !backed { magic_at(data, start) } else { None };
+        out.push(Region { start, end: start.saturating_add(region_sz), write, exec, path, magic });
+    }
+    out
+}
+
+/// All anomaly-relevant regions in a minidump: module backing paths (for
+/// suspicious-location checks) plus memory-info regions (for RWX / injection).
+pub fn regions(data: &[u8]) -> Vec<Region> {
+    let mut r = module_regions(data);
+    r.extend(memory_regions(data));
+    r
+}
+
+/// Loaded modules as (base address, name).
+fn module_list(data: &[u8]) -> Vec<(u64, String)> {
+    let mut out = Vec::new();
+    let Some(list) = find_stream(data, MODULE_LIST_STREAM) else { return out };
+    let Some(count) = u32_at(data, list) else { return out };
+    for m in 0..count as usize {
+        let Some(entry) = m.checked_mul(MODULE_RECORD_SIZE).and_then(|x| list.checked_add(4)?.checked_add(x)) else { break };
+        let (Some(base), Some(name_rva)) = (u64_at(data, entry), u32_at(data, entry + NAME_RVA_OFFSET)) else { break };
+        if let Some(name) = read_mdstring(data, name_rva as usize) {
+            out.push((base, name));
+        }
+    }
+    out
+}
+
+/// Read `len` bytes of process memory at virtual address `addr` from the
+/// Memory64List (the full-memory stream MiniDumpWithFullMemory writes).
+fn read_memory(data: &[u8], addr: u64, len: usize) -> Option<Vec<u8>> {
+    let rva = find_stream(data, MEMORY64_LIST_STREAM)?;
+    let n = u64_at(data, rva)? as usize;
+    let mut off = u64_at(data, rva + 8)? as usize; // BaseRva: ranges' bytes are concatenated here
+    for k in 0..n {
+        let e = rva.checked_add(16)?.checked_add(k.checked_mul(16)?)?;
+        let start = u64_at(data, e)?;
+        let size = u64_at(data, e + 8)?;
+        if addr >= start && addr < start.checked_add(size)? {
+            let take = len.min((start + size - addr) as usize);
+            let pos = off.checked_add((addr - start) as usize)?;
+            return data.get(pos..pos.checked_add(take)?).map(|s| s.to_vec());
+        }
+        off = off.checked_add(size as usize)?;
+    }
+    None
+}
+
+/// Resolve a module's on-disk file, trying the module root (mounted image) first.
+fn read_pe(name: &str, root: Option<&std::path::Path>) -> Option<Vec<u8>> {
+    if let Some(r) = root {
+        let after_drive = name.splitn(2, ':').last().unwrap_or(name).trim_start_matches(['\\', '/']);
+        let base = name.rsplit(['\\', '/']).next().unwrap_or(name);
+        for cand in [after_drive, base] {
+            if let Ok(b) = std::fs::read(r.join(cand)) {
+                return Some(b);
+            }
+        }
+    }
+    std::fs::read(name).ok()
+}
+
+/// Detect inline hooks in a minidump: diff each module's loaded executable
+/// sections against the on-disk PE, masking base relocations.
+pub fn check_inline_hooks(data: &[u8], module_root: Option<&std::path::Path>) -> Vec<Anomaly> {
+    let mut out = Vec::new();
+    for (base, name) in module_list(data) {
+        let Some(disk) = read_pe(&name, module_root) else { continue };
+        let Some(pe) = crate::pe::parse_pe(&disk) else { continue };
+        let modname = name.rsplit(['\\', '/']).next().unwrap_or(&name);
+        for sec in pe.sections.iter().filter(|s| s.exec && s.raw_size > 0) {
+            let len = sec.vsize.min(sec.raw_size) as usize;
+            let Some(disk_seg) = disk.get(sec.raw_ptr as usize..sec.raw_ptr as usize + len) else { continue };
+            let Some(mem_seg) = read_memory(data, base + sec.va as u64, len) else { continue };
+            let relocs: Vec<usize> = pe
+                .reloc_rvas
+                .iter()
+                .filter(|&&r| r >= sec.va as u64 && r < sec.va as u64 + sec.vsize as u64)
+                .map(|&r| (r - sec.va as u64) as usize)
+                .collect();
+            let patches = crate::hooks::diff(disk_seg, &mem_seg, &relocs);
+            out.extend(crate::hooks::to_anomalies(&patches, base + sec.va as u64, modname));
+        }
+    }
+    out
 }
 
 pub fn is_minidump(data: &[u8]) -> bool {
@@ -52,6 +228,18 @@ pub fn module_paths(data: &[u8]) -> Option<Vec<String>> {
         }
     }
     Some(out)
+}
+
+/// Loaded modules as [`Region`]s for anomaly analysis. The module list carries
+/// no page protections, so permissions are left false here — enough to flag a
+/// module loaded from a Windows temp directory (suspicious backing); RWX/unbacked
+/// detection needs the memory-info stream, a later addition.
+pub fn module_regions(data: &[u8]) -> Vec<Region> {
+    module_paths(data)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|path| Region { start: 0, end: 0, write: false, exec: false, path: Some(path), magic: None })
+        .collect()
 }
 
 /// MINIDUMP_STRING: u32 length in *bytes*, then that many bytes of UTF-16LE.
@@ -112,5 +300,114 @@ mod tests {
     fn malformed_does_not_panic() {
         // truncated right after the signature — every bounds check must hold
         assert!(module_paths(b"MDMP\x00\x00\x00\x00\xff\xff\xff\xff").is_none());
+    }
+
+    // A minidump with a MemoryInfoList (one RWX-private region, one MEM_IMAGE
+    // region) and a Memory64List carrying a PE header for the private region.
+    fn synthetic_mem() -> Vec<u8> {
+        let dir_rva = 32usize;
+        let info_rva = dir_rva + 24; // 2 directory entries
+        let info_hdr = 16usize;
+        let entry_sz = 48usize;
+        let n_entries = 2usize;
+        let mem64_rva = info_rva + info_hdr + n_entries * entry_sz;
+        let bytes_rva = mem64_rva + 16 + 16; // header(16) + 1 range(16)
+        let region_bytes = b"MZ\x90\x00AAAAAAAAAAAA"; // 16 bytes, PE magic
+        let mut b = vec![0u8; bytes_rva + region_bytes.len()];
+
+        b[..4].copy_from_slice(SIGNATURE);
+        b[8..12].copy_from_slice(&2u32.to_le_bytes());
+        b[12..16].copy_from_slice(&(dir_rva as u32).to_le_bytes());
+
+        b[dir_rva..dir_rva + 4].copy_from_slice(&MEMORY_INFO_LIST_STREAM.to_le_bytes());
+        b[dir_rva + 8..dir_rva + 12].copy_from_slice(&(info_rva as u32).to_le_bytes());
+        let d1 = dir_rva + 12;
+        b[d1..d1 + 4].copy_from_slice(&MEMORY64_LIST_STREAM.to_le_bytes());
+        b[d1 + 8..d1 + 12].copy_from_slice(&(mem64_rva as u32).to_le_bytes());
+
+        b[info_rva..info_rva + 4].copy_from_slice(&(info_hdr as u32).to_le_bytes());
+        b[info_rva + 4..info_rva + 8].copy_from_slice(&(entry_sz as u32).to_le_bytes());
+        b[info_rva + 8..info_rva + 16].copy_from_slice(&(n_entries as u64).to_le_bytes());
+
+        let put_entry = |b: &mut [u8], at: usize, base: u64, prot: u32, rtype: u32| {
+            b[at..at + 8].copy_from_slice(&base.to_le_bytes());
+            b[at + 24..at + 32].copy_from_slice(&0x1000u64.to_le_bytes());
+            b[at + 32..at + 36].copy_from_slice(&MEM_COMMIT.to_le_bytes());
+            b[at + 36..at + 40].copy_from_slice(&prot.to_le_bytes());
+            b[at + 40..at + 44].copy_from_slice(&rtype.to_le_bytes());
+        };
+        let e0 = info_rva + info_hdr;
+        put_entry(&mut b, e0, 0x10000, 0x40, 0x2_0000); // PAGE_EXECUTE_READWRITE, MEM_PRIVATE
+        put_entry(&mut b, e0 + entry_sz, 0x400000, 0x20, MEM_IMAGE); // EXECUTE_READ, image
+
+        b[mem64_rva..mem64_rva + 8].copy_from_slice(&1u64.to_le_bytes());
+        b[mem64_rva + 8..mem64_rva + 16].copy_from_slice(&(bytes_rva as u64).to_le_bytes());
+        let r0 = mem64_rva + 16;
+        b[r0..r0 + 8].copy_from_slice(&0x10000u64.to_le_bytes());
+        b[r0 + 8..r0 + 16].copy_from_slice(&(region_bytes.len() as u64).to_le_bytes());
+        b[bytes_rva..bytes_rva + region_bytes.len()].copy_from_slice(region_bytes);
+        b
+    }
+
+    #[test]
+    fn memory_info_flags_rwx_and_private_exec_with_magic() {
+        let dump = synthetic_mem();
+        let regions = memory_regions(&dump);
+        let priv_rwx = regions.iter().find(|r| r.start == 0x10000).expect("private region");
+        assert!(priv_rwx.exec && priv_rwx.write && priv_rwx.path.is_none());
+        assert_eq!(priv_rwx.magic, Some("PE"));
+        let image = regions.iter().find(|r| r.start == 0x400000).expect("image region");
+        assert!(image.exec && image.path.is_some()); // backed -> not injection
+
+        let a = crate::anomaly::detect(&regions);
+        assert!(a.iter().any(|x| x.kind == "rwx"));
+        assert!(a.iter().any(|x| x.kind == "floating_header")); // PE header in private memory
+        assert!(!a.iter().any(|x| x.start == 0x400000)); // the image region is clean
+    }
+
+    #[test]
+    fn pe_inline_hook_detected_relocation_ignored() {
+        let pe = crate::pe::synthetic_pe();
+        let text = &pe[0x400..0x600]; // .text raw data
+        let mut mem = text.to_vec();
+        mem[8] ^= 0xFF; // relocation site (RVA 0x1008) -> must be ignored
+        mem[20] ^= 0xFF; // genuine patch -> must be flagged
+        let load_base = 0x0000_7FF6_0000_0000u64;
+        let text_va = 0x1000u64;
+
+        // module file provided under a module root (name resolves to mod.dll)
+        let root = std::env::temp_dir().join(format!("sentinel-pe-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("mod.dll"), &pe).unwrap();
+
+        let name: Vec<u8> = "mod.dll".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let (mods_rva, name_rva, mem64_rva, bytes_rva) = (56usize, 168usize, 186usize, 218usize);
+        let mut b = vec![0u8; bytes_rva + mem.len()];
+        b[..4].copy_from_slice(SIGNATURE);
+        b[8..12].copy_from_slice(&2u32.to_le_bytes());
+        b[12..16].copy_from_slice(&32u32.to_le_bytes());
+        b[32..36].copy_from_slice(&MODULE_LIST_STREAM.to_le_bytes());
+        b[40..44].copy_from_slice(&(mods_rva as u32).to_le_bytes());
+        b[44..48].copy_from_slice(&MEMORY64_LIST_STREAM.to_le_bytes());
+        b[52..56].copy_from_slice(&(mem64_rva as u32).to_le_bytes());
+        b[mods_rva..mods_rva + 4].copy_from_slice(&1u32.to_le_bytes());
+        let rec = mods_rva + 4;
+        b[rec..rec + 8].copy_from_slice(&load_base.to_le_bytes());
+        b[rec + NAME_RVA_OFFSET..rec + NAME_RVA_OFFSET + 4].copy_from_slice(&(name_rva as u32).to_le_bytes());
+        b[name_rva..name_rva + 4].copy_from_slice(&(name.len() as u32).to_le_bytes());
+        b[name_rva + 4..name_rva + 4 + name.len()].copy_from_slice(&name);
+        b[mem64_rva..mem64_rva + 8].copy_from_slice(&1u64.to_le_bytes());
+        b[mem64_rva + 8..mem64_rva + 16].copy_from_slice(&(bytes_rva as u64).to_le_bytes());
+        let r0 = mem64_rva + 16;
+        b[r0..r0 + 8].copy_from_slice(&(load_base + text_va).to_le_bytes());
+        b[r0 + 8..r0 + 16].copy_from_slice(&(mem.len() as u64).to_le_bytes());
+        b[bytes_rva..bytes_rva + mem.len()].copy_from_slice(&mem);
+
+        let anoms = check_inline_hooks(&b, Some(root.as_path()));
+        assert_eq!(anoms.len(), 1, "exactly the hook, relocation masked");
+        assert_eq!(anoms[0].kind, "inline_hook");
+        assert_eq!(anoms[0].start, load_base + text_va + 20);
+
+        std::fs::remove_dir_all(&root).ok();
     }
 }

@@ -1,52 +1,83 @@
-/* Design system - a standard mid-2010s Microsoft desktop tool.
-   Single hue (212): neutrals are desaturated 212, the accent is Windows blue.
-   Dark theme is the same hue, inverted lightness (set [data-theme="dark"]). */
-:root[data-theme="dark"] {
-  --bg: hsl(var(--h) 24% 9%);
-  --pane: hsl(var(--h) 20% 13%);
-  --band: hsl(var(--h) 22% 16%);
-  --band-2: hsl(var(--h) 22% 13%);
-  --ink: hsl(var(--h) 20% 92%);
+/* Sentinel design language — a dark-first security console.
+   Neutrals are one desaturated slate hue (--h). The accent is a restrained
+   cyan-steel (--ha), used sparingly for interaction, never for severity.
+   Severity and health use dedicated semantic hues (red / orange / amber /
+   steel / green) so an analyst reads risk by colour, not by shade of blue.
+   Dark is the default; [data-theme="light"] inverts lightness. */
+:root {
+  --h: 214; /* neutral slate hue */
+  --ha: 199; /* accent hue — cyan-steel */
+
+  /* Dark console (default) */
+  --bg: hsl(var(--h) 24% 8%); /* app background */
+  --pane: hsl(var(--h) 20% 11%); /* content surfaces */
+  --band: hsl(var(--h) 22% 14%); /* bars, headers */
+  --band-2: hsl(var(--h) 22% 11%);
+  --raise: hsl(var(--h) 20% 16%); /* hover / raised rows */
+
+  --ink: hsl(var(--h) 18% 93%);
   --muted: hsl(var(--h) 12% 66%);
-  --faint: hsl(var(--h) 10% 52%);
-  --line: hsl(var(--h) 16% 26%);
-  --line-strong: hsl(var(--h) 16% 32%);
-  --accent: hsl(var(--h) 80% 64%);
-  --accent-hi: hsl(var(--h) 88% 74%);
-  --sel: hsl(var(--h) 55% 26%);
-  --sel-line: hsl(var(--h) 70% 52%);
-  --btn-top: hsl(var(--h) 20% 22%);
-  --btn-bot: hsl(var(--h) 20% 16%);
-  --btn-line: hsl(var(--h) 14% 36%);
+  --faint: hsl(var(--h) 10% 50%);
+
+  --line: hsl(var(--h) 16% 22%); /* hairlines */
+  --line-strong: hsl(var(--h) 16% 30%);
+
+  --accent: hsl(var(--ha) 70% 58%);
+  --accent-hi: hsl(var(--ha) 82% 68%);
+  --accent-dim: hsl(var(--ha) 60% 20%);
+  --on-accent: hsl(var(--h) 30% 8%);
+
+  --sel: hsl(var(--ha) 45% 18%); /* row selection */
+  --sel-line: hsl(var(--ha) 65% 46%);
+
+  /* Semantic severity — the only non-neutral palette in the product. */
+  --sev-critical: hsl(2 78% 60%);
+  --sev-high: hsl(24 86% 58%);
+  --sev-medium: hsl(42 88% 56%);
+  --sev-low: hsl(var(--ha) 42% 58%);
+  --sev-none: hsl(var(--h) 12% 52%);
+
+  /* System health / status */
+  --ok: hsl(150 56% 48%);
+  --warn: hsl(42 88% 56%);
+  --bad: hsl(2 78% 60%);
+  --info: var(--accent);
+
+  --mono: "JetBrains Mono", "IBM Plex Mono", ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
+  --ease: cubic-bezier(0.33, 0, 0.2, 1);
 }
 
-:root {
-  --h: 212;
+:root[data-theme="light"] {
+  --bg: hsl(var(--h) 24% 95%);
+  --pane: hsl(var(--h) 30% 100%);
+  --band: hsl(var(--h) 24% 97%);
+  --band-2: hsl(var(--h) 20% 93%);
+  --raise: hsl(var(--h) 36% 97%);
 
-  --bg: hsl(var(--h) 20% 93%); /* window background */
-  --pane: hsl(var(--h) 30% 99%); /* content panes */
-  --band: hsl(var(--h) 22% 95%); /* title/command/status bars, headers */
-  --band-2: hsl(var(--h) 20% 91%);
-
-  --ink: hsl(var(--h) 20% 14%);
+  --ink: hsl(var(--h) 22% 13%);
   --muted: hsl(var(--h) 12% 38%);
   --faint: hsl(var(--h) 10% 52%);
 
-  --line: hsl(var(--h) 18% 84%);
-  --line-strong: hsl(var(--h) 16% 76%);
+  --line: hsl(var(--h) 18% 85%);
+  --line-strong: hsl(var(--h) 16% 74%);
 
-  --accent: hsl(var(--h) 82% 38%); /* Windows blue */
-  --accent-hi: hsl(var(--h) 82% 46%);
+  --accent: hsl(var(--ha) 78% 38%);
+  --accent-hi: hsl(var(--ha) 78% 46%);
+  --accent-dim: hsl(var(--ha) 60% 90%);
   --on-accent: #ffffff;
 
-  --sel: hsl(var(--h) 80% 90%); /* list selection */
-  --sel-line: hsl(var(--h) 72% 68%);
+  --sel: hsl(var(--ha) 70% 92%);
+  --sel-line: hsl(var(--ha) 65% 62%);
 
-  --btn-top: hsl(var(--h) 25% 99%);
-  --btn-bot: hsl(var(--h) 20% 92%);
-  --btn-line: hsl(var(--h) 14% 68%);
+  --sev-critical: hsl(2 72% 46%);
+  --sev-high: hsl(24 82% 44%);
+  --sev-medium: hsl(38 86% 40%);
+  --sev-low: hsl(var(--ha) 52% 42%);
+  --sev-none: hsl(var(--h) 10% 55%);
 
-  --ease: cubic-bezier(0.33, 0, 0.2, 1);
+  --ok: hsl(150 62% 34%);
+  --warn: hsl(38 86% 40%);
+  --bad: hsl(2 72% 46%);
 }
 
 * {
@@ -64,24 +95,27 @@ body {
   max-width: 100%;
   background: var(--bg);
   color: var(--ink);
-  font-family: "Segoe UI", "Segoe UI Web (West European)", Tahoma, Geneva, Verdana, sans-serif;
-  font-size: 14px;
+  font-family: "Inter", "Segoe UI", "Segoe UI Web (West European)", system-ui, sans-serif;
+  font-size: 13px;
   -webkit-font-smoothing: antialiased;
-  font-variant-numeric: slashed-zero; /* slashed zeros - a forensic 0 is never an O */
-  hanging-punctuation: first last; /* quote marks hang into the margin */
+  font-variant-numeric: slashed-zero; /* a forensic 0 is never an O */
 }
 #root {
   min-height: 100svh; /* mobile chrome doesn't jump the layout */
 }
 
-/* Classic Windows keyboard focus - a dotted rectangle, always present. */
+/* Keyboard focus — a solid accent ring, modern but unambiguous. */
 :focus-visible {
-  outline: 1px dotted var(--ink);
-  outline-offset: 2px;
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
-/* Tabular figures so numbers line up in the list. */
+/* Tabular figures so numbers line up in grids. */
 .num {
+  font-variant-numeric: slashed-zero tabular-nums;
+}
+.mono {
+  font-family: var(--mono);
   font-variant-numeric: slashed-zero tabular-nums;
 }
 

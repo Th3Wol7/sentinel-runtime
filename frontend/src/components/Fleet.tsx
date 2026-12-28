@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   makeStyles, tokens, shorthands,
-  Card, CardHeader, Field, Input, Button, Dropdown, Option, Badge, Divider,
+  Card, CardHeader, Field, Input, Button, Dropdown, Option, Badge, Divider, Spinner,
   Table, TableHeader, TableRow, TableHeaderCell, TableBody, TableCell,
   Text, Title3, Subtitle2, Body1, Caption1, MessageBar, MessageBarBody, InfoLabel,
   Dialog, DialogSurface, DialogBody, DialogTitle, DialogContent, DialogActions, DialogTrigger,
@@ -51,9 +51,10 @@ export function Fleet() {
   const [nuRole, setNuRole] = useState<Role>("viewer");
   const [nuMsg, setNuMsg] = useState<string | null>(null);
   const [upVer, setUpVer] = useState("");
+  const [loaded, setLoaded] = useState(false);
 
   const refresh = useCallback((c: Conn) =>
-    listAgents(c).then((a) => { setAgents(a); setError(null); }).catch((e: Error) => setError(e.message)), []);
+    listAgents(c).then((a) => { setAgents(a); setError(null); }).catch((e: Error) => setError(e.message)).finally(() => setLoaded(true)), []);
 
   useEffect(() => {
     if (!conn) return;
@@ -132,7 +133,9 @@ export function Fleet() {
         <Caption1 className={styles.dim}>Signed in as <strong>{conn.username}</strong> - {roleWord(conn.role)}</Caption1>
         {error && <MessageBar intent="error" style={{ marginTop: tokens.spacingVerticalS }}><MessageBarBody>{error}</MessageBarBody></MessageBar>}
 
-        {agents.length === 0 ? (
+        {!loaded ? (
+          <div style={{ display: "flex", justifyContent: "center", padding: tokens.spacingVerticalXXL }}><Spinner label="Loading agents…" /></div>
+        ) : agents.length === 0 ? (
           <Body1 className={styles.dim} style={{ marginTop: tokens.spacingVerticalL }}>No agents have enrolled yet. Install an agent and point it at this control plane.</Body1>
         ) : (
           <Table size="small" aria-label="Agents" style={{ marginTop: tokens.spacingVerticalM }}>

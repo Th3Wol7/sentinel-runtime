@@ -3,7 +3,34 @@
 //! actually loaded in memory — shared objects and the on-disk files behind
 //! imported modules — recoverable without injecting into the target.
 
+use crate::anomaly::Region;
 use std::collections::HashSet;
+
+/// Parse every map line into a [`Region`] (address range, permissions, backing
+/// path) so anomaly detection sees anonymous/executable regions too — the ones
+/// `mapped_paths` deliberately drops. The `/proc` listing has no bytes, so
+/// header magic is never known here (`magic: None`).
+pub fn regions(maps: &str) -> Vec<Region> {
+    let mut out = Vec::new();
+    for line in maps.lines() {
+        let mut f = line.split_whitespace();
+        let (Some(addr), Some(perms)) = (f.next(), f.next()) else { continue };
+        let Some((start, end)) = addr.split_once('-') else { continue };
+        let (Ok(start), Ok(end)) = (u64::from_str_radix(start, 16), u64::from_str_radix(end, 16)) else { continue };
+        let p = perms.as_bytes();
+        let write = p.get(1) == Some(&b'w');
+        let exec = p.get(2) == Some(&b'x');
+        // pathname is everything after the 5th field (addr perms offset dev inode).
+        let name = line.split_whitespace().skip(5).collect::<Vec<_>>().join(" ");
+        let path = if name.starts_with('/') || name.contains("(deleted)") || name.contains("memfd:") {
+            Some(name)
+        } else {
+            None // [heap], [stack], [vdso], or a bare anonymous mapping
+        };
+        out.push(Region { start, end, write, exec, path, magic: None });
+    }
+    out
+}
 
 /// File-backed pathnames mapped into the process, de-duplicated, in first-seen
 /// order. Anonymous regions, `[heap]`, `[stack]`, `[vdso]` etc. are dropped.
@@ -46,5 +73,20 @@ mod tests {
     fn de_duplicates() {
         let dup = format!("{SAMPLE}\n{SAMPLE}");
         assert_eq!(mapped_paths(&dup).len(), mapped_paths(SAMPLE).len());
+    }
+
+    #[test]
+    fn regions_expose_rwx_anonymous_exec_and_temp_backing() {
+        let sample = "\
+00400000-00401000 r-xp 00000000 08:01 1  /usr/bin/app
+0dead000-0deaf000 rwxp 00000000 00:00 0
+0beef000-0beff000 r-xp 00000000 00:00 0
+0caf0000-0caff000 r-xp 00000000 08:01 7  /tmp/evil.so";
+        let a = crate::anomaly::detect(&regions(sample));
+        assert!(a.iter().any(|x| x.kind == "rwx"));
+        assert!(a.iter().any(|x| x.kind == "unbacked_exec"));
+        assert!(a.iter().any(|x| x.kind == "suspicious_backing"));
+        // the clean file-backed /usr/bin/app region raises nothing
+        assert_eq!(a.iter().filter(|x| x.kind == "rwx").count(), 1);
     }
 }

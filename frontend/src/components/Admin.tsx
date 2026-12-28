@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   makeStyles, tokens, shorthands,
-  Card, Field, Input, Button, Dropdown, Option, Badge, Divider, Text, Title3, Subtitle2, Body1, Caption1, Tab, TabList,
+  Card, Field, Input, Button, Dropdown, Option, Badge, Divider, Text, Title3, Subtitle2, Body1, Caption1, Tab, TabList, Spinner,
   Table, TableHeader, TableRow, TableHeaderCell, TableBody, TableCell, MessageBar, MessageBarBody,
   Dialog, DialogSurface, DialogBody, DialogTitle, DialogContent, DialogActions, DialogTrigger,
 } from "@fluentui/react-components";
@@ -38,6 +38,7 @@ export function Admin() {
   const [mfaSecret, setMfaSecret] = useState<string | null>(null); const [mfaCode, setMfaCode] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const [section, setSection] = useState("operators");
+  const [loaded, setLoaded] = useState(false);
 
   const isAdmin = conn?.role === "admin";
 
@@ -45,7 +46,8 @@ export function Admin() {
     if (!conn || !isAdmin) return;
     Promise.all([listUsers(conn), listApiKeys(conn), listAudit(conn)])
       .then(([u, k, a]) => { setUsers(u); setKeys(k); setAudit(a); setErr(null); })
-      .catch((e: Error) => setErr(e.message));
+      .catch((e: Error) => setErr(e.message))
+      .finally(() => setLoaded(true));
   }, [conn, isAdmin]);
 
   useEffect(() => { refresh(); }, [refresh]);
@@ -59,10 +61,12 @@ export function Admin() {
 
   return (
     <div>
-      <Title3 block>Administration</Title3>
       <Caption1 className={styles.dim}>Accounts, API keys, two-factor, and the audit trail.</Caption1>
       {err && <MessageBar intent="error" style={{ margin: `${tokens.spacingVerticalM} 0` }}><MessageBarBody>{err}</MessageBarBody></MessageBar>}
 
+      {!loaded ? (
+        <div style={{ display: "flex", justifyContent: "center", padding: tokens.spacingVerticalXXL }}><Spinner label="Loading…" /></div>
+      ) : (
       <div className={styles.module}>
         <TabList className={styles.nav} vertical selectedValue={section} onTabSelect={(_, d) => setSection(d.value as string)}>
           <Tab value="operators">Operators</Tab>
@@ -177,6 +181,7 @@ export function Admin() {
         )}
         </div>
       </div>
+      )}
     </div>
   );
 }

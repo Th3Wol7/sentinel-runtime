@@ -225,6 +225,13 @@ export function AttackGraph({ findings, active }: { findings: Finding[]; active:
           <Button size="small" icon={<ArrowClockwise16Regular />} onClick={() => setT({ s: 1, x: 0, y: 0 })}>Reset view</Button>
         )}
       </div>
+      <div className="graph-legend">
+        <span className="legend-item"><span className="legend-swatch app" />Application</span>
+        <span className="legend-item"><span className="legend-swatch" />Component / vulnerability</span>
+        <span className="legend-item"><span className="legend-swatch reach" />Reachable code</span>
+        <span className="legend-item"><span className="legend-line" />Reachable path</span>
+        <span className="legend-item legend-hint">Click a component to collapse its branch · scroll to zoom · drag to pan</span>
+      </div>
       <svg
         ref={svgRef}
         className={`graph${active ? " focusing" : ""}${drag.current ? " grabbing" : ""}`}

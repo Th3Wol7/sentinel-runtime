@@ -1,10 +1,37 @@
+import { useMemo, useState } from "react";
 import {
   makeStyles, tokens, shorthands,
-  Card, CardHeader, Button, Badge, Text, Title2, Subtitle2, Body1, Caption1, InfoLabel, Divider,
+  Card, CardHeader, Button, Badge, Text, Subtitle2, Body1, Caption1, InfoLabel, Divider,
   Table, TableHeader, TableRow, TableHeaderCell, TableBody, TableCell,
 } from "@fluentui/react-components";
-import { ScanType20Regular } from "@fluentui/react-icons";
-import { Finding, HostContext, Recovered, urgency, urgencyLevel, severityWord } from "../data";
+import { ScanType20Regular, ChevronRight16Regular, ChevronDown16Regular } from "@fluentui/react-icons";
+import { Anomaly, Assessment, Finding, HostContext, Recovered, urgency, urgencyLevel, severityWord } from "../data";
+
+// Shared click-to-sort for the data grids. Fluent TableHeaderCell renders the
+// accessible sort button + aria-sort when given sortDirection.
+type Sort = { col: string; dir: "asc" | "desc" };
+const SEV_RANK: Record<string, number> = { CRITICAL: 4, HIGH: 3, MEDIUM: 2, LOW: 1 };
+
+function sortRows<T>(rows: T[], sort: Sort, val: (r: T, col: string) => number | string): T[] {
+  return [...rows].sort((a, b) => {
+    const av = val(a, sort.col), bv = val(b, sort.col);
+    const c = av < bv ? -1 : av > bv ? 1 : 0;
+    return sort.dir === "asc" ? c : -c;
+  });
+}
+
+function SortHeader({ label, col, sort, setSort, info }: {
+  label: string; col: string; sort: Sort; setSort: (f: (s: Sort) => Sort) => void; info?: string;
+}) {
+  const active = sort.col === col;
+  return (
+    <TableHeaderCell
+      sortDirection={active ? (sort.dir === "asc" ? "ascending" : "descending") : undefined}
+      onClick={() => setSort((s) => ({ col, dir: s.col === col && s.dir === "desc" ? "asc" : "desc" }))}>
+      {info ? <InfoLabel info={info} size="small">{label}</InfoLabel> : label}
+    </TableHeaderCell>
+  );
+}
 import { AnalyzeDialog } from "./AnalyzeDialog";
 import { ContainerGraph } from "./ContainerGraph";
 
@@ -14,15 +41,26 @@ const useStyles = makeStyles({
   cols: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: tokens.spacingHorizontalL },
   mono: { fontFamily: tokens.fontFamilyMonospace, fontSize: tokens.fontSizeBase200, fontVariantNumeric: "slashed-zero" },
   row: { cursor: "pointer" },
+  pkgToggle: { display: "flex", alignItems: "center", gap: tokens.spacingHorizontalXS, cursor: "pointer" },
+  sub: { marginTop: tokens.spacingVerticalXS, paddingLeft: "22px", display: "flex", flexDirection: "column", gap: "2px" },
+  subRow: { display: "flex", alignItems: "center", gap: tokens.spacingHorizontalS, cursor: "pointer", ...shorthands.padding("2px", "0") },
   chips: { display: "flex", flexWrap: "wrap", gap: tokens.spacingHorizontalS, marginTop: tokens.spacingVerticalM },
+  capBar: { display: "flex", flexWrap: "wrap", gap: tokens.spacingHorizontalXXL, ...shorthands.padding(tokens.spacingVerticalM, tokens.spacingHorizontalL), marginTop: tokens.spacingVerticalL, backgroundColor: tokens.colorNeutralBackground2, ...shorthands.border("1px", "solid", tokens.colorNeutralStroke2), borderRadius: tokens.borderRadiusMedium },
+  capItem: { display: "flex", flexDirection: "column", gap: "2px", minWidth: 0 },
+  capNum: { fontSize: "22px", lineHeight: 1, fontWeight: tokens.fontWeightBold, fontVariantNumeric: "slashed-zero tabular-nums" },
+  assess: { marginTop: tokens.spacingVerticalL },
+  assessHead: { display: "flex", alignItems: "center", gap: tokens.spacingHorizontalM, flexWrap: "wrap", marginBottom: tokens.spacingVerticalS },
+  section: { marginTop: tokens.spacingVerticalM },
+  chain: { margin: `${tokens.spacingVerticalS} 0 0`, paddingLeft: tokens.spacingHorizontalXL, display: "flex", flexDirection: "column", gap: tokens.spacingVerticalXS },
+  caveat: { marginTop: tokens.spacingVerticalM, color: tokens.colorNeutralForeground3, fontStyle: "italic" },
+  anomalyRow: { display: "flex", gap: tokens.spacingHorizontalM, alignItems: "flex-start", ...shorthands.padding(tokens.spacingVerticalS, "0"), ...shorthands.borderBottom("1px", "solid", tokens.colorNeutralStroke2) },
   pill: { ...shorthands.padding(tokens.spacingVerticalXS, tokens.spacingHorizontalS), backgroundColor: tokens.colorNeutralBackground3, borderRadius: tokens.borderRadiusSmall, marginBottom: tokens.spacingVerticalXS, fontFamily: tokens.fontFamilyMonospace, fontSize: tokens.fontSizeBase200 },
   bucket: { marginBottom: tokens.spacingVerticalL },
 });
 
-function heading(styles: ReturnType<typeof useStyles>, title: string, blurb: string) {
+function heading(styles: ReturnType<typeof useStyles>, blurb: string) {
   return (
     <div className={styles.head}>
-      <Title2 block>{title}</Title2>
       <Body1 block className={styles.dim}>{blurb}</Body1>
     </div>
   );
@@ -35,6 +73,68 @@ const urgencyBadge = (f: Finding) => (
   </Badge>
 );
 
+const VERDICT: Record<Assessment["verdict"], { label: string; color: "danger" | "warning" | "important" | "success" }> = {
+  compromised: { label: "Compromised", color: "danger" },
+  suspicious: { label: "Suspicious", color: "important" },
+  exposed: { label: "Exposed — no breach evidence", color: "warning" },
+  no_evidence: { label: "No compromise evidence", color: "success" },
+};
+const ANOMALY_LABEL: Record<string, string> = {
+  floating_header: "Reflectively loaded module",
+  unbacked_exec: "Injected executable memory",
+  rwx: "Writable + executable memory",
+  suspicious_backing: "Code from an untrusted location",
+  hidden_module: "Hidden / unlinked module",
+  inline_hook: "Inline hook / patched code",
+  module_tampering: "Tampered module (hash mismatch)",
+  unknown_module: "Unrecognized module",
+  signature: "Malware signature",
+};
+const confColor = (c: string) => (c === "high" ? "danger" : c === "medium" ? "warning" : "informative") as "danger" | "warning" | "informative";
+
+function assessmentCard(a: Assessment, styles: ReturnType<typeof useStyles>) {
+  const v = VERDICT[a.verdict];
+  return (
+    <Card className={styles.assess}>
+      <div className={styles.assessHead}>
+        <Badge appearance="filled" color={v.color} size="large">{v.label}</Badge>
+        <Caption1 className={styles.dim}>{a.confidence} confidence · compromise score {a.score}/100</Caption1>
+      </div>
+      <Body1 block>{a.summary}</Body1>
+      <Subtitle2 block className={styles.section}>Evidence chain</Subtitle2>
+      <ol className={styles.chain}>{a.chain.map((c, i) => <li key={i}><Body1>{c}</Body1></li>)}</ol>
+      {a.caveats.map((c, i) => <Caption1 key={i} block className={styles.caveat}>{c}</Caption1>)}
+    </Card>
+  );
+}
+
+function anomaliesCard(recovered: NonNullable<Recovered>, styles: ReturnType<typeof useStyles>) {
+  const anomalies = recovered.anomalies ?? [];
+  return (
+    <Card style={{ marginTop: tokens.spacingVerticalL }}>
+      <Subtitle2 block>Memory anomalies ({anomalies.length})</Subtitle2>
+      <Caption1 className={styles.dim}>Regions that should not exist in a healthy process.</Caption1>
+      <div style={{ marginTop: tokens.spacingVerticalM }}>
+        {anomalies.map((an: Anomaly, i: number) => (
+          <div key={i} className={styles.anomalyRow}>
+            <Badge appearance="outline" color={confColor(an.confidence)}>{an.confidence}</Badge>
+            <div>
+              <Text weight="semibold">{ANOMALY_LABEL[an.kind] || an.kind}</Text>
+              <Body1 block className={styles.mono}>{an.detail}</Body1>
+            </div>
+          </div>
+        ))}
+      </div>
+      {recovered.signature_hits && recovered.signature_hits.length > 0 && (
+        <Caption1 block className={styles.dim} style={{ marginTop: tokens.spacingVerticalS }}>Signature hits: {recovered.signature_hits.join(", ")}</Caption1>
+      )}
+      {recovered.iocs && recovered.iocs.length > 0 && (
+        <Caption1 block className={styles.dim}>Indicators: {recovered.iocs.map((i) => i.value).join("  ·  ")}</Caption1>
+      )}
+    </Card>
+  );
+}
+
 // 1 ── Memory Forensics ───────────────────────────────────────────────
 export function MemoryForensics({ recovered, source, onFindings }: {
   recovered: Recovered; source: string; onFindings: (f: Finding[], src: string, rec: Recovered) => void;
@@ -43,7 +143,7 @@ export function MemoryForensics({ recovered, source, onFindings }: {
   const versions = recovered?.versions || {};
   return (
     <div>
-      {heading(styles, "Memory Forensics", "What a process actually loaded, recovered from a capture - not a manifest. Submit a core dump, Windows minidump, /proc maps, or a snapshot.")}
+      {heading(styles, "What a process actually loaded, recovered from a capture - not a manifest. Submit a core dump, Windows minidump, /proc maps, or a snapshot.")}
       <AnalyzeDialog onFindings={(f, src) => onFindings(f, src, recovered)}>
         <Button appearance="primary" icon={<ScanType20Regular />}>Analyze a capture…</Button>
       </AnalyzeDialog>
@@ -53,6 +153,15 @@ export function MemoryForensics({ recovered, source, onFindings }: {
           No capture analyzed yet. Analyze one above and its recovered contents appear here. Current source: {source}.
         </Body1>
       ) : (
+        <>
+        {recovered.assessment && assessmentCard(recovered.assessment, styles)}
+        {recovered.anomalies && recovered.anomalies.length > 0 && anomaliesCard(recovered, styles)}
+        <div className={styles.capBar}>
+          <div className={styles.capItem}><Caption1 className={styles.dim}>Capture source</Caption1><span className={styles.mono}>{source}</span></div>
+          <div className={styles.capItem}><Caption1 className={styles.dim}>Distributions</Caption1><span className={styles.capNum}>{recovered.distributions?.length || 0}</span></div>
+          <div className={styles.capItem}><Caption1 className={styles.dim}>Python modules</Caption1><span className={styles.capNum}>{recovered.python_top_level?.length || 0}</span></div>
+          <div className={styles.capItem}><Caption1 className={styles.dim}>Native libraries</Caption1><span className={styles.capNum}>{recovered.shared_objects?.length || 0}</span></div>
+        </div>
         <div className={styles.cols} style={{ marginTop: tokens.spacingVerticalL }}>
           <Card>
             <Subtitle2 block>Distributions ({recovered.distributions?.length || 0})</Subtitle2>
@@ -78,41 +187,69 @@ export function MemoryForensics({ recovered, source, onFindings }: {
             </div>
           </Card>
         </div>
+        </>
       )}
     </div>
   );
 }
 
 // 2 ── Runtime SBOM ───────────────────────────────────────────────────
+type PkgRow = { pkg: string; version: string; loaded: boolean; vulns: Finding[]; top: Finding };
+
 export function RuntimeSBOM({ findings, onOpenCve }: { findings: Finding[]; onOpenCve: (cve: string) => void }) {
   const styles = useStyles();
-  const byPkg = new Map<string, { version: string; loaded: boolean; vulns: Finding[] }>();
-  for (const f of findings) {
-    const key = f.distribution;
-    const e = byPkg.get(key) || { version: f.version, loaded: f.loaded, vulns: [] };
-    e.vulns.push(f); e.loaded = e.loaded || f.loaded;
-    byPkg.set(key, e);
-  }
-  const rows = [...byPkg.entries()].sort((a, b) => Math.max(...b[1].vulns.map((v) => v.risk)) - Math.max(...a[1].vulns.map((v) => v.risk)));
+  const [sort, setSort] = useState<Sort>({ col: "risk", dir: "desc" });
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  const toggle = (pkg: string) => setOpen((s) => { const n = new Set(s); n.has(pkg) ? n.delete(pkg) : n.add(pkg); return n; });
+
+  const rows = useMemo(() => {
+    const byPkg = new Map<string, PkgRow>();
+    for (const f of findings) {
+      const e = byPkg.get(f.distribution) || { pkg: f.distribution, version: f.version, loaded: f.loaded, vulns: [], top: f };
+      e.vulns.push(f); e.loaded = e.loaded || f.loaded;
+      if (f.risk > e.top.risk) e.top = f;
+      byPkg.set(f.distribution, e);
+    }
+    return sortRows([...byPkg.values()], sort, (r, c) =>
+      c === "component" ? r.pkg.toLowerCase() : c === "status" ? Number(r.loaded) : c === "count" ? r.vulns.length : r.top.risk);
+  }, [findings, sort]);
+
   return (
     <div>
-      {heading(styles, "Runtime SBOM", "The bill of materials from the loaded set, not the installed set. A component resident in memory is attack surface; one merely installed is not.")}
-      <Table>
+      {heading(styles, "The bill of materials from the loaded set, not the installed set. A component resident in memory is attack surface; one merely installed is not. Click a component to list its vulnerabilities.")}
+      <Table sortable>
         <TableHeader><TableRow>
-          <TableHeaderCell>Component</TableHeaderCell>
-          <TableHeaderCell><InfoLabel info="Resident in memory (loaded) vs installed on disk only.">Runtime status</InfoLabel></TableHeaderCell>
-          <TableHeaderCell>Vulnerabilities</TableHeaderCell>
-          <TableHeaderCell>Top risk</TableHeaderCell>
+          <SortHeader label="Component" col="component" sort={sort} setSort={setSort} />
+          <SortHeader label="Runtime status" col="status" sort={sort} setSort={setSort} info="Resident in memory (loaded) vs installed on disk only." />
+          <SortHeader label="Vulnerabilities" col="count" sort={sort} setSort={setSort} />
+          <SortHeader label="Top risk" col="risk" sort={sort} setSort={setSort} />
         </TableRow></TableHeader>
         <TableBody>
-          {rows.map(([pkg, e]) => {
-            const top = e.vulns.reduce((m, v) => (v.risk > m.risk ? v : m));
+          {rows.map((e) => {
+            const isOpen = open.has(e.pkg);
             return (
-              <TableRow key={pkg} className={styles.row} onClick={() => onOpenCve(top.cve)}>
-                <TableCell><Text weight="semibold">{pkg}</Text> <Caption1 className={styles.dim}>{e.version}</Caption1></TableCell>
+              <TableRow key={e.pkg}>
+                <TableCell>
+                  <div className={styles.pkgToggle} role="button" tabIndex={0} aria-expanded={isOpen}
+                       onClick={() => toggle(e.pkg)} onKeyDown={(ev) => ev.key === "Enter" && toggle(e.pkg)}>
+                    {isOpen ? <ChevronDown16Regular /> : <ChevronRight16Regular />}
+                    <Text weight="semibold">{e.pkg}</Text> <Caption1 className={styles.dim}>{e.version}</Caption1>
+                  </div>
+                  {isOpen && (
+                    <div className={styles.sub}>
+                      {e.vulns.map((v) => (
+                        <div key={v.cve} className={styles.subRow} role="button" tabIndex={0}
+                             onClick={() => onOpenCve(v.cve)} onKeyDown={(ev) => ev.key === "Enter" && onOpenCve(v.cve)}>
+                          <span className={styles.mono}>{v.cve}</span>
+                          <Caption1 className={styles.dim}>{urgency(v.risk)} {v.risk}{v.reachable === true ? " · reachable" : ""}</Caption1>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </TableCell>
                 <TableCell><Badge appearance="tint" color={e.loaded ? "success" : "informative"}>{e.loaded ? "Loaded" : "Installed only"}</Badge></TableCell>
                 <TableCell>{e.vulns.length}</TableCell>
-                <TableCell>{urgencyBadge(top)}</TableCell>
+                <TableCell>{urgencyBadge(e.top)}</TableCell>
               </TableRow>
             );
           })}
@@ -132,7 +269,7 @@ export function Reachability({ findings, onOpenCve }: { findings: Finding[]; onO
   ];
   return (
     <div>
-      {heading(styles, "Reachability", "Whether each vulnerability's code is actually reachable - via the static call graph and runtime traces. This is the false positive the platform removes.")}
+      {heading(styles, "Whether each vulnerability's code is actually reachable - via the static call graph and runtime traces. This is the false positive the platform removes.")}
       {buckets.map(([title, blurb, items]) => (
         <Card key={title} className={styles.bucket}>
           <CardHeader header={<Subtitle2>{title} ({items.length})</Subtitle2>} description={<Caption1 className={styles.dim}>{blurb}</Caption1>} />
@@ -159,7 +296,7 @@ export function ContainerAwareness({ findings, onOpenCve }: { findings: Finding[
   const ctx: HostContext = findings.find((f) => f.context)?.context || {};
   return (
     <div>
-      {heading(styles, "Container Awareness", "The workload's container, pod, and host posture - resolved to a process and folded into the risk, because the same flaw matters more on an exposed, privileged container.")}
+      {heading(styles, "The workload's container, pod, and host posture - resolved to a process and folded into the risk, because the same flaw matters more on an exposed, privileged container.")}
 
       <Card style={{ marginBottom: tokens.spacingVerticalL }}>
         <Subtitle2 block>Topology</Subtitle2>
@@ -193,17 +330,23 @@ export function ContainerAwareness({ findings, onOpenCve }: { findings: Finding[
 // 5 ── Exploit Prediction ─────────────────────────────────────────────
 export function ExploitPrediction({ findings, onOpenCve }: { findings: Finding[]; onOpenCve: (cve: string) => void }) {
   const styles = useStyles();
-  const rows = [...findings].sort((a, b) => Number(b.kev) - Number(a.kev) || (b.epss ?? 0) - (a.epss ?? 0));
+  const [sort, setSort] = useState<Sort>({ col: "kev", dir: "desc" });
+  const rows = useMemo(() => sortRows(findings, sort, (f, c) =>
+    c === "component" ? f.distribution.toLowerCase()
+      : c === "kev" ? Number(f.kev) * 1000 + (f.epss ?? 0) // KEV first, then EPSS
+      : c === "epss" ? (f.epss ?? 0)
+      : c === "severity" ? (SEV_RANK[(f.severity || "").toUpperCase()] ?? 0)
+      : f.risk), [findings, sort]);
   return (
     <div>
-      {heading(styles, "Exploit Prediction", "What is actually being weaponised - EPSS likelihood plus the CISA KEV catalog - so you prioritise by real-world exploitation, not just severity.")}
-      <Table>
+      {heading(styles, "What is actually being weaponised - EPSS likelihood plus the CISA KEV catalog - so you prioritise by real-world exploitation, not just severity.")}
+      <Table sortable>
         <TableHeader><TableRow>
-          <TableHeaderCell>Component</TableHeaderCell>
-          <TableHeaderCell><InfoLabel info="On CISA's Known Exploited Vulnerabilities list - seen in real attacks.">Known exploited</InfoLabel></TableHeaderCell>
-          <TableHeaderCell><InfoLabel info="EPSS: predicted probability of exploitation in the wild within 30 days.">EPSS</InfoLabel></TableHeaderCell>
-          <TableHeaderCell>Severity</TableHeaderCell>
-          <TableHeaderCell>Risk</TableHeaderCell>
+          <SortHeader label="Component" col="component" sort={sort} setSort={setSort} />
+          <SortHeader label="Known exploited" col="kev" sort={sort} setSort={setSort} info="On CISA's Known Exploited Vulnerabilities list - seen in real attacks." />
+          <SortHeader label="EPSS" col="epss" sort={sort} setSort={setSort} info="EPSS: predicted probability of exploitation in the wild within 30 days." />
+          <SortHeader label="Severity" col="severity" sort={sort} setSort={setSort} />
+          <SortHeader label="Risk" col="risk" sort={sort} setSort={setSort} />
         </TableRow></TableHeader>
         <TableBody>
           {rows.map((f) => (

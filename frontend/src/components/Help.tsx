@@ -1,7 +1,7 @@
 import { useState } from "react";
 import {
   makeStyles, tokens, shorthands,
-  Card, TabList, Tab, Button, Title2, Title3, Subtitle2, Body1, Caption1, mergeClasses,
+  Card, TabList, Tab, Button, Title3, Subtitle2, Body1, Caption1, mergeClasses,
   Dialog, DialogSurface, DialogBody, DialogTitle, DialogContent, DialogActions, DialogTrigger,
 } from "@fluentui/react-components";
 import { Open16Regular } from "@fluentui/react-icons";
@@ -76,7 +76,6 @@ export function Help() {
 
   return (
     <div>
-      <Title2 block>User manual</Title2>
       <Caption1 className={styles.dim}>A task-based guide to the platform. Pick a section.</Caption1>
       <div className={styles.module}>
         <TabList className={styles.nav} vertical selectedValue={section} onTabSelect={(_, d) => setSection(d.value as string)}>

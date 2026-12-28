@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import {
   makeStyles, tokens, shorthands,
-  Card, Button, Dropdown, Option, Badge, Text, Title2, Body1, Caption1, InfoLabel, mergeClasses,
+  Card, Button, Dropdown, Option, Badge, Text, Body1, Caption1, InfoLabel, mergeClasses, TabList, Tab,
 } from "@fluentui/react-components";
 import {
   Person20Regular, Play20Regular, Stop20Regular, BookDatabase20Regular, ArrowImport20Regular,
@@ -32,19 +32,67 @@ const useStyles = makeStyles({
   detail: { fontFamily: tokens.fontFamilyMonospace, fontSize: tokens.fontSizeBase200, fontVariantNumeric: "slashed-zero", color: tokens.colorNeutralForeground2, marginTop: tokens.spacingVerticalXS, wordBreak: "break-all" },
   dim: { color: tokens.colorNeutralForeground3 },
   empty: { ...shorthands.padding(tokens.spacingVerticalXXL, tokens.spacingHorizontalL), textAlign: "center" },
+  treeRow: { display: "flex", alignItems: "center", gap: tokens.spacingHorizontalS, ...shorthands.padding(tokens.spacingVerticalS, "0"), ...shorthands.borderBottom("1px", "solid", tokens.colorNeutralStroke2) },
+  treeIcon: { color: tokens.colorNeutralForeground3, display: "flex", flex: "none" },
 });
+
+// A process is encoded in events as subject "pid:name" with detail "ppid=N"
+// (on process_created). Derive the parent/child tree and per-process activity.
+type Proc = { pid: number; name: string; ppid?: number; events: number; suspicious: boolean };
+function parseProc(subject: string): { pid: number; name: string } | null {
+  const m = /^(\d+):(.+)$/.exec(subject);
+  return m ? { pid: Number(m[1]), name: m[2] } : null;
+}
+function buildTree(events: TimelineEvent[]): { roots: Proc[]; children: Map<number, Proc[]> } {
+  const procs = new Map<number, Proc>();
+  for (const e of events) {
+    if (e.kind !== "process_created") continue;
+    const p = parseProc(e.subject); if (!p) continue;
+    const pp = e.detail?.match(/ppid=(\d+)/);
+    procs.set(p.pid, { pid: p.pid, name: p.name, ppid: pp ? Number(pp[1]) : undefined, events: 0, suspicious: false });
+  }
+  for (const e of events) {
+    const p = parseProc(e.subject); if (!p) continue;
+    const proc = procs.get(p.pid); if (!proc) continue;
+    proc.events++;
+    if (SUSPICIOUS.has(e.kind)) proc.suspicious = true;
+  }
+  const children = new Map<number, Proc[]>();
+  const roots: Proc[] = [];
+  for (const proc of procs.values()) {
+    if (proc.ppid != null && procs.has(proc.ppid)) {
+      const list = children.get(proc.ppid) ?? [];
+      list.push(proc); children.set(proc.ppid, list);
+    } else roots.push(proc);
+  }
+  return { roots, children };
+}
 
 export function Timeline() {
   const styles = useStyles();
   const [events, setEvents] = useState<TimelineEvent[]>(SAMPLE_EVENTS);
   const [source, setSource] = useState("Sample incident");
   const [filter, setFilter] = useState<string>("");
+  const [view, setView] = useState<"events" | "tree">("events");
   const fileRef = useRef<HTMLInputElement>(null);
 
   const ordered = useMemo(() =>
     [...events].filter((e) => !filter || e.kind === filter).sort((a, b) => a.ts - b.ts), [events, filter]);
 
   const kinds = useMemo(() => Array.from(new Set(events.map((e) => e.kind))), [events]);
+  const tree = useMemo(() => buildTree(events), [events]);
+
+  const renderNode = (p: Proc, depth: number): JSX.Element => (
+    <div key={p.pid}>
+      <div className={styles.treeRow} style={{ paddingLeft: depth * 22 }}>
+        <span className={styles.treeIcon}><Play20Regular /></span>
+        <Text weight="semibold">{p.name}</Text>
+        <Caption1 className={styles.dim}>pid {p.pid} · {p.events} event{p.events === 1 ? "" : "s"}</Caption1>
+        {p.suspicious && <Badge appearance="filled" color="danger">Suspicious activity</Badge>}
+      </div>
+      {(tree.children.get(p.pid) ?? []).map((c) => renderNode(c, depth + 1))}
+    </div>
+  );
 
   function onFile(e: React.ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0];
@@ -63,21 +111,34 @@ export function Timeline() {
     <Card>
       <div className={styles.head}>
         <div>
-          <Title2 block>Incident timeline</Title2>
+          <TabList selectedValue={view} onTabSelect={(_, d) => setView(d.value as "events" | "tree")} size="small">
+            <Tab value="events">Timeline</Tab>
+            <Tab value="tree">Process tree</Tab>
+          </TabList>
           <Caption1 className={styles.dim}>Reconstructed from snapshots and audit logs · {source}</Caption1>
         </div>
         <div className={styles.controls}>
-          <InfoLabel info="Filter the timeline to a single kind of event." size="small" />
-          <Dropdown placeholder="All events" value={filter ? eventLabel(filter) : "All events"} selectedOptions={[filter]} onOptionSelect={(_, d) => setFilter(d.optionValue ?? "")} style={{ minWidth: 170 }}>
-            <Option value="">All events</Option>
-            {kinds.map((k) => <Option key={k} value={k}>{eventLabel(k)}</Option>)}
-          </Dropdown>
+          {view === "events" && (
+            <>
+              <InfoLabel info="Filter the timeline to a single kind of event." size="small" />
+              <Dropdown placeholder="All events" value={filter ? eventLabel(filter) : "All events"} selectedOptions={[filter]} onOptionSelect={(_, d) => setFilter(d.optionValue ?? "")} style={{ minWidth: 170 }}>
+                <Option value="">All events</Option>
+                {kinds.map((k) => <Option key={k} value={k}>{eventLabel(k)}</Option>)}
+              </Dropdown>
+            </>
+          )}
           <Button icon={<ArrowImport20Regular />} onClick={() => fileRef.current?.click()}>Load events</Button>
           <input ref={fileRef} type="file" accept="application/json,.json" onChange={onFile} style={{ display: "none" }} />
         </div>
       </div>
 
-      {ordered.length === 0 ? (
+      {view === "tree" ? (
+        tree.roots.length === 0 ? (
+          <div className={styles.empty}><Body1 className={styles.dim}>No process-creation events in this timeline.</Body1></div>
+        ) : (
+          <div>{tree.roots.map((r) => renderNode(r, 0))}</div>
+        )
+      ) : ordered.length === 0 ? (
         <div className={styles.empty}>
           <Body1 className={styles.dim}>No events to show. Load a timeline exported by <code>sentinel-timeline</code>, or clear the filter.</Body1>
         </div>

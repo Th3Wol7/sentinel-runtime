@@ -8,3 +8,11 @@ license = "Apache-2.0"
 [[bin]]
 name = "sentinel-memory-parser"
 path = "src/main.rs"
+
+[features]
+# Real YARA matching via the pure-Rust yara-x engine. Off by default so the
+# base build stays dependency-free and fast; enable with `--features yara`.
+yara = ["dep:yara-x"]
+
+[dependencies]
+yara-x = { version = "0.11", optional = true, default-features = false }

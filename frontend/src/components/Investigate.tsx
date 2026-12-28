@@ -4,8 +4,23 @@ import {
   Card, CardHeader, Input, Button, Dropdown, Option, Combobox, Badge, Spinner,
   Text, Title3, Subtitle2, Body1, Caption1, MessageBar, MessageBarBody,
 } from "@fluentui/react-components";
-import { Search16Regular, Bookmark16Regular, Send16Regular } from "@fluentui/react-icons";
+import { Search16Regular, Bookmark16Regular, Send16Regular, ArrowDownload16Regular } from "@fluentui/react-icons";
 import { addNote, assist, AssistResult, Evidence, listNotes, loadConn, Note, searchEvidence } from "../api";
+
+// Reporting handoff: export the case's notes and collected evidence as Markdown.
+function exportCase(caseId: string, notes: Note[], results: Evidence[]) {
+  const md = [
+    `# Case: ${caseId}`, "",
+    `## Notes (${notes.length})`,
+    ...notes.map((n) => `- **${n.author}:** ${n.body}`),
+    "", `## Evidence (${results.length})`,
+    ...results.map((r) => `- ${KIND_WORD[r.kind] || r.kind}: \`${r.key}\` — ${r.source}`),
+  ].join("\n");
+  const url = URL.createObjectURL(new Blob([md], { type: "text/markdown" }));
+  const a = document.createElement("a");
+  a.href = url; a.download = `case-${caseId}.md`; a.click();
+  URL.revokeObjectURL(url);
+}
 
 const KIND_WORD: Record<string, string> = {
   cve: "Vulnerability", library: "Component", package: "Component", process: "Process",
@@ -73,7 +88,10 @@ export function Investigate() {
   return (
     <div className={styles.cols}>
       <Card>
-        <Subtitle2>Evidence &amp; notes</Subtitle2>
+        <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: tokens.spacingHorizontalM, flexWrap: "wrap" }}>
+          <Subtitle2>Evidence &amp; notes</Subtitle2>
+          <Caption1 className={styles.dim}>Case <Text weight="semibold">{caseId}</Text> · {results.length} evidence · {notes.length} notes</Caption1>
+        </div>
         {error && <MessageBar intent="error" style={{ marginTop: tokens.spacingVerticalS }}><MessageBarBody>{error}</MessageBarBody></MessageBar>}
 
         <div className={styles.searchRow} style={{ marginTop: tokens.spacingVerticalM }}>
@@ -108,6 +126,8 @@ export function Investigate() {
           <Button icon={<Bookmark16Regular />} disabled={bookmarks.includes(caseId)} onClick={bookmarkCase}>
             {bookmarks.includes(caseId) ? "Saved" : "Save case"}
           </Button>
+          <Button icon={<ArrowDownload16Regular />} disabled={notes.length === 0 && results.length === 0}
+            onClick={() => exportCase(caseId, notes, results)}>Export case</Button>
         </div>
 
         <Input style={{ marginTop: tokens.spacingVerticalM, width: "100%" }} placeholder="Add an investigation note…"

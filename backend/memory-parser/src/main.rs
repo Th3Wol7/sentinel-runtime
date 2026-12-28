@@ -11,10 +11,16 @@
 //! Pipeline: `sentinel-memory-parser 1234 --format agent > t.json`
 //!           `sentinel-agent scan --snapshot t.json`
 
+mod anomaly;
 mod core;
+mod hooks;
+mod integrity;
 mod maps;
 mod minidump;
+mod pe;
 mod recover;
+mod scan;
+mod sha256;
 #[cfg(windows)]
 mod win;
 
@@ -41,6 +47,12 @@ fn main() -> ExitCode {
     let mut baseline: Option<String> = None;
     let mut resume: Option<String> = None;
     let mut diff: Option<String> = None;
+    let mut rules: Option<String> = None;
+    let mut yara_rules: Option<String> = None;
+    let mut known_good: Option<String> = None;
+    let mut module_root: Option<String> = None;
+    let mut strict = false;
+    let mut verify_code = false;
     let mut format = Format::Human;
 
     let mut i = 0;
@@ -102,6 +114,36 @@ fn main() -> ExitCode {
                     None => return fail("--diff needs a file path"),
                 }
             }
+            "--rules" => {
+                i += 1;
+                match args.get(i) {
+                    Some(f) => rules = Some(f.clone()),
+                    None => return fail("--rules needs a file path"),
+                }
+            }
+            "--yara-rules" => {
+                i += 1;
+                match args.get(i) {
+                    Some(f) => yara_rules = Some(f.clone()),
+                    None => return fail("--yara-rules needs a file path"),
+                }
+            }
+            "--known-good" => {
+                i += 1;
+                match args.get(i) {
+                    Some(f) => known_good = Some(f.clone()),
+                    None => return fail("--known-good needs a file path"),
+                }
+            }
+            "--module-root" => {
+                i += 1;
+                match args.get(i) {
+                    Some(f) => module_root = Some(f.clone()),
+                    None => return fail("--module-root needs a directory path"),
+                }
+            }
+            "--strict" => strict = true,
+            "--verify-code" => verify_code = true,
             "--format" => {
                 i += 1;
                 format = match args.get(i).map(String::as_str) {
@@ -142,13 +184,33 @@ fn main() -> ExitCode {
         }
     }
 
-    let (source, mut paths) = if let Some(df) = dump_file {
+    // Signature set: built-in tooling patterns plus any from a --rules file.
+    let mut signatures = scan::default_signatures();
+    if let Some(rf) = &rules {
+        match fs::read_to_string(rf) {
+            Ok(text) => signatures.extend(scan::parse_rules(&text)),
+            Err(e) => return fail(&format!("cannot read rules {rf}: {e}")),
+        }
+    }
+    // Optional external YARA corpus path (used only in a --features yara build;
+    // compiled rules are cached next to the file).
+    let yara_corpus = yara_rules.as_deref().map(std::path::Path::new);
+
+    let mut hook_anoms: Vec<anomaly::Anomaly> = Vec::new();
+    let (source, mut paths, regions, (iocs, sig_hits)) = if let Some(df) = dump_file {
         // Windows minidump: read fully and pull the module list.
         // shortcut: loads the whole .dmp into memory; upgrade to seek-based reads
         // if multi-GB full-memory dumps become a problem.
         match fs::read(&df) {
             Ok(bytes) => match minidump::module_paths(&bytes) {
-                Some(p) => (df, p),
+                Some(p) => {
+                    let found = (scan::iocs(&bytes), scan::run_signatures(&bytes, &signatures, yara_corpus));
+                    if verify_code {
+                        let root = module_root.as_deref().map(std::path::Path::new);
+                        hook_anoms = minidump::check_inline_hooks(&bytes, root);
+                    }
+                    (df, p, minidump::regions(&bytes), found)
+                }
                 None => return fail(&format!("{df} is not a valid Windows minidump")),
             },
             Err(e) => return fail(&format!("cannot read {df}: {e}")),
@@ -162,13 +224,27 @@ fn main() -> ExitCode {
         };
         let cp = resume.as_deref().map(std::path::Path::new);
         match core::mapped_paths_from_core_file(std::path::Path::new(&cf), scan_memory, t, cp) {
-            Ok(p) => (cf, p),
+            Ok(p) => {
+                let regions = core::regions_from_core_file(std::path::Path::new(&cf)).unwrap_or_default();
+                // Relocation-aware inline-hook check against on-disk modules; opt-in.
+                if verify_code {
+                    let root = module_root.as_deref().map(std::path::Path::new);
+                    hook_anoms = core::check_inline_hooks(std::path::Path::new(&cf), root);
+                }
+                // IOC/signature hunting streams the segments; opt-in via --scan-memory.
+                let found = if scan_memory {
+                    core::scan_core_file(std::path::Path::new(&cf), &signatures).unwrap_or_default()
+                } else {
+                    (Vec::new(), Vec::new())
+                };
+                (cf, p, regions, found)
+            }
             Err(e) => return fail(&format!("core parse: {e}")),
         }
     } else {
         let source = maps_file.unwrap_or_else(|| format!("/proc/{pid}/maps"));
         match fs::read_to_string(&source) {
-            Ok(c) => (source, maps::mapped_paths(&c)),
+            Ok(c) => (source, maps::mapped_paths(&c), maps::regions(&c), (Vec::new(), Vec::new())),
             Err(e) => return fail(&format!("cannot read {source}: {e}")),
         }
     };
@@ -208,10 +284,21 @@ fn main() -> ExitCode {
     }
 
     let r = recover::recover(&paths);
+    let mut anomalies = anomaly::detect(&regions);
+    anomalies.append(&mut hook_anoms);
+    if let Some(kg) = &known_good {
+        match fs::read_to_string(kg) {
+            Ok(text) => {
+                let root = module_root.as_deref().map(std::path::Path::new);
+                anomalies.extend(integrity::check(&paths, &integrity::parse_hashdb(&text), strict, root));
+            }
+            Err(e) => return fail(&format!("cannot read known-good set {kg}: {e}")),
+        }
+    }
     match format {
         Format::Agent => println!("{}", json_array(&r.python_top_level)),
-        Format::Json => println!("{}", full_json(&pid, &source, &r)),
-        Format::Human => print_human(&source, &r),
+        Format::Json => println!("{}", full_json(&pid, &source, &r, &anomalies, &iocs, &sig_hits)),
+        Format::Human => print_human(&source, &r, &anomalies, &iocs, &sig_hits),
         Format::Paths | Format::Digest => unreachable!(),
     }
     ExitCode::SUCCESS
@@ -252,7 +339,7 @@ fn apply_baseline(paths: Vec<String>, baseline_text: &str) -> Vec<String> {
     paths.into_iter().filter(|p| !seen.contains(p.as_str())).collect()
 }
 
-fn print_human(source: &str, r: &recover::Recovered) {
+fn print_human(source: &str, r: &recover::Recovered, anomalies: &[anomaly::Anomaly], iocs: &[scan::Ioc], sig_hits: &[String]) {
     println!("source: {source}");
     println!(
         "loaded: {} python top-level imports, {} shared objects, {} distributions (dist-info)",
@@ -263,6 +350,23 @@ fn print_human(source: &str, r: &recover::Recovered) {
     println!("\npython imports actually loaded in memory:");
     for name in &r.python_top_level {
         println!("  {name}");
+    }
+    if anomalies.is_empty() {
+        println!("\nmemory anomalies: none detected");
+    } else {
+        println!("\nmemory anomalies ({}):", anomalies.len());
+        for a in anomalies {
+            println!("  [{}] {} - {}", a.confidence.as_str(), a.kind, a.detail);
+        }
+    }
+    if !sig_hits.is_empty() {
+        println!("\nsignature hits: {}", sig_hits.join(", "));
+    }
+    if !iocs.is_empty() {
+        println!("\nindicators ({}):", iocs.len());
+        for i in iocs {
+            println!("  {}: {}", i.kind, i.value);
+        }
     }
 }
 
@@ -305,15 +409,50 @@ fn json_object(pairs: &[(String, String)]) -> String {
     format!("{{{}}}", parts.join(","))
 }
 
-fn full_json(pid: &str, source: &str, r: &recover::Recovered) -> String {
+fn anomalies_json(a: &[anomaly::Anomaly]) -> String {
+    let parts: Vec<String> = a
+        .iter()
+        .map(|x| {
+            format!(
+                "{{\"kind\":{},\"start\":{},\"end\":{},\"detail\":{},\"confidence\":{}}}",
+                json_string(x.kind),
+                x.start,
+                x.end,
+                json_string(&x.detail),
+                json_string(x.confidence.as_str()),
+            )
+        })
+        .collect();
+    format!("[{}]", parts.join(","))
+}
+
+fn iocs_json(iocs: &[scan::Ioc]) -> String {
+    let parts: Vec<String> = iocs
+        .iter()
+        .map(|i| format!("{{\"kind\":{},\"value\":{}}}", json_string(i.kind), json_string(&i.value)))
+        .collect();
+    format!("[{}]", parts.join(","))
+}
+
+fn full_json(
+    pid: &str,
+    source: &str,
+    r: &recover::Recovered,
+    anomalies: &[anomaly::Anomaly],
+    iocs: &[scan::Ioc],
+    sig_hits: &[String],
+) -> String {
     format!(
-        "{{\"pid\":{},\"source\":{},\"python_top_level\":{},\"shared_objects\":{},\"distributions\":{},\"versions\":{}}}",
+        "{{\"pid\":{},\"source\":{},\"python_top_level\":{},\"shared_objects\":{},\"distributions\":{},\"versions\":{},\"anomalies\":{},\"signature_hits\":{},\"iocs\":{}}}",
         json_string(pid),
         json_string(source),
         json_array(&r.python_top_level),
         json_array(&r.shared_objects),
         json_array(&r.distributions),
         json_object(&r.versions),
+        anomalies_json(anomalies),
+        json_array(sig_hits),
+        iocs_json(iocs),
     )
 }
 

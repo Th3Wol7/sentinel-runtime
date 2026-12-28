@@ -1,7 +1,7 @@
 import { useState } from "react";
 import {
   makeStyles, tokens, shorthands,
-  Card, TabList, Tab, Button, Text, Title3, Subtitle2, Body1, Caption1, Badge,
+  Card, TabList, Tab, Button, Text, Subtitle2, Body1, Caption1, Badge,
 } from "@fluentui/react-components";
 import { ArrowDownload16Regular } from "@fluentui/react-icons";
 import { Finding, urgency, reachLabel, severityWord } from "../data";
@@ -57,10 +57,7 @@ export function Reports({ findings, source }: { findings: Finding[]; source: str
   return (
     <Card>
       <div className={styles.head}>
-        <div>
-          <Title3 block>Reports</Title3>
-          <Caption1 className={styles.dim}>Generated from the current analysis · {source}</Caption1>
-        </div>
+        <Caption1 className={styles.dim}>Generated from the current analysis · {source}</Caption1>
         <div style={{ display: "flex", gap: tokens.spacingHorizontalS }}>
           <Button icon={<ArrowDownload16Regular />} onClick={() => download("executive-summary.txt", executiveText(findings, source), "text/plain")}>Executive (TXT)</Button>
           <Button icon={<ArrowDownload16Regular />} onClick={() => download("findings.csv", technicalRows(findings), "text/csv")}>Technical (CSV)</Button>
