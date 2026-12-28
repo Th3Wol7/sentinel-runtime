@@ -13,6 +13,7 @@ use crate::anomaly::{Anomaly, Region};
 
 const SIGNATURE: &[u8; 4] = b"MDMP";
 const MODULE_LIST_STREAM: u32 = 4;
+const MEMORY_LIST_STREAM: u32 = 5;
 const MEMORY64_LIST_STREAM: u32 = 9;
 const MEMORY_INFO_LIST_STREAM: u32 = 16;
 const MODULE_RECORD_SIZE: usize = 108; // sizeof(MINIDUMP_MODULE)
@@ -136,12 +137,19 @@ fn module_list(data: &[u8]) -> Vec<(u64, String)> {
     out
 }
 
-/// Read `len` bytes of process memory at virtual address `addr` from the
-/// Memory64List (the full-memory stream MiniDumpWithFullMemory writes).
+/// Read `len` bytes of process memory at virtual address `addr`, trying the
+/// full-memory Memory64List first, then the basic MemoryList (older/smaller
+/// dumps). Returns None if neither stream covers the address.
 fn read_memory(data: &[u8], addr: u64, len: usize) -> Option<Vec<u8>> {
+    read_memory64(data, addr, len).or_else(|| read_memory_list(data, addr, len))
+}
+
+/// Memory64List: the stream MiniDumpWithFullMemory writes; range bytes are
+/// concatenated after a single BaseRva.
+fn read_memory64(data: &[u8], addr: u64, len: usize) -> Option<Vec<u8>> {
     let rva = find_stream(data, MEMORY64_LIST_STREAM)?;
     let n = u64_at(data, rva)? as usize;
-    let mut off = u64_at(data, rva + 8)? as usize; // BaseRva: ranges' bytes are concatenated here
+    let mut off = u64_at(data, rva + 8)? as usize; // BaseRva
     for k in 0..n {
         let e = rva.checked_add(16)?.checked_add(k.checked_mul(16)?)?;
         let start = u64_at(data, e)?;
@@ -152,6 +160,24 @@ fn read_memory(data: &[u8], addr: u64, len: usize) -> Option<Vec<u8>> {
             return data.get(pos..pos.checked_add(take)?).map(|s| s.to_vec());
         }
         off = off.checked_add(size as usize)?;
+    }
+    None
+}
+
+/// MemoryList: each descriptor carries its own Rva to the bytes.
+fn read_memory_list(data: &[u8], addr: u64, len: usize) -> Option<Vec<u8>> {
+    let rva = find_stream(data, MEMORY_LIST_STREAM)?;
+    let n = u32_at(data, rva)? as usize;
+    for k in 0..n {
+        let e = rva.checked_add(4)?.checked_add(k.checked_mul(16)?)?;
+        let start = u64_at(data, e)?;
+        let size = u32_at(data, e + 8)? as u64;
+        let bytes_rva = u32_at(data, e + 12)? as usize;
+        if addr >= start && addr < start.checked_add(size)? {
+            let take = len.min((start + size - addr) as usize);
+            let pos = bytes_rva.checked_add((addr - start) as usize)?;
+            return data.get(pos..pos.checked_add(take)?).map(|s| s.to_vec());
+        }
     }
     None
 }
@@ -189,7 +215,9 @@ pub fn check_inline_hooks(data: &[u8], module_root: Option<&std::path::Path>) ->
                 .map(|&r| (r - sec.va as u64) as usize)
                 .collect();
             let patches = crate::hooks::diff(disk_seg, &mem_seg, &relocs);
-            out.extend(crate::hooks::to_anomalies(&patches, base + sec.va as u64, modname));
+            if crate::hooks::looks_like_hooks(&patches, len) {
+                out.extend(crate::hooks::to_anomalies(&patches, base + sec.va as u64, modname));
+            }
         }
     }
     out
@@ -408,6 +436,47 @@ mod tests {
         assert_eq!(anoms[0].kind, "inline_hook");
         assert_eq!(anoms[0].start, load_base + text_va + 20);
 
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn read_memory_falls_back_to_memory_list_stream() {
+        // A dump with only the basic MemoryList (no Memory64List) is still usable.
+        let pe = crate::pe::synthetic_pe();
+        let mut mem = pe[0x400..0x600].to_vec();
+        mem[20] ^= 0xFF; // hook
+        let load_base = 0x0000_7FF6_0000_0000u64;
+        let text_va = 0x1000u64;
+        let root = std::env::temp_dir().join(format!("sentinel-ml-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("mod.dll"), &pe).unwrap();
+
+        let name: Vec<u8> = "mod.dll".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let (mods_rva, name_rva, memlist_rva, bytes_rva) = (56usize, 168usize, 186usize, 206usize);
+        let mut b = vec![0u8; bytes_rva + mem.len()];
+        b[..4].copy_from_slice(SIGNATURE);
+        b[8..12].copy_from_slice(&2u32.to_le_bytes());
+        b[12..16].copy_from_slice(&32u32.to_le_bytes());
+        b[32..36].copy_from_slice(&MODULE_LIST_STREAM.to_le_bytes());
+        b[40..44].copy_from_slice(&(mods_rva as u32).to_le_bytes());
+        b[44..48].copy_from_slice(&MEMORY_LIST_STREAM.to_le_bytes());
+        b[52..56].copy_from_slice(&(memlist_rva as u32).to_le_bytes());
+        b[mods_rva..mods_rva + 4].copy_from_slice(&1u32.to_le_bytes());
+        let rec = mods_rva + 4;
+        b[rec..rec + 8].copy_from_slice(&load_base.to_le_bytes());
+        b[rec + NAME_RVA_OFFSET..rec + NAME_RVA_OFFSET + 4].copy_from_slice(&(name_rva as u32).to_le_bytes());
+        b[name_rva..name_rva + 4].copy_from_slice(&(name.len() as u32).to_le_bytes());
+        b[name_rva + 4..name_rva + 4 + name.len()].copy_from_slice(&name);
+        b[memlist_rva..memlist_rva + 4].copy_from_slice(&1u32.to_le_bytes()); // count
+        let d = memlist_rva + 4; // MINIDUMP_MEMORY_DESCRIPTOR: start, DataSize, Rva
+        b[d..d + 8].copy_from_slice(&(load_base + text_va).to_le_bytes());
+        b[d + 8..d + 12].copy_from_slice(&(mem.len() as u32).to_le_bytes());
+        b[d + 12..d + 16].copy_from_slice(&(bytes_rva as u32).to_le_bytes());
+        b[bytes_rva..bytes_rva + mem.len()].copy_from_slice(&mem);
+
+        let anoms = check_inline_hooks(&b, Some(root.as_path()));
+        assert_eq!(anoms.len(), 1);
+        assert_eq!(anoms[0].start, load_base + text_va + 20);
         std::fs::remove_dir_all(&root).ok();
     }
 }

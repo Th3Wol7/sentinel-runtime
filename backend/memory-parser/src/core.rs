@@ -462,7 +462,9 @@ pub fn check_inline_hooks(core_path: &Path, module_root: Option<&Path>) -> Vec<c
             let Some(disk_seg) = disk.get(seg.offset as usize..seg.offset as usize + len) else { continue };
             let relocs = module_relocs(&disk, &m_elf, seg.vaddr, seg.filesz);
             let patches = crate::hooks::diff(disk_seg, &mem_seg, &relocs);
-            out.extend(crate::hooks::to_anomalies(&patches, tvaddr, basename(file)));
+            if crate::hooks::looks_like_hooks(&patches, len) {
+                out.extend(crate::hooks::to_anomalies(&patches, tvaddr, basename(file)));
+            }
         }
     }
     out

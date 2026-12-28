@@ -47,6 +47,18 @@ pub fn diff(disk: &[u8], mem: &[u8], reloc_offsets: &[usize]) -> Vec<Patch> {
     out
 }
 
+/// Whether a set of patches looks like inline hooks — small, localized edits —
+/// rather than a wholesale difference. A section that is packed/compressed at
+/// rest, or a different build of the module, differs almost everywhere; reporting
+/// that as hooks would be a false positive, so it is suppressed.
+pub fn looks_like_hooks(patches: &[Patch], seg_len: usize) -> bool {
+    if patches.is_empty() {
+        return false;
+    }
+    let total: usize = patches.iter().map(|p| p.len).sum();
+    total <= (seg_len / 16).max(256) && patches.len() <= 64
+}
+
 /// Turn patches into anomalies, placing each at its in-memory virtual address.
 pub fn to_anomalies(patches: &[Patch], seg_vaddr: u64, module: &str) -> Vec<Anomaly> {
     patches
@@ -95,6 +107,18 @@ mod tests {
         let a = to_anomalies(&p, 0x401000, "libc.so.6");
         assert_eq!(a[0].kind, "inline_hook");
         assert_eq!(a[0].start, 0x401000);
+    }
+
+    #[test]
+    fn wholesale_difference_is_not_reported_as_hooks() {
+        assert!(!looks_like_hooks(&[], 8192));
+        // a couple of small patches in a large section -> real hooks
+        assert!(looks_like_hooks(&[Patch { offset: 16, len: 5 }, Patch { offset: 900, len: 8 }], 8192));
+        // one giant run (packed / wrong build) -> suppressed
+        assert!(!looks_like_hooks(&[Patch { offset: 0, len: 5000 }], 8192));
+        // many scattered diffs (different build) -> suppressed
+        let many: Vec<Patch> = (0..100).map(|i| Patch { offset: i * 10, len: 2 }).collect();
+        assert!(!looks_like_hooks(&many, 8192));
     }
 
     #[test]
