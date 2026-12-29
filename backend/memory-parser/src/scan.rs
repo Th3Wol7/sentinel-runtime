@@ -102,8 +102,7 @@ rule reflective_loader { strings: $a = "ReflectiveLoader" condition: $a }
 /// Real YARA matching via the pure-Rust yara-x engine (feature-gated so the
 /// default build stays dependency-free). Scans the bundled rules plus any
 /// external corpus, compiled separately so a parse error in one doesn't disable
-/// the other. A large corpus is compiled once and cached (serialized) next to
-/// the rules file, so it isn't recompiled on every run.
+/// the other. Never deserialize rule caches from the input directory.
 #[cfg(feature = "yara")]
 fn yara_scan(data: &[u8], corpus: Option<&std::path::Path>) -> Vec<String> {
     let mut out = match yara_x::compile(YARA_RULES) {
@@ -131,30 +130,10 @@ fn scan_rules(data: &[u8], rules: &yara_x::Rules) -> Vec<String> {
     }
 }
 
-/// Compile a corpus file, reusing a serialized cache (`<file>.yrc`) when it is at
-/// least as new as the source — so a big ruleset is compiled once, not per run.
 #[cfg(feature = "yara")]
 fn compile_corpus(path: &std::path::Path) -> Option<yara_x::Rules> {
-    let cache = path.with_extension("yrc");
-    let fresh = |a: &std::path::Path, b: &std::path::Path| -> bool {
-        match (std::fs::metadata(a).and_then(|m| m.modified()), std::fs::metadata(b).and_then(|m| m.modified())) {
-            (Ok(am), Ok(bm)) => am >= bm, // cache (a) at least as new as source (b)
-            _ => false,
-        }
-    };
-    if fresh(&cache, path) {
-        if let Ok(bytes) = std::fs::read(&cache) {
-            if let Ok(rules) = yara_x::Rules::deserialize(&bytes[..]) {
-                return Some(rules);
-            }
-        }
-    }
     let text = std::fs::read_to_string(path).ok()?;
-    let rules = yara_x::compile(text.as_str()).ok()?;
-    if let Ok(f) = std::fs::File::create(&cache) {
-        let _ = rules.serialize_into(f); // best-effort; a failed cache write is non-fatal
-    }
-    Some(rules)
+    yara_x::compile(text.as_str()).ok()
 }
 
 /// Signature names whose byte pattern occurs in `data` (built-in matcher).
@@ -358,10 +337,9 @@ mod tests {
         assert!(hits.iter().any(|h| h == "mimikatz"));
     }
 
-    // Proves an external corpus file compiles under yara-x, matches, and caches.
     #[cfg(feature = "yara")]
     #[test]
-    fn external_corpus_rules_match_and_cache() {
+    fn external_corpus_ignores_neighboring_cache() {
         let corpus = include_str!("../rules/community.yar");
         let path = std::env::temp_dir().join(format!("sentinel-corpus-{}.yar", std::process::id()));
         std::fs::write(&path, corpus).unwrap();
@@ -370,11 +348,16 @@ mod tests {
         let hits = run_signatures(data, &[], Some(path.as_path()));
         assert!(hits.iter().any(|h| h == "HACKTOOL_Mimikatz_Strings"));
 
-        // the first run serializes a compiled-rule cache; the second reuses it
         let cache = path.with_extension("yrc");
-        assert!(cache.exists(), "compiled-rule cache written");
-        let hits2 = run_signatures(data, &[], Some(path.as_path()));
-        assert!(hits2.iter().any(|h| h == "HACKTOOL_Mimikatz_Strings"));
+        assert!(!cache.exists());
+        let other = yara_x::compile("rule unrelated { condition: true }").unwrap();
+        let bytes = other.serialize().unwrap();
+        std::fs::write(&cache, &bytes).unwrap();
+        assert_eq!(run_signatures(data, &[], Some(&path)), hits);
+        assert_eq!(std::fs::read(&cache).unwrap(), bytes);
+
+        std::fs::write(&path, "invalid rule").unwrap();
+        assert!(compile_corpus(&path).is_none());
 
         std::fs::remove_file(&path).ok();
         std::fs::remove_file(&cache).ok();

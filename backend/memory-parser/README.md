@@ -69,7 +69,8 @@ sentinel-memory-parser --dump proc.dmp --yara-rules corpus.yar    # yara-x corpu
 - `--module-root DIR`: resolve backing files from a mounted image before the host.
 - `--rules FILE`: extra byte-pattern signatures (`name  hexpattern` lines).
 - `--yara-rules FILE`: a YARA corpus compiled by yara-x (requires
-  `--features yara`); compiled rules are cached next to the file.
+  `--features yara` and Rust 1.95 or newer). Each scan compiles the supplied
+  source and ignores neighboring `.yrc` files.
 
 IOCs are candidate URLs, IPv4 literals, `.onion` hosts, and shell cradles carved
 from memory. Signatures match known post-exploitation tooling.

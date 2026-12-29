@@ -192,8 +192,6 @@ fn main() -> ExitCode {
             Err(e) => return fail(&format!("cannot read rules {rf}: {e}")),
         }
     }
-    // Optional external YARA corpus path (used only in a --features yara build;
-    // compiled rules are cached next to the file).
     let yara_corpus = yara_rules.as_deref().map(std::path::Path::new);
 
     let mut hook_anoms: Vec<anomaly::Anomaly> = Vec::new();
