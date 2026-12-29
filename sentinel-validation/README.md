@@ -17,7 +17,26 @@ docker build -f infra/docker/Dockerfile.control -t sentinel-control:local .
 docker run --rm -i --network none --entrypoint python sentinel-control:local - < sentinel-validation/image_check.py
 ~~~
 
-This runs a separate application process, the installed Flask test client, SQLite storage, report retrieval, graph replay and an independent Rust maps fixture. The Java classpath, container inventory and KEV cases in evaluate.py are synthetic input tests. The patched case checks the fixed-version boundary. See [expected findings](expected-findings/expected.json) and [recorded results](benchmark-results/results.json).
+This runs a separate application process, the installed Flask test client, SQLite storage, report retrieval, graph replay and an independent Rust maps fixture. The Java classpath, container inventory and KEV cases in evaluate.py are synthetic input tests. The patched case checks the fixed-version boundary and retention of the installed component in CycloneDX. See [expected findings](expected-findings/expected.json) and [recorded results](benchmark-results/results.json).
+
+## Runtime inventory
+
+`POST /v1/analyze` and the owner-scoped `GET /v1/reports/<id>` return the same inventory. Each component has a stable `ref`. Findings join by `component_ref`. The history endpoint counts components separately from findings. Reports saved before inventory support retain their original payloads. To generate their SBOM, analyze the original capture again. A list of findings alone cannot establish inventory.
+
+- A distribution carries the supplied version when available. Python package names that differ only in case or separator spelling share one identity. Conflicting versions for that identity fail analysis.
+- The analyzer uses submitted import mappings, with a name-based fallback. Ambiguous or unmapped imports stay separate as modules, which may include standard library or workload code. Native mappings stay separate as shared objects. These observations do not establish package ownership.
+- `installed` requires an installation inventory. `loaded` describes snapshot imports or mapped libraries. `executed` records a traced call in a module, which may have left memory before capture. Null indicates missing evidence. Execution of a particular vulnerable function needs its own trace match.
+- `matched` and `no_match` apply only to the selected advisory feed. `unchecked` includes unversioned items, versions unsupported by the offline matcher, unresolved imports and native libraries. Empty findings do not establish safety.
+
+Download `GET /v1/reports/<id>/cyclonedx` with the same bearer token as the report, or run the following after the validation commands above.
+
+~~~sh
+python -m sentinel_control.replay validation-run/workload.json --verify validation-run/investigation.json --cyclonedx verified.cdx.json
+~~~
+
+The exporter validates [CycloneDX 1.6 JSON](https://cyclonedx.org/docs/1.6/json/) offline before writing. Each component uses its inventory reference as `bom-ref`. Distribution names eligible for PyPI identifiers receive package URLs. Advisory references point to affected components. Sentinel properties retain observation state and evidence identifiers. No dependency edges are inferred. The API returns HTTP 422 for missing inventory or validation failure. Schema validation checks structure only.
+
+The dashboard technical CSV includes a row per advisory or one row with blank advisory fields for a component without matches. The separate `sentinel-report` CLI accepts the full analysis JSON and groups advisory IDs per component in CSV. Findings-only inputs keep the older CSV format.
 
 ## Use a real workload
 

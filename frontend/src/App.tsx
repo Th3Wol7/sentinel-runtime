@@ -12,8 +12,8 @@ import {
   Memory16Regular, BoxMultiple20Regular, Flowchart20Regular, Cube20Regular, Target20Regular,
   ScanType20Regular, Beaker20Regular, Settings20Regular, MoreHorizontal20Regular,
 } from "@fluentui/react-icons";
-import { Conn, downloadInvestigation, getReport, listReports, loadConn, ReportSummary, STORE_KEY } from "./api";
-import { Finding, Recovered, SAMPLE, SAMPLE_RECOVERED } from "./data";
+import { Conn, downloadInvestigation, getReport, readAnalysis, listReports, loadConn, ReportSummary, STORE_KEY } from "./api";
+import { Analysis, OnAnalysis, SAMPLE, SAMPLE_INVENTORY, SAMPLE_RECOVERED } from "./data";
 import { NotifyContext, Notify } from "./toast";
 import { sentinelDark, sentinelLight } from "./styles/theme";
 import { NavRail, NavGroup, NavItem } from "./components/NavRail";
@@ -115,6 +115,20 @@ function Dashboard({ conn, changeSession }: { conn: Conn | null; changeSession: 
     else sessionStorage.removeItem(selectionKey);
   }
 
+  async function exportReport(bom: boolean) {
+    if (!conn || !selected) return;
+    try {
+      const report = await downloadInvestigation(conn, selected, bom);
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(report);
+      link.download = bom ? "runtime.cdx.json" : "investigation-" + selected + ".json";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    } catch {
+      notify({ intent: "error", title: "Could not export report" });
+    }
+  }
+
   async function openReport(report: ReportSummary) {
     if (!conn) return;
     const request = ++revision.current;
@@ -123,8 +137,7 @@ function Dashboard({ conn, changeSession }: { conn: Conn | null; changeSession: 
       const result = await getReport(conn, report.id);
       if (request !== revision.current) return;
       select(report.id);
-      setFindings(result.findings);
-      setRecovered(result.recovered);
+      setAnalysis(result);
       setSource(report.name);
       setActive(null);
     } catch (error) {
@@ -157,8 +170,8 @@ function Dashboard({ conn, changeSession }: { conn: Conn | null; changeSession: 
   }, [conn]);
 
   const [view, setView] = useState<View>("overview");
-  const [findings, setFindings] = useState<Finding[]>([]);
-  const [recovered, setRecovered] = useState<Recovered>(null);
+  const [analysis, setAnalysis] = useState<Analysis>({ findings: [], recovered: null, inventory: [] });
+  const { findings, recovered, inventory } = analysis;
   const [active, setActive] = useState<string | null>(null);
   const [source, setSource] = useState("No data");
   const [theme, setTheme] = useState(() => localStorage.getItem("sentinel.theme") || "dark");
@@ -196,17 +209,16 @@ function Dashboard({ conn, changeSession }: { conn: Conn | null; changeSession: 
     if (!file) return;
     file.text().then((txt) => {
       try {
-        const data = JSON.parse(txt);
-        if (!Array.isArray(data) || !data.every((d) => d && typeof d.cve === "string")) throw new Error("bad");
-        select(""); setFindings(data as Finding[]); setSource(file.name); setActive(null); setRecovered(null); go("vulns");
+        const data = readAnalysis(JSON.parse(txt));
+        select(""); setAnalysis(data); setSource(file.name); setActive(null); go(data.inventory.length ? "sbom" : "vulns");
       } catch { notify({ intent: "error", title: "Could not open report", body: "The file is not a valid analysis report." }); }
     });
   }
-  const loadSample = () => { select(""); setFindings(SAMPLE); setSource("Sample data"); setRecovered(SAMPLE_RECOVERED); setActive(null); };
-  const onFindings = (f: Finding[], name: string, rec: Recovered, id: string) => {
-    select(id);
+  const loadSample = () => { select(""); setAnalysis({ findings: SAMPLE, recovered: SAMPLE_RECOVERED, inventory: SAMPLE_INVENTORY }); setSource("Sample data"); setActive(null); };
+  const onFindings: OnAnalysis = (result, name) => {
+    select(result.id);
     refreshHistory(false);
-    setFindings(f); setSource(name); setRecovered(rec); setActive(null); go("vulns");
+    setAnalysis(result); setSource(name); setActive(null); go(result.inventory.length ? "sbom" : "vulns");
   };
 
   const reachable = findings.filter((f) => f.reachable === true).length;
@@ -246,12 +258,12 @@ function Dashboard({ conn, changeSession }: { conn: Conn | null; changeSession: 
                   <option value="" disabled>{loading ? "Loading analysis…" : reports.length ? "My analyses" : "No saved analyses"}</option>
                   {reports.map(r => (
                     <option key={r.id} value={r.id}>
-                      {r.name} · {new Date(r.ts * 1000).toLocaleString()} · {r.mode} · {r.findings} findings
+                      {r.name} · {new Date(r.ts * 1000).toLocaleString()} · {r.mode} · {r.components ?? "Unknown"} components · {r.findings} findings
                     </option>
                   ))}
                 </Select>
               )}
-              <GlobalSearch findings={findings} onOpenCve={openCve} onNavigate={(v) => go(v as View)} />
+              <GlobalSearch inventory={inventory} findings={findings} onOpenCve={openCve} onNavigate={(v) => go(v as View)} />
               <Button appearance="primary" icon={<ScanType20Regular />} onClick={() => setAnalyzeOpen(true)}>Analyze</Button>
               <input ref={fileRef} type="file" accept="application/json,.json" onChange={onFile} style={{ display: "none" }} />
               <Menu>
@@ -274,30 +286,20 @@ function Dashboard({ conn, changeSession }: { conn: Conn | null; changeSession: 
 
           <main className="content">
             <Suspense key={selected} fallback={<div style={{ display: "flex", justifyContent: "center", padding: "48px" }}><Spinner label="Loading…" /></div>}>
-              {view === "overview" && <Home findings={findings} source={source} onNavigate={(v) => go(v as View)} onOpenReport={() => fileRef.current?.click()} onLoadSample={loadSample} onOpenCve={openCve} onFindings={onFindings} />}
+              {view === "overview" && <Home context={recovered?.context} inventory={inventory} findings={findings} source={source} onNavigate={(v) => go(v as View)} onOpenReport={() => fileRef.current?.click()} onLoadSample={loadSample} onOpenCve={openCve} onFindings={onFindings} />}
               {view === "vulns" && <Vulnerabilities findings={findings} active={active} onActivate={setActive} />}
-              {view === "forensics" && <MemoryForensics recovered={recovered} source={source} onFindings={onFindings} />}
-              {view === "sbom" && <RuntimeSBOM findings={findings} onOpenCve={openCve} />}
+              {view === "forensics" && <MemoryForensics analysis={analysis} source={source} onFindings={onFindings} />}
+              {view === "sbom" && <RuntimeSBOM analysis={analysis} onOpenCve={openCve} />}
               {view === "reach" && <Reachability findings={findings} onOpenCve={openCve} />}
               {view === "graph" && <AttackGraph findings={findings} active={active} />}
-              {view === "containers" && <ContainerAwareness findings={findings} onOpenCve={openCve} />}
+              {view === "containers" && <ContainerAwareness context={recovered?.context} findings={findings} onOpenCve={openCve} />}
               {view === "exploit" && <ExploitPrediction findings={findings} onOpenCve={openCve} />}
               {view === "timeline" && <Timeline />}
               {view === "reports" && conn && (
                 <section aria-label="My analyses" style={{ marginBottom: 20 }}>
                   <h2>My analyses</h2>
-                  {selected && <Button size="small" onClick={async () => {
-                    try {
-                      const report = await downloadInvestigation(conn, selected);
-                      const link = document.createElement("a");
-                      link.href = URL.createObjectURL(report);
-                      link.download = "investigation-" + selected + ".json";
-                      link.click();
-                      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-                    } catch {
-                      notify({ intent: "error", title: "Could not export investigation" });
-                    }
-                  }}>Export investigation</Button>}
+                  {selected && <Button size="small" onClick={() => exportReport(false)}>Export investigation</Button>}
+                  {selected && inventory.length > 0 && <Button size="small" onClick={() => exportReport(true)}>CycloneDX 1.6 (JSON)</Button>}
                   <Button size="small" disabled={loading} onClick={() => refreshHistory(false)}>Refresh history</Button>
                   {!reports.length && <p>{failed ? "History unavailable." : "No saved analyses yet."}</p>}
                   <div style={{ maxHeight: "30vh", overflowY: "auto" }}>
@@ -306,13 +308,13 @@ function Dashboard({ conn, changeSession }: { conn: Conn | null; changeSession: 
                         <Button appearance={r.id === selected ? "primary" : "secondary"}
                           aria-pressed={r.id === selected} disabled={loading} onClick={() => openReport(r)}
                           style={{ overflowWrap: "anywhere" }}>{r.name}</Button>
-                        <span>{new Date(r.ts * 1000).toLocaleString()} · {r.mode} · {r.findings} findings</span>
+                        <span>{new Date(r.ts * 1000).toLocaleString()} · {r.mode} · {r.components ?? "Unknown"} components · {r.findings} findings</span>
                       </div>
                     ))}
                   </div>
                 </section>
               )}
-              {view === "reports" && <Reports findings={findings} source={source} />}
+              {view === "reports" && <Reports analysis={analysis} source={source} />}
               {view === "fleet" && <Fleet conn={conn} setConn={changeSession} />}
               {view === "investigate" && <Investigate />}
               {view === "admin" && <Admin />}
@@ -321,9 +323,10 @@ function Dashboard({ conn, changeSession }: { conn: Conn | null; changeSession: 
           </main>
 
           <footer className="statusbar">
-            <span className="status-dot">{selected || findings.length ? `Connected to ${source}` : "No data loaded"}</span>
+            <span className="status-dot">{selected || inventory.length || findings.length ? `Connected to ${source}` : "No data loaded"}</span>
             {showCounts && (
               <span className="status-right">
+                <span><span className="num">{inventory.length}</span> components</span>
                 <span><span className="num">{findings.length}</span> findings</span>
                 <span><span className="num">{reachable}</span> reachable</span>
               </span>

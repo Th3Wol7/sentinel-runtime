@@ -5,7 +5,7 @@ import {
   Table, TableHeader, TableRow, TableHeaderCell, TableBody, TableCell,
 } from "@fluentui/react-components";
 import { ScanType20Regular, ChevronRight16Regular, ChevronDown16Regular } from "@fluentui/react-icons";
-import { Anomaly, Assessment, Finding, HostContext, Recovered, urgency, urgencyLevel, severityWord } from "../data";
+import { OnAnalysis, Analysis, inventoryRows, Anomaly, Assessment, Finding, HostContext, Recovered, urgency, urgencyLevel, severityWord } from "../data";
 
 // Shared click-to-sort for the data grids. Fluent TableHeaderCell renders the
 // accessible sort button + aria-sort when given sortDirection.
@@ -136,11 +136,14 @@ function anomaliesCard(recovered: NonNullable<Recovered>, styles: ReturnType<typ
 }
 
 // 1 ── Memory Forensics ───────────────────────────────────────────────
-export function MemoryForensics({ recovered, source, onFindings }: {
-  recovered: Recovered; source: string; onFindings: (f: Finding[], src: string, recovered: Recovered, id: string) => void;
+export function MemoryForensics({ analysis, source, onFindings }: {
+  analysis: Analysis; source: string; onFindings: OnAnalysis;
 }) {
   const styles = useStyles();
-  const versions = recovered?.versions || {};
+  const { recovered, inventory } = analysis;
+  const distributions = inventory.filter(c => c.kind === "distribution");
+  const native = inventory.filter(c => c.kind === "shared_object");
+  const modules = inventory.flatMap(c => c.load_evidence).sort();
   return (
     <div>
       {heading(styles, "What a process actually loaded, recovered from a capture - not a manifest. Submit a core dump, Windows minidump, /proc maps, or a snapshot.")}
@@ -158,32 +161,32 @@ export function MemoryForensics({ recovered, source, onFindings }: {
         {recovered.anomalies && recovered.anomalies.length > 0 && anomaliesCard(recovered, styles)}
         <div className={styles.capBar}>
           <div className={styles.capItem}><Caption1 className={styles.dim}>Capture source</Caption1><span className={styles.mono}>{source}</span></div>
-          <div className={styles.capItem}><Caption1 className={styles.dim}>Distributions</Caption1><span className={styles.capNum}>{recovered.distributions?.length || 0}</span></div>
-          <div className={styles.capItem}><Caption1 className={styles.dim}>Python modules</Caption1><span className={styles.capNum}>{recovered.python_top_level?.length || 0}</span></div>
-          <div className={styles.capItem}><Caption1 className={styles.dim}>Native libraries</Caption1><span className={styles.capNum}>{recovered.shared_objects?.length || 0}</span></div>
+          <div className={styles.capItem}><Caption1 className={styles.dim}>Distributions</Caption1><span className={styles.capNum}>{distributions.length}</span></div>
+          <div className={styles.capItem}><Caption1 className={styles.dim}>Python modules</Caption1><span className={styles.capNum}>{modules.length}</span></div>
+          <div className={styles.capItem}><Caption1 className={styles.dim}>Native libraries</Caption1><span className={styles.capNum}>{native.length}</span></div>
         </div>
         <div className={styles.cols} style={{ marginTop: tokens.spacingVerticalL }}>
           <Card>
-            <Subtitle2 block>Distributions ({recovered.distributions?.length || 0})</Subtitle2>
-            <Caption1 className={styles.dim}>Packages recovered from dist-info, with versions.</Caption1>
+            <Subtitle2 block>Distributions ({distributions.length})</Subtitle2>
+            <Caption1 className={styles.dim}>Submitted distributions with available versions.</Caption1>
             <div style={{ marginTop: tokens.spacingVerticalM }}>
-              {(recovered.distributions || []).map((d) => (
-                <div key={d} className={styles.pill}>{d}{versions[d] ? ` ${versions[d]}` : ""}</div>
+              {distributions.map((d) => (
+                <div key={d.ref} className={styles.pill}>{d.name}{d.version ? ` ${d.version}` : ""}</div>
               ))}
             </div>
           </Card>
           <Card>
-            <Subtitle2 block>Python modules ({recovered.python_top_level?.length || 0})</Subtitle2>
+            <Subtitle2 block>Python modules ({modules.length})</Subtitle2>
             <Caption1 className={styles.dim}>Top-level imports resident in memory.</Caption1>
             <div style={{ marginTop: tokens.spacingVerticalM }}>
-              {(recovered.python_top_level || []).map((m) => <div key={m} className={styles.pill}>{m}</div>)}
+              {modules.map((m) => <div key={m} className={styles.pill}>{m}</div>)}
             </div>
           </Card>
           <Card>
-            <Subtitle2 block>Native libraries ({recovered.shared_objects?.length || 0})</Subtitle2>
+            <Subtitle2 block>Native libraries ({native.length})</Subtitle2>
             <Caption1 className={styles.dim}>Shared objects (.so / .dll) mapped in.</Caption1>
             <div style={{ marginTop: tokens.spacingVerticalM }}>
-              {(recovered.shared_objects || []).map((s) => <div key={s} className={styles.pill}>{s}</div>)}
+              {native.map((s) => <div key={s.ref} className={styles.pill}>{s.name}</div>)}
             </div>
           </Card>
         </div>
@@ -194,49 +197,42 @@ export function MemoryForensics({ recovered, source, onFindings }: {
 }
 
 // 2 ── Runtime SBOM ───────────────────────────────────────────────────
-type PkgRow = { pkg: string; version: string; loaded: boolean; vulns: Finding[]; top: Finding };
-
-export function RuntimeSBOM({ findings, onOpenCve }: { findings: Finding[]; onOpenCve: (cve: string) => void }) {
+export function RuntimeSBOM({ analysis, onOpenCve }: { analysis: Analysis; onOpenCve: (cve: string) => void }) {
   const styles = useStyles();
   const [sort, setSort] = useState<Sort>({ col: "risk", dir: "desc" });
   const [open, setOpen] = useState<Set<string>>(new Set());
   const toggle = (pkg: string) => setOpen((s) => { const n = new Set(s); n.has(pkg) ? n.delete(pkg) : n.add(pkg); return n; });
 
-  const rows = useMemo(() => {
-    const byPkg = new Map<string, PkgRow>();
-    for (const f of findings) {
-      const e = byPkg.get(f.distribution) || { pkg: f.distribution, version: f.version, loaded: f.loaded, vulns: [], top: f };
-      e.vulns.push(f); e.loaded = e.loaded || f.loaded;
-      if (f.risk > e.top.risk) e.top = f;
-      byPkg.set(f.distribution, e);
-    }
-    return sortRows([...byPkg.values()], sort, (r, c) =>
-      c === "component" ? r.pkg.toLowerCase() : c === "status" ? Number(r.loaded) : c === "count" ? r.vulns.length : r.top.risk);
-  }, [findings, sort]);
+  const rows = useMemo(() => sortRows(inventoryRows(analysis), sort, (r, c) =>
+    c === "component" ? r.name.toLowerCase() : c === "status" ? Number(r.loaded) :
+    c === "count" ? r.vulns.length : r.vulns[0]?.risk ?? -1), [analysis, sort]);
 
+  if (!rows.length) return <Body1>No inventory available. Analyze the original capture to recover components.</Body1>;
   return (
     <div>
-      {heading(styles, "Components with findings. Load status reflects available evidence. Click a component to list its vulnerabilities.")}
+      {heading(styles, `${rows.length} components · ${analysis.findings.length} findings. Expand a component for evidence and advisories.`)}
       <Table sortable>
         <TableHeader><TableRow>
           <SortHeader label="Component" col="component" sort={sort} setSort={setSort} />
-          <SortHeader label="Runtime status" col="status" sort={sort} setSort={setSort} info="Resident in memory (loaded) vs installed on disk only." />
+          <SortHeader label="Runtime status" col="status" sort={sort} setSort={setSort} info="A missing load observation does not prove inactivity." />
           <SortHeader label="Vulnerabilities" col="count" sort={sort} setSort={setSort} />
           <SortHeader label="Top risk" col="risk" sort={sort} setSort={setSort} />
         </TableRow></TableHeader>
         <TableBody>
           {rows.map((e) => {
-            const isOpen = open.has(e.pkg);
+            const isOpen = open.has(e.ref);
             return (
-              <TableRow key={e.pkg}>
+              <TableRow key={e.ref}>
                 <TableCell>
                   <div className={styles.pkgToggle} role="button" tabIndex={0} aria-expanded={isOpen}
-                       onClick={() => toggle(e.pkg)} onKeyDown={(ev) => ev.key === "Enter" && toggle(e.pkg)}>
+                       onClick={() => toggle(e.ref)} onKeyDown={(ev) => ev.key === "Enter" && toggle(e.ref)}>
                     {isOpen ? <ChevronDown16Regular /> : <ChevronRight16Regular />}
-                    <Text weight="semibold">{e.pkg}</Text> <Caption1 className={styles.dim}>{e.version}</Caption1>
+                    <Text weight="semibold">{e.name}</Text> <Caption1 className={styles.dim}>{e.version ?? "Version unknown"} · {e.kind.replace("_", " ")}</Caption1>
                   </div>
                   {isOpen && (
                     <div className={styles.sub}>
+                      <Caption1 block>{e.load_evidence.join(", ") || (e.loaded ? "Native mapping" : "No snapshot load evidence")}</Caption1>
+                      {e.executed && <Caption1 block>Traced in {e.trace_evidence.join(", ")}</Caption1>}
                       {e.vulns.map((v) => (
                         <div key={v.cve} className={styles.subRow} role="button" tabIndex={0}
                              onClick={() => onOpenCve(v.cve)} onKeyDown={(ev) => ev.key === "Enter" && onOpenCve(v.cve)}>
@@ -247,9 +243,9 @@ export function RuntimeSBOM({ findings, onOpenCve }: { findings: Finding[]; onOp
                     </div>
                   )}
                 </TableCell>
-                <TableCell><Badge appearance="tint" color={e.loaded ? "success" : "informative"}>{e.loaded ? "Loaded" : "Load unconfirmed"}</Badge></TableCell>
-                <TableCell>{e.vulns.length}</TableCell>
-                <TableCell>{urgencyBadge(e.top)}</TableCell>
+                <TableCell><Badge appearance="tint" color={e.loaded ? "success" : "informative"}>{e.executed ? (e.loaded ? "Loaded + executed" : "Executed") : e.loaded ? "Loaded" : e.installed ? "Installed" : "Load unconfirmed"}</Badge></TableCell>
+                <TableCell>{e.correlation === "unchecked" ? "Unchecked" : e.vulns.length || "No match"}</TableCell>
+                <TableCell>{e.vulns.length ? urgencyBadge(e.vulns[0]) : "—"}</TableCell>
               </TableRow>
             );
           })}
@@ -291,9 +287,9 @@ export function Reachability({ findings, onOpenCve }: { findings: Finding[]; onO
 }
 
 // 4 ── Container Awareness ────────────────────────────────────────────
-export function ContainerAwareness({ findings, onOpenCve }: { findings: Finding[]; onOpenCve: (cve: string) => void }) {
+export function ContainerAwareness({ context, findings, onOpenCve }: { context?: HostContext; findings: Finding[]; onOpenCve: (cve: string) => void }) {
   const styles = useStyles();
-  const ctx: HostContext = findings.find((f) => f.context)?.context || {};
+  const ctx = context ?? findings.find((f) => f.context)?.context ?? {};
   return (
     <div>
       {heading(styles, "The workload's container, pod, and host posture - resolved to a process and folded into the risk, because the same flaw matters more on an exposed, privileged container.")}

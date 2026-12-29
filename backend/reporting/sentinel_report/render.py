@@ -7,7 +7,7 @@ import io
 import textwrap
 
 from . import pdf
-from .build import Report, reach_word, urgency
+from .build import Report, Table, reach_word, urgency
 
 
 def to_markdown(report: Report) -> str:
@@ -54,6 +54,15 @@ def to_pdf(report: Report) -> bytes:
         for r in t.rows:
             lines.append("  ".join(str(r[i]).ljust(widths[i]) for i in range(len(t.columns))))
     return pdf.render(lines)
+
+
+def inventory_to_csv(table: Table) -> str:
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(table.columns)
+    for row in table.rows:
+        writer.writerow("'" + s if s.lstrip().startswith(("=", "+", "-", "@")) else s for s in row)
+    return buf.getvalue()
 
 
 def findings_to_csv(findings: list[dict]) -> str:

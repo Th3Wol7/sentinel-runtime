@@ -1,3 +1,4 @@
+import type { Analysis } from "./data";
 // Client for the control plane. Operators sign in with a username + password at
 // runtime; the returned session token is used for subsequent calls.
 export type Health = "healthy" | "stale" | "offline" | "pending";
@@ -166,20 +167,20 @@ export function healthWord(h: Health): string {
 }
 
 // ---- server-side capture analysis ----
-export type ReportSummary = { id: string; name: string; mode: string; ts: number; findings: number };
+export type ReportSummary = { id: string; name: string; mode: string; ts: number; components?: number | null; findings: number };
 
 export async function listReports(c: Conn): Promise<ReportSummary[]> {
   const data = await req(c, "/v1/reports");
   if (!data || typeof data !== "object" || !("reports" in data) || !Array.isArray(data.reports)
     || !data.reports.every(r => r && typeof r.id === "string" && typeof r.name === "string"
-      && typeof r.mode === "string" && Number.isFinite(r.ts) && Number.isInteger(r.findings))) {
+      && typeof r.mode === "string" && Number.isFinite(r.ts) && Number.isInteger(r.findings) && (r.components == null || Number.isInteger(r.components)))) {
     throw new Error("Invalid report history.");
   }
   return data.reports;
 }
 
-export async function downloadInvestigation(c: Conn, id: string) {
-  const response = await fetch(base(c.server) + "/v1/reports/" + encodeURIComponent(id), {
+export async function downloadInvestigation(c: Conn, id: string, bom = false) {
+  const response = await fetch(base(c.server) + "/v1/reports/" + encodeURIComponent(id) + (bom ? "/cyclonedx" : ""), {
     headers: { Authorization: "Bearer " + c.token },
   });
   if (!response.ok) throw new Error("Report unavailable");
@@ -188,16 +189,30 @@ export async function downloadInvestigation(c: Conn, id: string) {
 
 export async function getReport(c: Conn, id: string) {
   const data = await req(c, "/v1/reports/" + encodeURIComponent(id));
-  if (!data || typeof data !== "object" || !("id" in data) || data.id !== id
-    || !("findings" in data) || !Array.isArray(data.findings)
-    || !data.findings.every(f => f && typeof f.cve === "string")
-    || !("recovered" in data) || typeof data.recovered !== "object" || Array.isArray(data.recovered)) {
-    throw new Error("Invalid saved report.");
-  }
-  return { findings: data.findings, recovered: data.recovered };
+  return readAnalysis(data, id);
 }
 
-export type AnalyzeResult = { metadata?: { coverage?: string; attribution?: string }; id: string; mode: string; findings: unknown[]; recovered: unknown; reachability?: boolean; online?: boolean };
+export function readAnalysis(value: unknown, id?: string): Analysis {
+  const data = Array.isArray(value) ? { findings: value } : value;
+  if (!data || typeof data !== "object" || (id && (!("id" in data) || data.id !== id))
+    || !("findings" in data) || !Array.isArray(data.findings)
+    || !data.findings.every(f => f && typeof f.cve === "string" && typeof f.distribution === "string"
+      && typeof f.version === "string" && Array.isArray(f.functions))) throw new Error("Invalid findings");
+  const inventory = "inventory" in data ? data.inventory : [];
+  const recovered = "recovered" in data ? data.recovered : null;
+  if (!Array.isArray(inventory) || !inventory.every(c => c && typeof c.ref === "string" && typeof c.name === "string"
+    && (c.version === null || typeof c.version === "string") && ["module", "distribution", "shared_object"].includes(c.kind)
+    && ["unchecked", "no_match", "matched"].includes(c.correlation)
+    && [c.loaded, c.installed, c.executed].every(x => x === true || x === null)
+    && [c.load_evidence, c.trace_evidence].every(a => Array.isArray(a) && a.every(m => typeof m === "string")))
+    || typeof recovered !== "object" || Array.isArray(recovered)) throw new Error("Invalid inventory");
+  const refs = new Set(inventory.map(c => c.ref));
+  if (refs.size !== inventory.length || (refs.size && data.findings.some(f => !refs.has(f.component_ref))))
+    throw new Error("Invalid component reference");
+  return { findings: data.findings, recovered, inventory };
+}
+
+export type AnalyzeResult = Analysis & { metadata?: { coverage?: string; attribution?: string }; id: string; mode: string; reachability?: boolean; online?: boolean };
 
 export async function analyzeCapture(
   c: Conn,
@@ -218,7 +233,8 @@ export async function analyzeCapture(
   } catch {
     throw new Error("Could not reach the control plane to analyze this capture.");
   }
-  return parse(res) as Promise<AnalyzeResult>;
+  const result = await parse(res) as AnalyzeResult;
+  return { ...result, ...readAnalysis(result, result.id) };
 }
 
 // ---- live vuln-feed status ----

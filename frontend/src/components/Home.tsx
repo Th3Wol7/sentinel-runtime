@@ -6,7 +6,7 @@ import {
   ArrowRight16Regular, DocumentArrowUp20Regular, Server20Regular, Clock20Regular,
   Open16Regular, ScanType20Regular, Cube20Regular,
 } from "@fluentui/react-icons";
-import { Finding, HostContext, Recovered, urgency, urgencyLevel } from "../data";
+import { Finding, HostContext, OnAnalysis, Component, urgency, urgencyLevel } from "../data";
 import { loadConn } from "../api";
 import { FeedStatus } from "./FeedStatus";
 import { AnalyzeDialog } from "./AnalyzeDialog";
@@ -42,19 +42,19 @@ const useStyles = makeStyles({
   dim: { color: tokens.colorNeutralForeground3 },
 });
 
-export function Home({ findings, source, onNavigate, onOpenReport, onLoadSample, onOpenCve, onFindings }: {
-  findings: Finding[]; source: string;
+export function Home({ context, inventory, findings, source, onNavigate, onOpenReport, onLoadSample, onOpenCve, onFindings }: {
+  context?: HostContext; inventory: Component[]; findings: Finding[]; source: string;
   onNavigate: (v: View) => void; onOpenReport: () => void; onLoadSample: () => void; onOpenCve: (cve: string) => void;
-  onFindings: (f: Finding[], source: string, recovered: Recovered, id: string) => void;
+  onFindings: OnAnalysis;
 }) {
   const styles = useStyles();
   const conn = loadConn();
   const total = findings.length;
-  const loaded = findings.filter((f) => f.loaded).length;
+  const loaded = inventory.filter((f) => f.loaded).length;
   const reachable = findings.filter((f) => f.reachable === true).length;
   const kev = findings.filter((f) => f.kev).length;
   const actNow = findings.filter((f) => f.risk >= 70).length;
-  const ctx: HostContext = findings.find((f) => f.context)?.context || {};
+  const ctx: HostContext = context ?? (findings.find((f) => f.context)?.context || {});
   const top = [...findings].sort((a, b) => b.risk - a.risk).slice(0, 5);
   const counts = LEVELS.map(([lvl]) => findings.filter((f) => urgencyLevel(f.risk) === lvl).length);
 
@@ -70,10 +70,10 @@ export function Home({ findings, source, onNavigate, onOpenReport, onLoadSample,
       <Card className={styles.posture}>
         <div className={styles.postureHead}>
           <Subtitle2>Operational posture</Subtitle2>
-          <Caption1 className={styles.dim}>Source: {source} · {total} findings</Caption1>
+          <Caption1 className={styles.dim}>{source} · {inventory.length} components · {total} findings</Caption1>
         </div>
         {total === 0 ? (
-          <Caption1 className={styles.dim} style={{ display: "block", marginTop: tokens.spacingVerticalM }}>No findings loaded. Analyze a capture or open a report to populate posture.</Caption1>
+          <Caption1 className={styles.dim} style={{ display: "block", marginTop: tokens.spacingVerticalM }}>{inventory.length ? "No advisory matches. Check Runtime SBOM for unchecked components." : "Analyze a capture or open a report."}</Caption1>
         ) : (
           <>
             <div className={styles.bar} role="img" aria-label="Severity distribution">
@@ -97,7 +97,7 @@ export function Home({ findings, source, onNavigate, onOpenReport, onLoadSample,
         {/* Left: counts + what to fix first */}
         <div>
           <div className={styles.statRow}>
-            {([["Findings", total], ["Act now", actNow], ["Known-exploited", kev], ["Reachable", reachable], ["Loaded", loaded]] as [string, number][]).map(([l, n]) => (
+            {([["Findings", total], ["Act now", actNow], ["Known-exploited", kev], ["Reachable", reachable], ["Loaded components", loaded]] as [string, number][]).map(([l, n]) => (
               <Card key={l} className={styles.stat}>
                 <Caption1 className={styles.dim}>{l}</Caption1>
                 <div className={styles.statNum}>{n}</div>
@@ -114,7 +114,7 @@ export function Home({ findings, source, onNavigate, onOpenReport, onLoadSample,
                      onClick={() => onOpenCve(f.cve)} onKeyDown={(e) => e.key === "Enter" && onOpenCve(f.cve)}>
                   <div>
                     <Text weight="semibold">{f.distribution}</Text> <Caption1 className={styles.dim}>{f.cve}</Caption1>
-                    <div><Caption1 className={styles.dim}>{f.reachable === true ? "reachable" : f.loaded ? "loaded" : "installed"}{f.kev ? " · known exploited" : ""}</Caption1></div>
+                    <div><Caption1 className={styles.dim}>{f.reachable === true ? "reachable" : f.loaded ? "loaded" : "load unknown"}{f.kev ? " · known exploited" : ""}</Caption1></div>
                   </div>
                   <Badge appearance={f.risk >= 90 ? "filled" : "outline"} color={f.risk >= 90 ? "danger" : f.risk >= 70 ? "important" : f.risk >= 40 ? "warning" : "informative"}>
                     {urgency(f.risk)} {f.risk}
@@ -138,7 +138,7 @@ export function Home({ findings, source, onNavigate, onOpenReport, onLoadSample,
               {ctx.internet_exposed && <Badge appearance="filled" color="danger">Internet-exposed</Badge>}
               {ctx.root && <Badge appearance="filled" color="important">Runs as root</Badge>}
               {ctx.privileged && <Badge appearance="filled" color="important">Privileged</Badge>}
-              {ctx.in_container ? <Badge appearance="tint" color="brand" icon={<Cube20Regular />}>Container: {ctx.container || "yes"}</Badge> : <Badge appearance="outline">Host workload</Badge>}
+              {ctx.in_container ? <Badge appearance="tint" color="brand" icon={<Cube20Regular />}>Container: {ctx.container || "yes"}</Badge> : ctx.in_container === false && <Badge appearance="outline">Host workload</Badge>}
               {ctx.pod && <Badge appearance="outline">Pod: {ctx.pod}</Badge>}
               {ctx.host && <Badge appearance="outline">Node: {ctx.host}</Badge>}
               {ctx.criticality && <Badge appearance="outline">Criticality: {ctx.criticality}</Badge>}

@@ -1,5 +1,5 @@
 /* ---- Application shell: left nav rail, top bar, workspace, status bar ---- */
-.app-shell {
+.app-shell:not([data-portal-node]) {
   display: flex;
   height: 100svh;
   background: var(--bg);

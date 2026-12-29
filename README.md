@@ -16,6 +16,10 @@ runtime risk.
 
 ---
 
+## Export a runtime inventory
+
+Analyze a capture and open **Runtime SBOM**. The inventory includes distributions, unresolved module names and mapped libraries even when there are no advisory matches. **Reports** offers CSV, JSON and a validated CycloneDX 1.6 JSON download for saved inventories. See the [inventory fields and replay commands](sentinel-validation/README.md#runtime-inventory).
+
 ## Verify an investigation
 
 Use the [validation walkthrough](sentinel-validation/README.md) to collect a Python workload snapshot, generate a report and replay its findings and graph. The bundled feed contains four example packages. Missing coverage cannot establish a clean workload. Static paths and runtime observations have different meanings. Neither proves exploitation.

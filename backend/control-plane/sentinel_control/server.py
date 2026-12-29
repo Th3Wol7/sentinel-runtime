@@ -240,11 +240,20 @@ def create_app(
         return jsonify({"reports": store.list_reports(p["username"])})
 
     @app.get("/v1/reports/<rid>")
-    def report_get(rid):
+    @app.get("/v1/reports/<rid>/cyclonedx", defaults={"bom": True})
+    def report_get(rid, bom=False):
         p = require("viewer")
         rep = store.get_report(p["username"], rid)
         if not rep:
             raise ApiError(404, "unknown report")
+        if bom:
+            from .sbom import export
+            try:
+                data = export(rep)
+            except ValueError as exc:
+                raise ApiError(422, str(exc)) from exc
+            return app.response_class(data, mimetype="application/vnd.cyclonedx+json", headers={
+                "Content-Disposition": 'attachment; filename="runtime.cdx.json"', "Cache-Control": "private, no-store"})
         return jsonify(rep)
 
     @app.delete("/v1/reports/<rid>")

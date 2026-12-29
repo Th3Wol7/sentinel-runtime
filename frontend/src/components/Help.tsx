@@ -25,7 +25,7 @@ const useStyles = makeStyles({
 type Task = { title: string; intro?: string; cli?: string; steps: string[]; outro?: string };
 const TASKS: Task[] = [
   { title: "Analyze a memory capture", intro: "Turn a capture into findings without leaving the dashboard.",
-    steps: ["Sign in on the Fleet screen.", "On Home, choose Analyze a capture.", "Pick a core dump, Windows minidump, /proc maps, or a module snapshot.", "Optionally add the app source (.zip) to resolve reachability, and toggle live feeds.", "Review the recovered SBOM, versions and ranked findings that load into Vulnerabilities."] },
+    steps: ["Sign in on the Fleet screen.", "On Home, choose Analyze a capture.", "Pick a core dump, Windows minidump, /proc maps, or a module snapshot.", "Optionally add the app source (.zip) to resolve reachability, and toggle live feeds.", "Open Runtime SBOM for all components and Vulnerabilities for advisory matches."] },
   { title: "Acquire memory from a host", intro: "Acquisition runs on the host via the CLI; each command produces an artifact you then analyze.",
     cli: "sentinel-memory-parser 1234 --format json > capture.json      # live PID (Linux)\nsentinel-memory-parser --capture-dump proc.dmp                # live capture (Windows)\nsentinel-memory-parser --core core.dump --format json         # a core dump",
     steps: ["Run the right command on the target host.", "Upload the result with Analyze a capture."] },
@@ -34,13 +34,13 @@ const TASKS: Task[] = [
   { title: "Investigate an incident", intro: "Search evidence, keep case notes, and ask the grounded assistant.",
     steps: ["Open Investigate and search processes, components, vulnerabilities, memory addresses, or containers.", "Name a case and add notes; save it to bookmark.", "Ask the assistant - it answers only from the case evidence, with citations.", "Open the Timeline for the reconstructed sequence of events."] },
   { title: "Triage and report", intro: "Prioritise by exploitability, then export.",
-    steps: ["On Home, read the posture and Fix these first.", "In Vulnerabilities, select a finding for its full risk breakdown.", "Open Reports for an executive summary or technical list; download as text, CSV, or JSON."] },
+    steps: ["On Home, read the posture and Fix these first.", "In Vulnerabilities, select a finding for its full risk breakdown.", "Open Reports for text, CSV and JSON. Saved inventories also support validated CycloneDX 1.6 JSON."] },
 ];
 
 // [capability, what it does, where in the UI you use it]
 const CAPABILITIES: [string, string, string][] = [
   ["Memory Forensics", "Recover what a process actually loaded - live /proc, an ELF core, or a Windows minidump - not a manifest. Flags injected code, RWX pages and reflective loads, and fuses a compromise verdict.", "Forensics -> Memory Forensics. Analyze a capture, then read the anomalies, IOC/signature hits and the verdict chain."],
-  ["Runtime SBOM", "A bill of materials from the loaded set, not the installed set.", "Forensics -> Runtime SBOM. Each component links to its findings; click one to jump to the CVE."],
+  ["Runtime SBOM", "Distributions, unresolved modules and native libraries, including those without advisory matches.", "Forensics -> Runtime SBOM. Expand a component to inspect evidence and any advisory matches."],
   ["Reachability Analysis", "Whether a vulnerability's function is reachable from an entry point - static call graph plus runtime traces.", "Risk -> Reachability. 'Reachable' findings are what to fix first."],
   ["Attack Graphs", "A visual map from the application through each component and vulnerability to the affected code.", "Infrastructure -> Attack Graph. Select a finding to highlight its path."],
   ["Container Awareness", "Resolve the container and pod, and fold host exposure into the score.", "Infrastructure -> Container Awareness; the host context also shows on Home."],

@@ -4,7 +4,7 @@ import {
   Card, TabList, Tab, Button, Text, Subtitle2, Body1, Caption1, Badge,
 } from "@fluentui/react-components";
 import { ArrowDownload16Regular } from "@fluentui/react-icons";
-import { Finding, urgency, reachLabel, severityWord } from "../data";
+import { Analysis, inventoryRows, Finding, urgency, reachLabel, severityWord } from "../data";
 
 const useStyles = makeStyles({
   head: { display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: tokens.spacingHorizontalM },
@@ -19,7 +19,7 @@ function download(name: string, text: string, mime: string) {
   const a = document.createElement("a"); a.href = url; a.download = name; a.click(); URL.revokeObjectURL(url);
 }
 
-function executiveText(f: Finding[], source: string): string {
+function executiveText({ findings: f, inventory }: Analysis, source: string): string {
   const loaded = f.filter((x) => x.loaded).length;
   const reach = f.filter((x) => x.reachable === true).length;
   const act = f.filter((x) => x.risk >= 70);
@@ -28,40 +28,59 @@ function executiveText(f: Finding[], source: string): string {
     `Sentinel Runtime - Executive Summary`,
     `Source: ${source}`,
     ``,
-    `${f.length} vulnerabilities were found across the service's recovered dependencies. ` +
-    `${loaded} are in components actually loaded into memory, and ${reach} have vulnerable code reachable from the service's entry points. ` +
+    `${inventory.length} components, ${inventory.filter(x => x.loaded).length} loaded, ${inventory.filter(x => x.correlation === "unchecked").length} unchecked.`,
+    `${f.length} advisory matches, ${loaded} in loaded components, ${reach} with reachability evidence.`,
     `${kev} are known to be exploited in the wild.`,
     ``,
     `${act.length} require prompt attention (runtime risk 70+):`,
     ...act.map((x) => `  • ${x.distribution} ${x.version} - ${x.cve} - ${urgency(x.risk)} (${x.risk})${x.fixed_version ? `, fix: upgrade to ${x.fixed_version}` : ""}`),
     ``,
-    `Recommendation: prioritise the items above; the remainder are lower risk because the vulnerable code is not loaded or not reachable.`,
+    "No match does not establish safety. Check version and feed coverage.",
+    "",
+    "Runtime inventory",
+    ...inventory.map(c => `  ${c.name} ${c.version ?? "unknown"} · ${c.kind} · ${c.correlation}`),
   ];
   return lines.join("\n");
 }
 
-function technicalRows(f: Finding[]): string {
-  const header = "cve,component,version,severity,loaded,reachable,epss,kev,risk,fixed";
-  const rows = f.map((x) =>
-    [x.cve, x.distribution, x.version, severityWord(x.severity), x.loaded, x.reachable, x.epss ?? "", x.kev ?? false, x.risk, x.fixed_version ?? ""].join(","));
-  return [header, ...rows].join("\n");
+function technicalRows(analysis: Analysis): string {
+  const header = "component,version,kind,ref,installed,loaded,executed,correlation,cve,severity,reachable,epss,kev,risk,fixed";
+  function cell(value: unknown) {
+    const text = String(value ?? "");
+    const safe = /^\s*[=+@-]/.test(text) ? "'" + text : text;
+    return '"' + safe.replace(/"/g, '""') + '"';
+  }
+  const rows = [header];
+  function append(component: unknown[], f?: Finding) {
+    rows.push([...component, f?.cve, f?.severity, f?.reachable, f?.epss, f?.kev, f?.risk, f?.fixed_version].map(cell).join(","));
+  }
+  for (const c of inventoryRows(analysis)) {
+    const fields = [c.name, c.version, c.kind, c.ref, c.installed, c.loaded, c.executed, c.correlation];
+    if (!c.vulns.length) append(fields);
+    for (const f of c.vulns) append(fields, f);
+  }
+  if (!analysis.inventory.length) {
+    for (const f of analysis.findings) append([f.distribution, f.version, "", "", "", f.loaded, f.executed, ""], f);
+  }
+  return rows.join("\r\n");
 }
 
-export function Reports({ findings, source }: { findings: Finding[]; source: string }) {
+export function Reports({ analysis, source }: { analysis: Analysis; source: string }) {
+  const { findings, inventory, recovered } = analysis;
   const styles = useStyles();
   const [tab, setTab] = useState("executive");
   const act = findings.filter((x) => x.risk >= 70);
-  const loaded = findings.filter((x) => x.loaded).length;
+  const loaded = inventory.filter((x) => x.loaded).length;
   const reach = findings.filter((x) => x.reachable === true).length;
 
   return (
     <Card>
       <div className={styles.head}>
         <Caption1 className={styles.dim}>Generated from the current analysis · {source}</Caption1>
-        <div style={{ display: "flex", gap: tokens.spacingHorizontalS }}>
-          <Button icon={<ArrowDownload16Regular />} onClick={() => download("executive-summary.txt", executiveText(findings, source), "text/plain")}>Executive (TXT)</Button>
-          <Button icon={<ArrowDownload16Regular />} onClick={() => download("findings.csv", technicalRows(findings), "text/csv")}>Technical (CSV)</Button>
-          <Button icon={<ArrowDownload16Regular />} onClick={() => download("findings.json", JSON.stringify(findings, null, 2), "application/json")}>Raw (JSON)</Button>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: tokens.spacingHorizontalS }}>
+          <Button icon={<ArrowDownload16Regular />} onClick={() => download("executive-summary.txt", executiveText(analysis, source), "text/plain")}>Executive (TXT)</Button>
+          <Button icon={<ArrowDownload16Regular />} onClick={() => download("runtime.csv", technicalRows(analysis), "text/csv")}>Technical (CSV)</Button>
+          <Button icon={<ArrowDownload16Regular />} onClick={() => download("runtime.json", JSON.stringify({ inventory, findings, recovered }, null, 2), "application/json")}>Raw (JSON)</Button>
         </div>
       </div>
 
@@ -73,7 +92,7 @@ export function Reports({ findings, source }: { findings: Finding[]; source: str
       {tab === "executive" ? (
         <div className={styles.body}>
           <Body1 block className={styles.para}>
-            <strong>{findings.length}</strong> vulnerabilities were found; <strong>{loaded}</strong> are loaded into memory and <strong>{reach}</strong> are reachable.
+            <strong>{inventory.length}</strong> components · <strong>{loaded}</strong> loaded · <strong>{findings.length}</strong> advisory matches · <strong>{reach}</strong> with reachability evidence.
             The {act.length} items below carry a Severe or Critical runtime risk and should be addressed first.
           </Body1>
           <Subtitle2 block>Priority items</Subtitle2>
@@ -87,6 +106,13 @@ export function Reports({ findings, source }: { findings: Finding[]; source: str
         </div>
       ) : (
         <div className={styles.body}>
+          <Subtitle2 block>Runtime inventory</Subtitle2>
+          {inventory.map(c => (
+            <div key={c.ref} className={styles.line}>
+              <Text>{c.name} {c.version}</Text>
+              <Caption1>{c.kind.replace("_", " ")} · {c.correlation.replace("_", " ")}</Caption1>
+            </div>
+          ))}
           <Subtitle2 block>All findings</Subtitle2>
           {findings.map((x) => (
             <div key={x.cve + x.distribution} className={styles.line}>

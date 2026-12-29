@@ -33,6 +33,7 @@ def main():
     parser.add_argument("--source", type=Path)
     parser.add_argument("--verify", type=Path)
     parser.add_argument("--out", type=Path)
+    parser.add_argument("--cyclonedx", type=Path, help="write validated CycloneDX 1.6 JSON")
     parser.add_argument("--feed", type=Path)
     args = parser.parse_args()
     raw = args.artifact.read_bytes()
@@ -49,8 +50,13 @@ def main():
             if args.out:
                 with args.out.open("x", encoding="utf-8") as stream:
                     json.dump(report, stream, sort_keys=True, indent=2)
-            else:
+            elif not args.cyclonedx:
                 print(json.dumps(report, sort_keys=True, indent=2))
+        if args.cyclonedx:
+            from .sbom import export
+            data = export(report)
+            with args.cyclonedx.open("x", encoding="utf-8") as stream:
+                stream.write(data)
     except (KeyError, ValueError, RuntimeError, FileExistsError) as exc:
         parser.error(str(exc))
 

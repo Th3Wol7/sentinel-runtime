@@ -91,8 +91,9 @@ class Store:
             CREATE INDEX IF NOT EXISTS reports_owner_ts ON reports(owner, ts DESC);
             """
         )
-        # Migrate older registries that predate the MFA columns.
+        # Older reports stay immutable. A missing count distinguishes them from empty inventories.
         for ddl in (
+            "ALTER TABLE reports ADD COLUMN components INTEGER",
             "ALTER TABLE users ADD COLUMN mfa_secret TEXT",
             "ALTER TABLE users ADD COLUMN mfa_enabled INTEGER DEFAULT 0",
         ):
@@ -367,9 +368,9 @@ class Store:
         rid = secrets.token_hex(8)
         with self._lock:
             self._db.execute(
-                "INSERT INTO reports (id,owner,name,mode,ts,findings,payload) VALUES (?,?,?,?,?,?,?)",
+                "INSERT INTO reports (id,owner,name,mode,ts,findings,components,payload) VALUES (?,?,?,?,?,?,?,?)",
                 (rid, owner, name or "capture", result.get("mode", ""), time.time(),
-                 len(result.get("findings") or []), json.dumps(result)),
+                 len(result.get("findings") or []), len(result.get("inventory") or []), json.dumps(result)),
             )
             self._db.commit()
         return rid
@@ -377,7 +378,7 @@ class Store:
     def list_reports(self, owner: str) -> list[dict]:
         with self._lock:
             rows = self._db.execute(
-                "SELECT id,name,mode,ts,findings FROM reports WHERE owner=? ORDER BY ts DESC, rowid DESC",
+                "SELECT id,name,mode,ts,findings,components FROM reports WHERE owner=? ORDER BY ts DESC, rowid DESC",
                 (owner,),
             ).fetchall()
         return [dict(r) for r in rows]

@@ -29,6 +29,7 @@ import zipfile
 from enum import Enum
 from pathlib import Path
 
+from .inventory import components
 from sentinel_agent import evidence, vulns
 from sentinel_reach import callgraph, reach
 from sentinel_graph.build import build_graph
@@ -39,19 +40,16 @@ def default_feed():
     return json.loads(files("sentinel_agent").joinpath("data/vulns.sample.json").read_text(encoding="utf-8"))
 
 
-def findings_from_recovered(recovered, feed, online=False, source_dir=None, *, raw=None, mode="recovered",
-                            source_hash=None, snapshot=None, metadata=None):
+def findings_from_recovered(recovered, feed, online=False, source_dir=None, **options):
+    return _correlate(recovered, feed, online, source_dir, **options)[1]
+
+
+def _correlate(recovered, feed, online, source_dir, *, raw=None, mode="recovered",
+               source_hash=None, snapshot=None):
     if not online and not feed.get("PyPI"):
         raise ValueError("Missing vulnerability feed")
-    names = recovered.get("distributions", [])
-    versions = recovered.get("versions", {})
-    imports = recovered.get("python_top_level", [])
+    inventory = components(recovered, mode)
     executed = recovered.get("executed", [])
-    for values in (names, imports, executed):
-        if not isinstance(values, list) or not all(isinstance(x, str) for x in values):
-            raise ValueError("Expected a list of names")
-    if not isinstance(versions, dict) or not all(isinstance(v, str) for v in versions.values()):
-        raise ValueError("Invalid version map")
     if "acquired_at" in recovered:
         from datetime import datetime
         acquired = recovered["acquired_at"]
@@ -68,11 +66,6 @@ def findings_from_recovered(recovered, feed, online=False, source_dir=None, *, r
         raise ValueError("Invalid workload context")
     if executed and not target:
         raise ValueError("Execution evidence requires target identity")
-    loaded = {x.lower().split(".")[0] for x in imports}
-    aliases = recovered.get("imports_by_distribution", {})
-    if not isinstance(aliases, dict) or not all(isinstance(v, list) and all(isinstance(x, str) for x in v)
-                                                for v in aliases.values()):
-        raise ValueError("Invalid import mapping")
     index = None
     if source_dir:
         graph = callgraph.build(source_dir)
@@ -82,8 +75,10 @@ def findings_from_recovered(recovered, feed, online=False, source_dir=None, *, r
     matches = {}
     rows = []
     skipped = []
-    for dist in sorted(set(names)):
-        version = versions.get(dist, "")
+    for item in inventory:
+        if item["kind"] != "distribution":
+            continue
+        dist, version = item["name"], item["version"]
         if not version or (not online and not re.fullmatch(r"[0-9]+(?:\.[0-9]+)*", version)) or version == "unknown":
             skipped.append(dist)
             continue
@@ -92,10 +87,10 @@ def findings_from_recovered(recovered, feed, online=False, source_dir=None, *, r
         else:
             records = vulns.match_offline(dist, version, feed)
         matches[dist] = records
-        modules = aliases.get(dist, ["yaml" if dist.lower() == "pyyaml" else dist.lower().replace("-", "_")])
+        item["correlation"] = "matched" if records else "no_match"
         for record in records:
             functions = sorted(record.get("functions", []))
-            hit = next((fn for fn in functions if fn in executed), None)
+            hit = next((fn for fn in functions if fn in executed and fn.split(".")[0] in item["trace_evidence"]), None)
             path = [hit] if hit else None
             if not path and index:
                 for fn in functions:
@@ -103,10 +98,10 @@ def findings_from_recovered(recovered, feed, online=False, source_dir=None, *, r
                     if path:
                         break
             rows.append({
-                "load_evidence": sorted(loaded.intersection(modules)),
+                "load_evidence": item["load_evidence"], "component_ref": item["ref"],
                 "context": context, "distribution": dist, "version": version, "cve": record["id"],
-                "installed": True if recovered.get("inventory") is True else None,
-                "loaded": bool(hit or loaded.intersection(modules)), "executed": bool(hit) or None,
+                "installed": item["installed"],
+                "loaded": bool(item["loaded"]), "executed": bool(hit) or None,
                 "functions": functions, "reachable": True if path else False if index and functions else None,
                 "evidence": path, "severity": record.get("severity", "MEDIUM"),
                 "epss": record.get("epss"), "kev": record.get("kev"), "fixed_version": record.get("fixed"),
@@ -115,14 +110,13 @@ def findings_from_recovered(recovered, feed, online=False, source_dir=None, *, r
                 "source_hash": source_hash, "recovery_hash": evidence.digest(recovered)}
     meta = evidence.metadata(raw if raw is not None else recovered, settings, target,
                              recovered.get("acquired_at"), mode == "capture")
-    if metadata is not None:
-        metadata.update(meta)
-        metadata["skipped_versions"] = skipped
-        metadata["matched_rules"] = matches
-        metadata["feed_scope"] = "recorded online matches" if online else "supplied offline rules"
-        metadata["attribution"] = "supplied" if target and meta["timestamp"] else "missing"
-        metadata["coverage"] = "partial" if skipped or not names else "submitted versions only"
-    return evidence.finalize(rows, meta)
+    findings = evidence.finalize(rows, meta)
+    return inventory, findings, {
+        **meta, "skipped_versions": skipped, "matched_rules": matches,
+        "feed_scope": "recorded online matches" if online else "supplied offline rules",
+        "attribution": "supplied" if target and meta["timestamp"] else "missing",
+        "coverage": "partial" if skipped or not matches else "submitted versions only",
+    }
 
 
 class Artifact(Enum):
@@ -182,7 +176,7 @@ def extract_source(data: bytes, filename: str) -> str:
 
 def analyze_bytes(data: bytes, feed: dict, filename: str = "", online: bool = False,
                   source: bytes | None = None, source_name: str = "", runner=run_parser, *, snapshot=None) -> dict:
-    """Return {mode, findings, recovered} for an uploaded artifact (+ optional source)."""
+    """Return inventory, findings and evidence for an uploaded artifact (+ optional source)."""
     src_dir = None
     try:
         if source:
@@ -195,13 +189,13 @@ def analyze_bytes(data: bytes, feed: dict, filename: str = "", online: bool = Fa
             parsed = None
 
         if isinstance(parsed, list) and parsed and all(isinstance(x, dict) and "cve" in x for x in parsed):
-            return {"mode": "report", "findings": [], "imported_claims": parsed, "recovered": None,
+            return {"mode": "report", "inventory": [], "findings": [], "imported_claims": parsed, "recovered": None,
                     "metadata": evidence.metadata(data, {"mode": "unverified import"}), "verified": False}
-        if isinstance(parsed, dict) and ("distributions" in parsed or "python_top_level" in parsed):
+        if isinstance(parsed, dict) and parsed.keys() & {"distributions", "python_top_level", "shared_objects", "versions"}:
             rec = parsed
             mode = "recovered"
         elif isinstance(parsed, list):
-            rec = {"distributions": parsed, "python_top_level": parsed}
+            rec = {"python_top_level": parsed}
             mode = "snapshot"
         else:
             suffix = os.path.splitext(filename)[1]
@@ -217,14 +211,14 @@ def analyze_bytes(data: bytes, feed: dict, filename: str = "", online: bool = Fa
                     pass
             mode = "capture"
 
-        meta = {}
-        findings = findings_from_recovered(rec, feed, online, src_dir, raw=data, mode=mode,
-                                           source_hash=evidence.digest(source) if source else None,
-                                           snapshot=snapshot, metadata=meta)
+        inventory, findings, meta = _correlate(
+            rec, feed, online, src_dir, raw=data, mode=mode,
+            source_hash=evidence.digest(source) if source else None, snapshot=snapshot,
+        )
         target = meta["target"]
         subject = f"{target['system']}/{target['process']}@{target['pid']}" if target["pid"] else "unattributed"
         graph = build_graph(findings, app=subject)
-        return {"mode": mode, "graph": graph, "metadata": meta, "findings": findings, "recovered": rec,
+        return {"mode": mode, "inventory": inventory, "graph": graph, "metadata": meta, "findings": findings, "recovered": rec,
                 "reachability": src_dir is not None, "online": online}
     finally:
         if src_dir:

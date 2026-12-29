@@ -123,10 +123,16 @@ def test_private_history_survives_restart(tmp_path):
     assert client.get(url).status_code == 401
     rows = client.get(url, headers=owner).get_json()["reports"]
     assert [r["id"] for r in rows] == [r["id"] for r in reversed(results)]
+    assert rows[0]["components"] == 2 and rows[0]["findings"] == 1
     assert rows[0]["name"] == "second.json" and "payload" not in rows[0]
     assert client.get(url, headers=other).get_json()["reports"] == []
     detail = url + "/" + rows[1]["id"]
     assert client.get(detail, headers=other).status_code == 404
+    assert client.get(detail + "/cyclonedx").status_code == 401
+    assert client.get(detail + "/cyclonedx", headers=other).status_code == 404
+    bom = client.get(detail + "/cyclonedx", headers=owner)
+    assert bom.mimetype == "application/vnd.cyclonedx+json"
+    assert len(bom.get_json()["components"]) == 2
     assert client.delete(detail, headers=other).status_code == 404
     assert client.get(detail, headers=owner).get_json() == results[0]
     assert client.delete(detail, headers=owner).status_code == 200

@@ -30,12 +30,40 @@ export type Assessment = {
 
 // What the memory-parser recovered from a capture (the raw SBOM + forensics).
 export type Recovered = {
+  context?: HostContext;
   python_top_level?: string[]; shared_objects?: string[]; distributions?: string[]; versions?: Record<string, string>;
   anomalies?: Anomaly[]; signature_hits?: string[]; iocs?: { kind: string; value: string }[];
   assessment?: Assessment;
 } | null;
 
+export type Component = {
+  ref: string;
+  kind: "distribution" | "module" | "shared_object";
+  name: string;
+  version: string | null;
+  installed: true | null;
+  loaded: true | null;
+  executed: true | null;
+  load_evidence: string[];
+  trace_evidence: string[];
+  correlation: "unchecked" | "no_match" | "matched";
+};
+export type Analysis = { inventory: Component[]; findings: Finding[]; recovered: Recovered };
+export type OnAnalysis = (result: Analysis & { id: string }, source: string) => void;
+
+export function inventoryRows({ inventory, findings }: Analysis) {
+  const byRef = new Map<string, Finding[]>();
+  for (const f of findings) {
+    if (!f.component_ref) continue;
+    const group = byRef.get(f.component_ref) ?? [];
+    group.push(f);
+    byRef.set(f.component_ref, group);
+  }
+  return inventory.map(item => ({ ...item, vulns: byRef.get(item.ref) ?? [] }));
+}
+
 export type Finding = {
+  component_ref?: string;
   assessment?: string;
   finding_id?: string;
   executed?: boolean | null;
@@ -170,23 +198,23 @@ export const SAMPLE_CONTEXT: HostContext = {
 
 export const SAMPLE: Finding[] = [
   withRisk({
-    distribution: "pyyaml", version: "5.3", cve: "CVE-2020-14343", loaded: true,
+    component_ref: "pyyaml", distribution: "pyyaml", version: "5.3", cve: "CVE-2020-14343", loaded: true,
     functions: ["yaml.load"], reachable: true, evidence: ["app.main:<module>", "app.main.run", "yaml.load"],
     severity: "CRITICAL", epss: 0.78, kev: true, fixed_version: "5.4", context: SAMPLE_CONTEXT,
   }),
   withRisk({
-    distribution: "urllib3", version: "1.26.4", cve: "CVE-2023-43804", loaded: true,
+    component_ref: "urllib3", distribution: "urllib3", version: "1.26.4", cve: "CVE-2023-43804", loaded: true,
     functions: ["urllib3.connectionpool.HTTPConnectionPool.urlopen"], reachable: true,
     evidence: ["app.client.fetch", "urllib3.connectionpool.HTTPConnectionPool.urlopen"],
     severity: "HIGH", epss: 0.44, kev: false, fixed_version: "2.0.6", context: { ...SAMPLE_CONTEXT, criticality: "high" },
   }),
   withRisk({
-    distribution: "jinja2", version: "3.0.0", cve: "CVE-2024-22195", loaded: true,
+    component_ref: "jinja2", distribution: "jinja2", version: "3.0.0", cve: "CVE-2024-22195", loaded: true,
     functions: ["jinja2.Template"], reachable: false, evidence: null,
     severity: "MEDIUM", epss: 0.08, kev: false, fixed_version: "3.1.3", context: { ...SAMPLE_CONTEXT, criticality: "high" },
   }),
   withRisk({
-    distribution: "requests", version: "2.25.0", cve: "CVE-2023-32681", loaded: false,
+    component_ref: "requests", distribution: "requests", version: "2.25.0", cve: "CVE-2023-32681", loaded: false,
     functions: ["requests.sessions.Session.rebuild_proxies"], reachable: null, evidence: null,
     severity: "MEDIUM", epss: 0.21, kev: false, fixed_version: "2.31.0", context: { ...SAMPLE_CONTEXT, criticality: "normal" },
   }),
@@ -197,7 +225,7 @@ export const SAMPLE: Finding[] = [
 export const SAMPLE_RECOVERED: Recovered = {
   distributions: ["pyyaml", "urllib3", "jinja2", "requests"],
   versions: { pyyaml: "5.3", urllib3: "1.26.4", jinja2: "3.0.0", requests: "2.25.0" },
-  python_top_level: ["yaml", "urllib3", "jinja2", "requests"],
+  python_top_level: ["yaml", "urllib3", "jinja2"],
   shared_objects: ["libc.so.6", "libssl.so.3", "libpython3.11.so.1.0"],
   signature_hits: ["meterpreter"],
   iocs: [
@@ -232,3 +260,16 @@ export const SAMPLE_RECOVERED: Recovered = {
     ],
   },
 };
+
+export const SAMPLE_INVENTORY: Component[] = [
+  ...Object.entries(SAMPLE_RECOVERED.versions ?? {}).map(([name, version]): Component => {
+    const module = name === "pyyaml" ? "yaml" : name;
+    const loaded = SAMPLE_RECOVERED.python_top_level?.includes(module);
+    return { name, version, kind: "distribution", ref: name, loaded: loaded ? true : null,
+      installed: true, executed: null, trace_evidence: [], load_evidence: loaded ? [module] : [], correlation: "matched" };
+  }),
+  ...(SAMPLE_RECOVERED.shared_objects ?? []).map((name): Component => ({
+    name, version: null, ref: name, kind: "shared_object", loaded: true, installed: null,
+    executed: null, trace_evidence: [], load_evidence: [], correlation: "unchecked",
+  })),
+];

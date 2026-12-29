@@ -56,6 +56,16 @@ def _summary(findings: list[dict]) -> list[str]:
     ]
 
 
+def inventory_table(items, findings):
+    advisories = {item["ref"]: [] for item in items}
+    for finding in findings:
+        advisories[finding["component_ref"]].append(finding["cve"])
+    rows = [[c["name"], c["version"] or "", c["kind"],
+             "executed" if c["executed"] else "loaded" if c["loaded"] else "installed" if c["installed"] else "unknown",
+             c["correlation"], ", ".join(advisories[c["ref"]])] for c in items]
+    return Table("Runtime inventory", ["component", "version", "kind", "state", "correlation", "advisories"], rows)
+
+
 def executive(findings: list[dict]) -> Report:
     total, loaded, reachable, critical = _stats(findings)
     top = sorted(findings, key=lambda f: f.get("risk", 0), reverse=True)[:5]
@@ -64,9 +74,8 @@ def executive(findings: list[dict]) -> Report:
         for f in top
     ]
     narrative = (
-        f"Of {total} vulnerabilities across loaded dependencies, {reachable} are reachable from running "
-        f"code and warrant immediate attention; {critical} are critical severity. The remainder are present "
-        f"but not currently exploitable at runtime and can be scheduled for routine patching."
+        f"Of {total} advisory matches, {loaded} have load evidence and {reachable} have reachability evidence. "
+        f"{critical} are critical. Missing evidence does not establish safety."
     )
     return Report(
         "Runtime Supply-Chain Report - Executive Summary",

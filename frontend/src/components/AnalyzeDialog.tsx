@@ -1,3 +1,4 @@
+import { OnAnalysis } from "../data";
 import { useRef, useState } from "react";
 import {
   makeStyles, tokens,
@@ -6,7 +7,6 @@ import {
 } from "@fluentui/react-components";
 import { ArrowUpload16Regular, ScanType20Regular } from "@fluentui/react-icons";
 import { analyzeCapture, loadConn } from "../api";
-import { Finding, Recovered } from "../data";
 import { useNotify } from "../toast";
 
 const useStyles = makeStyles({
@@ -16,7 +16,7 @@ const useStyles = makeStyles({
 });
 
 export function AnalyzeDialog({ onFindings, children, open: openProp, onOpenChange }: {
-  onFindings: (f: Finding[], source: string, recovered: Recovered, id: string) => void;
+  onFindings: OnAnalysis;
   children?: React.ReactElement; // the trigger button (omit for controlled use)
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -39,8 +39,7 @@ export function AnalyzeDialog({ onFindings, children, open: openProp, onOpenChan
     setBusy(true);
     try {
       const r = await analyzeCapture(conn, capture, { online, source });
-      const f = r.findings as Finding[];
-      onFindings(f, capture.name, (r.recovered ?? null) as Recovered, r.id);
+      onFindings(r, capture.name);
       setOpen(false);
       notify({
         intent: "success",
@@ -48,7 +47,7 @@ export function AnalyzeDialog({ onFindings, children, open: openProp, onOpenChan
           ? "No target attribution" : r.metadata?.coverage === "partial" ? "Partial coverage" : "Analysis complete",
         body: `Processed ${capture.name} (${r.mode})` +
           (r.reachability ? ", reachability analyzed" : "") + (online ? ", live feeds" : "") +
-          ` - ${f.length} vulnerable ${f.length === 1 ? "package" : "packages"}.`,
+          ` - ${r.inventory.length} components, ${r.findings.length} findings.`,
       });
     } catch (e) {
       notify({ intent: "error", title: "Analysis failed", body: (e as Error).message });

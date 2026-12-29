@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parent
 BACKEND = sorted(str(p) for p in (ROOT.parent / "backend").iterdir() if p.is_dir())
 sys.path[:0] = BACKEND
 
-from sentinel_control import analyze, replay
+from sentinel_control import analyze, replay, sbom
 from sentinel_orchestrator.investigate import investigate
 from sentinel_runtimes import java
 
@@ -37,9 +37,15 @@ def evaluate():
     replay.verify(result, raw)
     assert result == analyze.analyze_bytes(raw, feed)
     finding = result["findings"][0]
+    components = {c["ref"]: c for c in result["inventory"]}
+    assert components[finding["component_ref"]]["name"] == "pyyaml"
+    bom = sbom.export(result)
+    assert bom == sbom.export(analyze.analyze_bytes(raw, feed))
+    assert {c["bom-ref"] for c in json.loads(bom)["components"]} == components.keys()
     if args.output:
         args.output.mkdir(parents=True, exist_ok=False)
         (args.output / "workload.json").write_bytes(raw)
+        (args.output / "runtime.cdx.json").write_text(bom, encoding="utf-8")
         (args.output / "investigation.json").write_text(json.dumps(result, indent=2, sort_keys=True))
     assert finding["loaded"] and finding["executed"] and finding["reachable"]
     assert finding["risk"] == finding["risk_breakdown"]["score"]
@@ -51,7 +57,13 @@ def evaluate():
     cases = {"python": result["findings"]}
     for name, version in [("container", "2.25.0"), ("patched", "2.31.0")]:
         container["versions"]["requests"] = version
-        cases[name] = analyze.analyze_bytes(json.dumps(container).encode(), feed)["findings"]
+        report = analyze.analyze_bytes(json.dumps(container).encode(), feed)
+        cases[name] = report["findings"]
+        component, = report["inventory"]
+        assert component["version"] == version and component["installed"] and not component["loaded"]
+        assert component["correlation"] == ("matched" if name == "container" else "no_match")
+        exported, = json.loads(sbom.export(report))["components"]
+        assert exported["bom-ref"] == component["ref"] and exported["purl"] == "pkg:pypi/requests@" + version
     assert not cases["container"][0]["loaded"]
     jars = java.recover(json.loads((apps / "java/classpath.json").read_bytes()))
     rules = {"Java": {"log4j-core": [{"id": "CVE-2021-44228", "fixed": "2.15.0", "kev": True}]}}

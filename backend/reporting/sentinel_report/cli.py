@@ -22,17 +22,20 @@ def _load(path: str):
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="sentinel-report", description=__doc__)
-    p.add_argument("-i", "--input", required=True, help="orchestrator --json findings")
+    p.add_argument("-i", "--input", required=True, help="analysis JSON or orchestrator findings list")
     p.add_argument("--type", choices=["executive", "technical", "incident"], default="executive")
     p.add_argument("--format", choices=["md", "html", "pdf", "csv"], default="md")
     p.add_argument("--timeline", help="timeline events JSON (for --type incident)")
     p.add_argument("-o", "--output", help="write to a file instead of stdout")
     args = p.parse_args(argv)
 
-    findings = _load(args.input)
+    data = _load(args.input)
+    findings = data if isinstance(data, list) else data["findings"]
+    inventory = data.get("inventory") if isinstance(data, dict) else None
+    table = build.inventory_table(inventory, findings) if inventory else None
 
     if args.format == "csv":
-        data: str | bytes = render.findings_to_csv(findings)
+        data: str | bytes = render.inventory_to_csv(table) if table else render.findings_to_csv(findings)
     else:
         if args.type == "incident":
             report = build.incident(findings, _load(args.timeline) if args.timeline else [])
@@ -40,6 +43,9 @@ def main(argv: list[str] | None = None) -> int:
             report = build.technical(findings)
         else:
             report = build.executive(findings)
+        if table:
+            report.summary.insert(0, f"Runtime components: {len(table.rows)}")
+            report.tables.append(table)
         data = {"md": render.to_markdown, "html": render.to_html, "pdf": render.to_pdf}[args.format](report)
 
     if args.output:

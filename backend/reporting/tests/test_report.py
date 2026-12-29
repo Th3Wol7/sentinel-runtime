@@ -61,3 +61,17 @@ def test_incident_report_includes_timeline():
     headings = [t.heading for t in rep.tables]
     assert headings[0] == "Timeline" and "Findings" in headings
     assert rep.tables[0].rows[0][1] == "privilege_escalation"  # earliest event first
+
+
+def test_full_report_without_matches(tmp_path):
+    import json
+    from sentinel_report.cli import main
+
+    path = tmp_path / "report.json"
+    path.write_text(json.dumps({"findings": [], "inventory": [
+        dict(name="demo", version="1", kind="distribution", loaded=True, executed=None,
+             installed=True, ref="demo", correlation="no_match")]}))
+    for fmt in ("csv", "md", "html", "pdf"):
+        out = tmp_path / ("inventory." + fmt)
+        assert main(["-i", str(path), "--format", fmt, "-o", str(out)]) == 0
+        assert b"demo" in out.read_bytes() and b"no_match" in out.read_bytes()

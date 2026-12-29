@@ -29,6 +29,9 @@ with tempfile.TemporaryDirectory() as folder:
     report = client.post("/v1/analyze", headers=headers, data={"file": (io.BytesIO(raw), "orders.json")}).get_json()
     saved = client.get("/v1/reports/" + report["id"], headers=headers).get_json()
     assert saved["findings"][0]["executed"]
+    bom = client.get("/v1/reports/" + report["id"] + "/cyclonedx", headers=headers).get_json()
+    assert {c["bom-ref"] for c in bom["components"]} == {c["ref"] for c in saved["inventory"]}
+    assert len(bom["components"]) > len(saved["findings"])
     print("Saved investigation replay matched", verify(saved, raw))
     maps = b"00400000-00401000 r-xp 00000000 08:01 1 /usr/lib/libdemo.so\n"
     assert "libdemo.so" in analyze_bytes(maps, default_feed())["recovered"]["shared_objects"]

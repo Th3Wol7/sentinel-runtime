@@ -21,10 +21,10 @@ def snapshot(workload=None):
     inventory = recover.installed_distributions()
     names = {}
     for module, distributions in recover._packages_to_distributions().items():
-        if len(distributions) == 1:
-            names.setdefault(distributions[0], []).append(module)
+        for dist in distributions:
+            names.setdefault(dist, []).append(module)
     return {"executed": executed, "context": hostcontext.collect(), "target": {"system": socket.gethostname(), "process": Path(sys.argv[0]).name or "python",
                        "pid": os.getpid()}, "acquired_at": acquired, "inventory": True,
             "distributions": sorted(inventory), "versions": inventory,
             "imports_by_distribution": {k: sorted(v) for k, v in names.items()},
-            "python_top_level": sorted(recover.loaded_top_level(modules))}
+            "python_top_level": sorted({m.split(".")[0] for m in modules if m})}
