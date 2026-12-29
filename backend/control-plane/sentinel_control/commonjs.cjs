@@ -36,6 +36,9 @@ process.on("exit", code => {
     observation: "commonjs_cache", acquired_at: new Date().toISOString(), node_version: process.version,
     target: { system: os.hostname(), process: path.basename(process.argv[1]), pid: process.pid,
       started_at: started, instance_id: instance, container_id: process.env.SENTINEL_CONTAINER_ID || null },
+    context: { ppid: process.ppid, root: process.geteuid ? process.geteuid() === 0 : null,
+      pod: process.env.SENTINEL_POD, namespace: process.env.SENTINEL_NAMESPACE,
+      node: process.env.SENTINEL_NODE, cloud_instance: process.env.SENTINEL_CLOUD_INSTANCE },
     node_packages: [...packages.values()], unresolved: unresolved.sort(),
   }), { flag: "wx", mode: 0o600 });
 });

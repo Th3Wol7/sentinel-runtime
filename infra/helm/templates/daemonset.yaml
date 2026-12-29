@@ -36,6 +36,9 @@ spec:
               do echo "waiting for control plane..."; sleep 5; done;
               sentinel-fleet --state /tmp/agent.json run
               --interval {{ .Values.agent.heartbeatSeconds }}
+              {{- if .Values.agent.workloadDirectory }}
+              --workload-dir /captures --node "$NODE_NAME"
+              {{- end }}
           env:
             - name: NODE_NAME
               valueFrom:
@@ -46,4 +49,15 @@ spec:
                 secretKeyRef:
                   name: {{ $secret }}
                   key: enroll-token
+          {{- if .Values.agent.workloadDirectory }}
+          volumeMounts:
+            - name: captures
+              mountPath: /captures
+              readOnly: true
+      volumes:
+        - name: captures
+          hostPath:
+            path: {{ .Values.agent.workloadDirectory | quote }}
+            type: Directory
+          {{- end }}
 {{- end }}

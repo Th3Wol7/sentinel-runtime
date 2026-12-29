@@ -52,9 +52,13 @@ def evaluate():
         (args.output / "investigation.json").write_text(json.dumps(result, indent=2, sort_keys=True))
     assert finding["loaded"] and finding["executed"] and finding["reachable"]
     assert finding["risk"] == finding["risk_breakdown"]["score"]
-    paths = [e for e in result["graph"]["edges"] if e["type"] == "REACHES"]
-    assert len(paths) == 1 and paths[0]["observed"] and paths[0]["target"] == "fn:yaml.load"
-    assert paths[0]["evidence_source"] == finding["finding_id"]
+    nodes = {n["id"]: n for n in result["graph"]["nodes"]}
+    call, = [e for e in result["graph"]["edges"] if e["type"] == "CALLED"]
+    assert call["observed"] and nodes[call["target"]]["name"] == "yaml.load"
+    assert nodes[call["source"]]["pid"] == result["metadata"]["target"]["pid"]
+    assert call["finding_id"] == finding["finding_id"]
+    assert call["evidence_source"] == "/findings/0/observed_calls"
+    assert call["artifact"] == result["metadata"]["evidence_hash"]
     assert result["metadata"]["target"]["pid"] != os.getpid()
     container = json.loads((apps / "container/inventory.json").read_bytes())
     cases = {"python": result["findings"]}

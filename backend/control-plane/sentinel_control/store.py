@@ -58,6 +58,10 @@ class Store:
               id INTEGER PRIMARY KEY AUTOINCREMENT,
               agent_id TEXT, ts REAL, payload TEXT
             );
+            CREATE INDEX IF NOT EXISTS results_agent_id ON results(agent_id, id);
+            CREATE TABLE IF NOT EXISTS workload_captures (
+              result_id INTEGER PRIMARY KEY REFERENCES results(id), raw TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS users (
               username TEXT PRIMARY KEY, salt TEXT, pw_hash TEXT, role TEXT, created_at REAL,
               mfa_secret TEXT, mfa_enabled INTEGER DEFAULT 0
@@ -296,12 +300,15 @@ class Store:
             return {"config": json.loads(row["config"] or "{}"), "command": command}
 
     def add_result(self, agent_id: str, payload: dict) -> None:
-        with self._lock:
-            self._db.execute(
+        payload = dict(payload)
+        raw = payload.pop("capture_json", None)
+        with self._lock, self._db:
+            row = self._db.execute(
                 "INSERT INTO results (agent_id, ts, payload) VALUES (?,?,?)",
                 (agent_id, time.time(), json.dumps(payload)),
             )
-            self._db.commit()
+            if raw is not None:
+                self._db.execute("INSERT INTO workload_captures (result_id, raw) VALUES (?, ?)", (row.lastrowid, raw))
         # Index each loaded module as searchable evidence for incident work.
         for module in payload.get("loaded", []) or []:
             self.add_evidence(agent_id, "library", str(module), {}, source=agent_id)
@@ -421,13 +428,29 @@ class Store:
         row = self._get(agent_id)
         return self._public(row) if row else None
 
-    def get_results(self, agent_id: str, limit: int = 20) -> list[dict]:
+    def get_results(self, agent_id: str, limit: int = 20, *, summary=False) -> list[dict]:
+        column = "NULL" if summary else "c.raw"
         with self._lock:
             rows = self._db.execute(
-                "SELECT ts, payload FROM results WHERE agent_id=? ORDER BY id DESC LIMIT ?",
+                f"SELECT r.ts, r.payload, c.result_id, {column} AS raw FROM results r "
+                "LEFT JOIN workload_captures c ON c.result_id=r.id WHERE r.agent_id=? ORDER BY r.id DESC LIMIT ?",
                 (agent_id, limit),
             ).fetchall()
-        return [{"ts": r["ts"], "payload": json.loads(r["payload"])} for r in rows]
+        results = []
+        for row in rows:
+            payload = json.loads(row["payload"])
+            if summary:
+                payload.pop("snapshot", None)
+            elif row["raw"] is not None:
+                payload["snapshot"] = json.loads(row["raw"])
+            results.append({"ts": row["ts"], "payload": payload, "capture_id": row["result_id"]})
+        return results
+
+    def get_capture(self, agent_id, result_id):
+        with self._lock:
+            row = self._db.execute("SELECT c.raw FROM workload_captures c JOIN results r ON c.result_id=r.id "
+                                   "WHERE r.agent_id=? AND r.id=?", (agent_id, result_id)).fetchone()
+        return row["raw"] if row else None
 
     # ---- helpers ----
     def health(self, last_seen: float | None, now: float | None = None) -> str:

@@ -67,6 +67,19 @@ def test_full_agent_lifecycle(server, tmp_path):
     assert len(agents) == 1 and agents[0]["health"] == "healthy"
     detail = _admin(f"{server}/v1/agents/{state['agent_id']}")
     assert detail["results"][0]["payload"]["loaded"]
+    result = detail["results"][0]
+    summary = _admin(f"{server}/v1/agents/{state['agent_id']}?summary=1")["results"][0]
+    assert summary["capture_id"] == result["capture_id"]
+    assert "snapshot" in result["payload"] and "snapshot" not in summary["payload"]
+    assert "capture_json" not in summary["payload"]
+    url = f"{server}/v1/agents/{state['agent_id']}/captures/{result['capture_id']}"
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"Authorization": f"Bearer {ADMIN}"})) as res:
+        assert res.read() == artifact.read_bytes()
+    with pytest.raises(urllib.error.HTTPError):
+        urllib.request.urlopen(url)
+    with pytest.raises(urllib.error.HTTPError) as err:
+        _admin(url.replace(state["agent_id"], "another"))
+    assert err.value.code == 404
 
     # Remote config reaches the agent on its next heartbeat.
     _admin(f"{server}/v1/agents/{state['agent_id']}/config", "PUT", {"config": {"scan_interval": 15}})

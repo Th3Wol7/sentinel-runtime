@@ -40,6 +40,8 @@ agent:
     tag: "0.1.0"
     pullPolicy: IfNotPresent
   heartbeatSeconds: 30
+  # Optional dedicated, operator-controlled node directory containing only workload snapshots.
+  workloadDirectory: ""
 
 # Dashboard: static UI served by nginx.
 dashboard:

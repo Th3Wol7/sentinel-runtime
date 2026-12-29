@@ -170,6 +170,22 @@ def snapshot(workload=None):
             "imports_by_distribution": aliases, "python_top_level": sorted(modules)}
 
 
+def publish(path, workload=None):
+    """Atomically replace one operator-selected fleet file after a cooperative capture."""
+    result = snapshot(workload)
+    import json
+    import tempfile
+
+    out = tempfile.NamedTemporaryFile(dir=os.path.dirname(os.path.abspath(path)), delete=False)
+    try:
+        with out:
+            out.write(json.dumps(result, sort_keys=True).encode())
+        os.replace(out.name, path)
+    finally:
+        if os.path.exists(out.name):
+            os.unlink(out.name)
+
+
 if __name__ == "__main__":
     import hostcontext as _context
     del sys.modules["hostcontext"]

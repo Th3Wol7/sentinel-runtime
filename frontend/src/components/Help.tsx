@@ -29,7 +29,7 @@ const TASKS: Task[] = [
   { title: "Acquire memory from a host", intro: "Acquisition runs on the host via the CLI; each command produces an artifact you then analyze.",
     cli: "sentinel-memory-parser 1234 --format json > capture.json      # live PID (Linux)\nsentinel-memory-parser --capture-dump proc.dmp                # live capture (Windows)\nsentinel-memory-parser --core core.dump --format json         # a core dump",
     steps: ["Run the right command on the target host.", "Upload the result with Analyze a capture."] },
-  { title: "Enroll a live agent", intro: "Agents send heartbeats and can relay a supplied workload snapshot.",
+  { title: "Enroll a live agent", intro: "Agents send heartbeats. Configure --artifact or --workload-dir to relay captures from cooperating workloads.",
     steps: ["On Fleet, click Enroll agent (admin).", "Copy the generated command (Host CLI or Docker) and run it on the host.", "Watch the wizard confirm when the agent checks in; it appears under Fleet and is searchable under Investigate."] },
   { title: "Investigate an incident", intro: "Search evidence, keep case notes, and ask the grounded assistant.",
     steps: ["Open Investigate and search processes, components, vulnerabilities, memory addresses, or containers.", "Name a case and add notes; save it to bookmark.", "Ask the assistant - it answers only from the case evidence, with citations.", "Open the Timeline for the reconstructed sequence of events."] },
@@ -42,7 +42,7 @@ const CAPABILITIES: [string, string, string][] = [
   ["Memory Forensics", "Recover what a process actually loaded - live /proc, an ELF core, or a Windows minidump - not a manifest. Flags injected code, RWX pages and reflective loads, and fuses a compromise verdict.", "Forensics -> Memory Forensics. Analyze a capture, then read the anomalies, IOC/signature hits and the verdict chain."],
   ["Runtime SBOM", "Distributions, unresolved modules and native libraries, including those without advisory matches.", "Overview -> Runtime SBOM. Expand a component to inspect evidence and any advisory matches."],
   ["Reachability Analysis", "Whether a vulnerability's function is reachable from an entry point - static call graph plus runtime traces.", "Risk -> Reachability. Check for observed calls."],
-  ["Attack Graphs", "A visual map from the application through each component and vulnerability to the affected code.", "Infrastructure -> Attack Graph. Select a finding to highlight its path."],
+  ["Runtime Graph", "Explore inventory and process relationships, including components without findings.", "Infrastructure -> Runtime Graph. Select a relationship to inspect evidence or open Finding paths for the diagram."],
   ["Container Awareness", "Resolve the container and pod, and fold host exposure into the score.", "Infrastructure -> Container Awareness; the host context also shows on Home."],
   ["Exploit Prediction", "Review supplied EPSS and KEV signals.", "Risk -> Exploit Prediction, when present in the feed."],
 ];
@@ -54,7 +54,7 @@ const RISK_FACTORS: [string, string][] = [
 ];
 const FAQ: [string, string][] = [
   ["Do I need API keys or env vars?", "No. sentinel-up generates and reuses local credentials and serves the dashboard same-origin. An AI key only enables the assistant."],
-  ["Does it work offline?", "Yes. Offline analysis defaults to sample rules. Live analysis queries OSV for package versions."],
+  ["Does it work offline?", "Yes. Offline analysis defaults to sample rules. Live analysis sends packages and versions to OSV, sends CVE IDs to FIRST and checks CISA KEV."],
   ["Why is a critical CVE ranked below a lesser one?", "Because the lesser one is loaded and reachable on an exposed host while the critical one is not in play. That re-ranking is the point."],
 ];
 const TERMS: [string, string][] = [
@@ -99,9 +99,9 @@ export function Help() {
           {section === "start" && (
             <Card>
               <Title3 block>Run the platform</Title3>
-              <Body1 block className={styles.p} style={{ marginTop: tokens.spacingVerticalM }}>One command, no configuration - it generates local credentials, serves this dashboard, and opens your browser:</Body1>
+              <Body1 block className={styles.p} style={{ marginTop: tokens.spacingVerticalM }}>Run these commands from the repository root. The launcher generates local credentials and opens the dashboard.</Body1>
               <code className={styles.cli}>scripts/bundle-dashboard.sh
-pip install ./backend/control-plane ./backend/agent
+python -m pip install -r requirements.txt
 sentinel-up                 # http://127.0.0.1:8787</code>
               <Body1 block className={styles.dim}>For a cluster, deploy the Helm chart; for a quick stack, Docker Compose.</Body1>
             </Card>

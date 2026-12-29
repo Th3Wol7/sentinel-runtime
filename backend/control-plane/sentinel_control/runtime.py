@@ -30,6 +30,10 @@ def describe(report):
                 print(f"  {row['status']} {row['name']}  build {row['build_versions']}  runtime {row['runtime_version']}")
     for f in report["findings"]:
         print(f"{f['priority']} | {f['distribution']} {f['version']} | {f['cve']} | {f['risk']}/100")
+        if report["metadata"]["configuration"]["online"]:
+            epss = "unknown" if f["epss"] is None else f"{f['epss']:.2%}"
+            kev = {True: "listed", False: "not listed", None: "unknown"}[f["kev"]]
+            print(f"  EPSS {epss} | KEV {kev}")
         print(" ", f["priority_reason"], *f["observed_calls"], "|", f["finding_id"])
     print("Missing activity or advisory matches do not establish safety.")
 
@@ -43,7 +47,7 @@ def main(argv=None):
         cmd.add_argument("--build", type=Path, help="CycloneDX JSON from the build")
         feeds = cmd.add_mutually_exclusive_group()
         feeds.add_argument("--feed", type=Path, help="local PyPI rules JSON")
-        feeds.add_argument("--online", action="store_true", help="send package names and versions to OSV")
+        feeds.add_argument("--online", action="store_true", help="send package names and versions to OSV and CVE IDs to FIRST, check CISA KEV")
         if name == "run":
             interpreter = cmd.add_mutually_exclusive_group()
             interpreter.add_argument("--python", default="python", help="workload interpreter")

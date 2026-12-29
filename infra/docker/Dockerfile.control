@@ -15,11 +15,12 @@ COPY backend/reachability/ /app/reachability/
 WORKDIR /app
 COPY backend/control-plane/ /app/control-plane/
 COPY backend/assistant/ /app/assistant/
+COPY backend/vulnintel/ /app/vulnintel/
 # assistant lets the control plane serve /v1/assist with a server-side key;
 # the [ldap] extra bundles ldap3 so LDAP/AD auth works out of the box.
 COPY infra/docker/control-constraints.txt /app/
 RUN python -m pip install --no-cache-dir pip==26.3.1
-RUN python -m pip install --no-cache-dir -c control-constraints.txt "/app/control-plane[ldap]" /app/assistant /app/agent /app/reachability /app/graph-engine
+RUN python -m pip install --no-cache-dir -c control-constraints.txt "/app/control-plane[ldap]" /app/assistant /app/agent /app/reachability /app/graph-engine /app/vulnintel
 
 EXPOSE 8787
 ENTRYPOINT ["sentinel-control"]

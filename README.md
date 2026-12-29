@@ -61,7 +61,9 @@ Choose a trusted script that exercises a real application path and exits. Sentin
 .tools/bin/sentinel verify release-run
 ```
 
-Use CycloneDX JSON with PyPI package URLs for `--build`. Omit the option if you have no build SBOM. To check a saved capture against OSV, run the following command. It sends PyPI package names and versions to OSV.
+Open **Runtime Graph** to explore a capture, including components without CVEs. Select a relationship to inspect the evidence behind it. In **Vulnerabilities**, use **Trace score to evidence** to follow a finding back to the same graph. For recurring snapshots, [configure a cooperating workload](docs/user-guide.md#monitor-cooperating-workloads).
+
+Use CycloneDX JSON with PyPI package URLs for `--build`. Omit the option if you have no build SBOM. To check a saved capture against OSV, run the following command. It sends PyPI package names and versions to OSV, sends matching CVE IDs to FIRST for EPSS and checks the CISA KEV catalog. Replay uses the saved matches.
 
 ```sh
 .tools/bin/sentinel analyze --online --build build.cdx.json --out osv-run release-run/capture.json
@@ -114,7 +116,7 @@ For a release check, `.tools/bin/sentinel verify --max-age 3600 release-run` als
 
 ## Benchmark results
 
-The [offline comparison](docs/benchmarks.md#offline-runtime-comparison) used engine 2.3 on Linux under WSL with Python 3.12.16 and Node.js 22.24.0. Each row covers one workload path. Times are median wall times and ranges over five alternating pairs after warm-up.
+The [engine 2.4 regression run](docs/benchmarks.md#engine-24-regression-run) reproduced the package counts below and checked the graph against the capture. The [offline comparison](docs/benchmarks.md#offline-runtime-comparison) used engine 2.3 on Linux under WSL with Python 3.12.16 and Node.js 22.24.0. Each row covers one workload path. Times are median wall times and ranges over five alternating pairs after warm-up.
 
 | Workload | Static packages | Loaded packages | Unexpected / missed packages | Plain run, ms | Full offline run, ms |
 |---|---:|---:|---:|---:|---:|

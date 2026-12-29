@@ -18,13 +18,19 @@ The CommonJS preload generates a random per-launch ID and estimates process star
 
 A recorded start after capture is invalid. Capture time and instance identity enter the evidence digest. Replaying a bundle does not change its age. The optional age check runs after replay, so the report stays deterministic. Identity and time are supplied by the workload, which can falsify them. Preserve trusted copies separately.
 
+### Context and intelligence
+
+On Linux the Python collector intersects socket inodes in `/proc/self/fd` with TCP and TCP6 listeners in its network namespace. A process can share a socket. A wildcard bind alone adds no exposure points. Missing access can leave listeners unknown. The collector records the parent PID without resolving its executable. Set `SENTINEL_POD`, `SENTINEL_NAMESPACE`, `SENTINEL_NODE` and `SENTINEL_CLOUD_INSTANCE` only when known. The graph marks deployment relationships as inferred.
+
+Online analysis submits Python distribution names and supported package versions to OSV. For matching CVE identifiers, it requests EPSS from FIRST and checks the CISA KEV catalog. The highest available EPSS and any KEV match contribute to a finding. A missing score or failed catalog download leaves the corresponding input unknown. References that suggest a public proof of concept are unverified. Replay reads saved matches without refreshing them.
+
 ## Analysis and storage
 
 1. The application calls `sentinel_agent.capture.snapshot` in its own process. It records host, PID, process name, UTC acquisition time, inventory, imported names, mappings and context. An optional callable runs once under the Python profiler on the invoking thread. The collector does not run uploaded code.
-2. The fleet client sends heartbeats. With an explicit artifact it can also relay a local target snapshot to agent results. Fleet results and analyst reports have separate storage. Submit the original artifact to Analyze to create a personal report.
+2. The fleet client sends heartbeats. With an explicit artifact or trusted directory it relays snapshots produced by cooperating workloads. Fleet results are shared with deployment viewers. **Analyze workload** submits the original bytes for a private report.
 3. The [control engine](../backend/control-plane/sentinel_control/analyze.py) matches distribution versions against an explicit feed. It checks exact executed symbols first, then paths in supplied Python source. Missing required packages prevent startup. Incomplete source raises an error. Unversioned entries appear in skipped_versions.
 4. [Evidence finalization](../backend/agent/sentinel_agent/evidence.py) records a stable finding ID, input and configuration digests, rule and engine versions, risk inputs, individual contributions, evidence method, confidence and recommendation. An absent target or timestamp yields an unattributed candidate. The replay gate rejects that candidate.
-5. The [graph builder](../backend/graph-engine/sentinel_graph/build.py) attaches a finding reference to each finding-derived edge. A path applies only to its matched symbol. Only recorded calls support observed reachability. Other finding edges are inferred. Supplied event and context graphs require their own source records.
+5. The [runtime graph](../backend/graph-engine/sentinel_graph/runtime.py) scopes node IDs to the capture digest. Each inventory row has a node even when no advisory matches. A CALLED edge records a symbol observation. REACHES represents a static path. A version match alone supports neither. The standalone graph CLI and engine 2.3 replay retain the earlier findings projection.
 6. SQLite stores the report as an owner-scoped snapshot. An update trigger rejects in-place edits. Authorized deletion remains possible. Reports → Export investigation returns the stored JSON. The replay command compares the entire reconstructed document except the database ID.
 
 ## Scope and interpretation

@@ -24,7 +24,7 @@ import { AnalyzeDialog } from "./components/AnalyzeDialog";
 // Route modules are code-split: each loads on first navigation, keeping the
 // initial bundle (shell + Home) small. Home/AnalyzeDialog stay eager (shell).
 const Vulnerabilities = lazy(() => import("./components/Vulnerabilities").then((m) => ({ default: m.Vulnerabilities })));
-const AttackGraph = lazy(() => import("./components/AttackGraph").then((m) => ({ default: m.AttackGraph })));
+const RuntimeGraph = lazy(() => import("./components/RuntimeGraph"));
 const Reports = lazy(() => import("./components/Reports").then((m) => ({ default: m.Reports })));
 const Fleet = lazy(() => import("./components/Fleet").then((m) => ({ default: m.Fleet })));
 const Investigate = lazy(() => import("./components/Investigate").then((m) => ({ default: m.Investigate })));
@@ -49,7 +49,7 @@ const VIEW_META: Record<View, { section: string; page: string }> = {
   exploit: { section: "Risk", page: "Exploit Prediction" },
   forensics: { section: "Forensics", page: "Memory Forensics" },
   sbom: { section: "Overview", page: "Runtime SBOM" },
-  graph: { section: "Infrastructure", page: "Attack Graph" },
+  graph: { section: "Infrastructure", page: "Runtime Graph" },
   containers: { section: "Infrastructure", page: "Container Awareness" },
   timeline: { section: "Infrastructure", page: "Timeline" },
   investigate: { section: "Investigate", page: "Case & Evidence" },
@@ -72,7 +72,7 @@ const NAV_GROUPS: NavGroup[] = [
     { id: "forensics", label: "Memory Forensics", icon: <Memory16Regular /> },
   ] },
   { label: "Infrastructure", items: [
-    { id: "graph", label: "Attack Graph", icon: <Share20Regular /> },
+    { id: "graph", label: "Runtime Graph", icon: <Share20Regular /> },
     { id: "containers", label: "Container Awareness", icon: <Cube20Regular /> },
     { id: "timeline", label: "Timeline", icon: <Clock20Regular /> },
   ] },
@@ -139,6 +139,7 @@ function Dashboard({ conn, changeSession }: { conn: Conn | null; changeSession: 
       select(report.id);
       setAnalysis(result);
       setSource(report.name);
+      setFocus(undefined);
       setActive(null);
     } catch (error) {
       if (request !== revision.current) return;
@@ -190,7 +191,8 @@ function Dashboard({ conn, changeSession }: { conn: Conn | null; changeSession: 
   }, [theme]);
   useEffect(() => { localStorage.setItem("sentinel.rail", collapsed ? "1" : "0"); }, [collapsed]);
 
-  const go = (v: View) => setView(v);
+  const [focus, setFocus] = useState<string>();
+  const go = (v: View, id?: string) => { setFocus(id); setView(v); };
   const openCve = (cve: string) => { setActive(cve); go("vulns"); };
 
   useEffect(() => {
@@ -214,7 +216,7 @@ function Dashboard({ conn, changeSession }: { conn: Conn | null; changeSession: 
       } catch { notify({ intent: "error", title: "Could not open report", body: "The file is not a valid analysis report." }); }
     });
   }
-  const loadSample = () => { select(""); setAnalysis({ findings: SAMPLE, recovered: SAMPLE_RECOVERED, inventory: SAMPLE_INVENTORY }); setSource("Sample data"); setActive(null); };
+  const loadSample = () => { select(""); setAnalysis({ findings: SAMPLE, recovered: SAMPLE_RECOVERED, inventory: SAMPLE_INVENTORY }); setSource("Sample data"); setFocus(undefined); setActive(null); };
   const onFindings: OnAnalysis = (result, name) => {
     select(result.id);
     refreshHistory(false);
@@ -289,12 +291,14 @@ function Dashboard({ conn, changeSession }: { conn: Conn | null; changeSession: 
               {view === "overview" && <Home comparison={analysis.comparison} scope={analysis.metadata?.feed_scope} context={recovered?.context} inventory={inventory} findings={findings} source={source} onNavigate={(v) => go(v as View)} onOpenReport={() => fileRef.current?.click()} onLoadSample={loadSample} onOpenCve={openCve} onFindings={onFindings} />}
               {view === "vulns" && <>
                 <p>Advisory coverage: {analysis.metadata?.feed_scope ?? "unknown"}</p>
-                <Vulnerabilities findings={findings} active={active} onActivate={setActive} />
+                <Vulnerabilities findings={findings} active={active} onActivate={id => { setFocus(undefined); setActive(id); }}
+                  focus={focus} onEvidence={analysis.metadata?.engine_version === "2.4" ? id => go("graph", id) : undefined} />
               </>}
               {view === "forensics" && <MemoryForensics analysis={analysis} source={source} onFindings={onFindings} />}
               {view === "sbom" && <RuntimeSBOM analysis={analysis} onOpenCve={openCve} />}
               {view === "reach" && <Reachability findings={findings} onOpenCve={openCve} />}
-              {view === "graph" && <AttackGraph findings={findings} active={active} />}
+              {view === "graph" && <RuntimeGraph key={analysis.metadata?.evidence_hash} report={analysis} active={active}
+                focus={focus} onFinding={id => go("vulns", id)} />}
               {view === "containers" && <ContainerAwareness context={recovered?.context} findings={findings} onOpenCve={openCve} />}
               {view === "exploit" && <ExploitPrediction findings={findings} onOpenCve={openCve} />}
               {view === "timeline" && <Timeline />}
@@ -318,7 +322,7 @@ function Dashboard({ conn, changeSession }: { conn: Conn | null; changeSession: 
                 </section>
               )}
               {view === "reports" && <Reports analysis={analysis} source={source} />}
-              {view === "fleet" && <Fleet conn={conn} setConn={changeSession} />}
+              {view === "fleet" && <Fleet onFindings={onFindings} conn={conn} setConn={changeSession} />}
               {view === "investigate" && <Investigate />}
               {view === "admin" && <Admin />}
               {view === "help" && <Help />}

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build the dashboard and bundle it into the control-plane package so a plain
-# `pip install ./backend/control-plane` ships a working UI for `sentinel-up`.
+# `python -m pip install -r requirements.txt` ships a working UI for `sentinel-up`.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -13,4 +13,4 @@ echo "bundling into $dest"
 rm -rf "$dest"
 mkdir -p "$dest"
 cp -r frontend/dist/* "$dest/"
-echo "done. Now: pip install ./backend/control-plane && sentinel-up"
+echo "done. Now: python -m pip install -r requirements.txt && sentinel-up"

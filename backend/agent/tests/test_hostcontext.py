@@ -28,3 +28,11 @@ def test_host_context_raises_the_risk_score():
         context={"internet_exposed": True, "root": True, "privileged": True},
     )
     assert exposed > base and exposed <= 100.0
+
+
+def test_listener_must_belong_to_the_target():
+    table = """0: 00000000:1F90 00000000:0000 0A 0 0 0 0 0 101
+1: 0100007F:0050 00000000:0000 0A 0 0 0 0 0 102"""
+    assert hostcontext._listeners(table, {"102"}) == ([80], False)
+    assert hostcontext._listeners(table, {"101"}) == ([8080], True)
+    assert hostcontext._listeners(table, set()) == ([], False)

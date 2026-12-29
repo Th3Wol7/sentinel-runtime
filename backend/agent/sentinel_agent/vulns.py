@@ -91,6 +91,9 @@ def match_online(distribution: str, version: str) -> list[dict]:
         out.append(
             {
                 "id": vuln["id"], "aliases": sorted(vuln.get("aliases", [])),
+                "references": [{"url": r["url"], "type": r.get("type", "WEB")}
+                               for r in vuln.get("references", []) if isinstance(r, dict)
+                               and isinstance(r.get("url"), str) and r["url"].startswith(("https://", "http://"))],
                 "fixed": "",
                 "severity": _osv_severity(vuln),
                 "epss": None,

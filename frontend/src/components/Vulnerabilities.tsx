@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   makeStyles, tokens, shorthands,
   Badge, Text, Title3, Subtitle2, Body1, Caption1, Divider, Button, InfoLabel,
@@ -58,7 +58,8 @@ const urgencyBadge = (f: Finding) => {
                 color={(lvl === "critical" ? "danger" : lvl === "severe" ? "important" : lvl === "elevated" ? "warning" : "informative") as any}>{urgency(f.risk)}</Badge>;
 };
 
-export function Vulnerabilities({ findings, active, onActivate }: {
+export function Vulnerabilities({ findings, active, onActivate, focus, onEvidence }: {
+  focus?: string; onEvidence?: (id: string) => void;
   findings: Finding[]; active: string | null; onActivate: (cve: string | null) => void;
 }) {
   const styles = useStyles();
@@ -67,10 +68,9 @@ export function Vulnerabilities({ findings, active, onActivate }: {
   const visible = useMemo(() => sorted.filter((f) =>
     (!facet.called || f.observed_calls?.length) && (!facet.kev || f.kev) && (!facet.reach || f.reachable === true) && (!facet.loaded || f.loaded)
   ), [sorted, facet]);
-  const [selCve, setSelCve] = useState<string | null>(active);
-  useEffect(() => { if (active) setSelCve(active); }, [active]);
-  const selected = visible.find((f) => f.cve === selCve) ?? visible[0] ?? null;
-  const select = (cve: string) => { setSelCve(cve); onActivate(cve); };
+  const selCve = focus ?? active;
+  const selected = visible.find((f) => (f.finding_id ?? f.cve) === selCve) ?? visible.find(f => f.cve === selCve) ?? visible[0] ?? null;
+  const select = (f: Finding) => onActivate(f.finding_id ?? f.cve);
 
   if (findings.length === 0) {
     return <Body1 className={styles.dim}>No findings to show. Open an analysis report or analyze a capture to begin.</Body1>;
@@ -93,9 +93,9 @@ export function Vulnerabilities({ findings, active, onActivate }: {
           <div className={styles.listHead}><Caption1 className={styles.dim}>{visible.length} of {findings.length} shown · {reachableN} reachable · ranked by deployment priority and risk</Caption1></div>
           {visible.length === 0 && <div style={{ padding: tokens.spacingVerticalL }}><Caption1 className={styles.dim}>No findings match these filters.</Caption1></div>}
           {visible.map((f) => (
-            <button key={f.cve + f.distribution} role="option" aria-selected={selected?.cve === f.cve}
-                    className={mergeClasses(styles.row, selected?.cve === f.cve && styles.rowSel)}
-                    onClick={() => select(f.cve)}>
+            <button key={f.finding_id ?? f.cve + f.distribution} role="option" aria-selected={selected === f}
+                    className={mergeClasses(styles.row, selected === f && styles.rowSel)}
+                    onClick={() => select(f)}>
               <span className={styles.rowRisk} style={{ color: LEVEL_COLOR[urgencyLevel(f.risk)] }}>{f.risk ?? "?"}</span>
               <div className={styles.rowGrow}>
                 <Text weight="semibold" className={styles.truncate} style={{ display: "block" }}>{f.distribution} <Caption1 className={styles.dim}>{f.version}</Caption1></Text>
@@ -109,7 +109,8 @@ export function Vulnerabilities({ findings, active, onActivate }: {
           ))}
         </div>
 
-        {selected && <div className={styles.detail}>{detail(selected, styles)}</div>}
+        {selected && <div className={styles.detail}>{selected.finding_id && onEvidence && <Button onClick={() => onEvidence(selected.finding_id!)}>Trace score to evidence</Button>}
+          {detail(selected, styles)}</div>}
       </div>
     </div>
   );
@@ -179,6 +180,15 @@ function detail(f: Finding, styles: ReturnType<typeof useStyles>) {
           <dd>{f.epss == null ? "Unknown" : Math.round(f.epss * 100) + "%"}</dd>
           <dt><InfoLabel info="On CISA's Known Exploited Vulnerabilities list - observed in real attacks.">Known exploited</InfoLabel></dt>
           <dd>{f.kev ? <Badge appearance="filled" color="danger">Yes - act now</Badge> : <span className={styles.dim}>{f.kev === false ? "Not listed" : "Unknown"}</span>}</dd>
+          {f.intelligence && <>
+            <dt>Source</dt><dd>{f.intelligence.source}</dd>
+            {Object.entries(f.intelligence.epss_by_cve ?? {}).map(([id, p]) =>
+              <dd key={id}>EPSS {id} {(100 * p).toFixed(2)}%</dd>)}
+            {!!f.intelligence.kev_ids?.length && <dd>KEV {f.intelligence.kev_ids.join(", ")}</dd>}
+            {f.intelligence.public_poc_reference && <dd>Possible proof-of-concept reference, unverified</dd>}
+            {f.intelligence.advisories.filter(url => /^https?:\/\//i.test(url)).map(url =>
+              <dd key={url} style={{ overflowWrap: "anywhere" }}><a href={url} target="_blank" rel="noreferrer">{url}</a></dd>)}
+          </>}
           {f.maturity && (<><dt>Exploit maturity</dt><dd>{f.maturity}</dd></>)}
           <dt><InfoLabel info="First release that is no longer affected.">Fixed in</InfoLabel></dt>
           <dd>{f.fixed_version ? <Badge appearance="tint" color="success" icon={<ShieldTask20Regular />}>Upgrade to {f.fixed_version}</Badge> : <span className={styles.dim}>No fix recorded</span>}</dd>

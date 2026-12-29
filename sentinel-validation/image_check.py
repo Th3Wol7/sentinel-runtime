@@ -30,6 +30,9 @@ with tempfile.TemporaryDirectory() as folder:
     report = client.post("/v1/analyze", headers=headers, data={"file": (io.BytesIO(raw), "orders.json")}).get_json()
     saved = client.get("/v1/reports/" + report["id"], headers=headers).get_json()
     assert saved["findings"][0]["executed"]
+    assert {n["component_ref"] for n in saved["graph"]["nodes"] if "component_ref" in n} == {
+        r["ref"] for r in saved["inventory"]}
+    assert any(e["type"] == "CALLED" for e in saved["graph"]["edges"])
     bom = client.get("/v1/reports/" + report["id"] + "/cyclonedx", headers=headers).get_json()
     assert {c["bom-ref"] for c in bom["components"]} == {c["ref"] for c in saved["inventory"]}
     assert len(bom["components"]) > len(saved["findings"])

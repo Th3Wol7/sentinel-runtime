@@ -2,6 +2,18 @@
 
 Measured on the project's own CI/dev machines. Reproduce with the commands shown.
 
+## Engine 2.4 regression run
+
+The same offline corpus below returned 12 Flask, 10 Django and 2 CommonJS package matches with zero false positives or misses against the fixture lists. The unresolved row counts stayed at 148, 161 and 0 respectively. On Windows, Syft agreed on all nine inventory versions. All six resident packages, seven module executions and six explicit calls matched the inventory fixture. The online web run matched pip-audit on both clean pins and all eight historical advisories.
+
+| Distributions | Linux capture / analysis (ms) | Windows capture / analysis (ms) |
+|---:|---:|---:|
+| 9 | 25.17 / 3.32 | 106.71 / 3.66 |
+| 109 | 66.75 / 15.67 | 187.94 / 7.47 |
+| 1,009 | 293.00 / 51.58 | 754.45 / 31.47 |
+
+These are local medians under concurrent build load, including ARM64 emulation. Use them as regression smoke results only. The five offline validation scenarios also passed. The Python scenario checks the called function, target PID, finding ID, report pointer and artifact digest.
+
 ## Offline runtime comparison
 
 Engine 2.3, Linux on WSL, eight logical CPUs, CPython 3.12.16 and Node.js 22.24.0. Each script ran once per process. The Python static baseline was the 16 pinned distributions below. The CommonJS baseline was a three-package npm lock. The collector ran without live advisory calls.

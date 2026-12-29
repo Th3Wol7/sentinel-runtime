@@ -6,7 +6,7 @@ import json
 
 from . import __version__, vulns
 
-ENGINE = "2.3"
+ENGINE = "2.4"
 RULES = "runtime-2"
 
 
@@ -54,6 +54,6 @@ def finalize(rows, meta):
                     "reachable": "observed" if observed else "inferred" if path else
                     "no_path_found" if row["reachable"] is False else "unknown", "exploitable": None},
         )
-        row["finding_id"] = digest([meta["evidence_hash"], meta["configuration_hash"], ENGINE, RULES,
+        row["finding_id"] = digest([meta["evidence_hash"], meta["configuration_hash"], meta["engine_version"], RULES,
                                     row.get("ecosystem", "PyPI"), row["distribution"], row["version"], row["cve"]])
     return sorted(rows, key=lambda r: (-r["risk"], r["finding_id"]))

@@ -3,7 +3,7 @@
 Use Python 3.12 in a fresh virtual environment from the repository root.
 
 ~~~sh
-python -m pip install ./backend/agent ./backend/reachability ./backend/graph-engine ./backend/control-plane
+python -m pip install ./backend/agent ./backend/reachability ./backend/graph-engine ./backend/vulnintel ./backend/control-plane
 python sentinel-validation/evaluate.py --output validation-run
 python -m sentinel_control.replay validation-run/workload.json --verify validation-run/investigation.json
 ~~~
@@ -68,3 +68,18 @@ Change a risk value, remove a graph reference, change the artifact or substitute
 python -m pip install pytest
 python -m pytest backend/control-plane/tests/test_provenance.py
 ~~~
+
+## Local release checks for engine 2.4
+
+Use a fresh checkout, an active Python 3.12 virtual environment and Node.js 22.14 or later. Run `python -m pip install -r requirements.txt pytest` from the repository root. Run each argument array in the [release checks](../.readiness/plan.json) from that directory. Require a zero exit and no skipped tests. The [lock](../.readiness/lock.json) records the SHA-256 of the plan.
+
+| Check | What to verify |
+|---|---|
+| capture-proof | The target PID, observed call, report path and original digest agree. The CycloneDX component references match inventory. |
+| inventory-graph | Components survive a zero-finding analysis. Altered evidence fails replay. Engine 2.3 still replays. |
+| fleet-access | Original bytes round-trip with authorization. Other agents cannot supply the capture ID for a different agent. Personal history survives reopening the database and denies other owners. |
+| feed-loss | Simulated outages leave missing inputs unknown. Replay uses recorded matches. |
+| fleet-retry | Directory polling skips self and foreign targets and retries failed uploads without refreshing capture time. |
+| report-import | Older report shapes import. Invalid graph references fail. |
+
+These checks cover the local CLI, control plane and report reader. Test the deployed dashboard and routing separately. The fixtures use synthetic workloads and simulated feed responses. They cannot establish production capacity, independent publisher identity, external TLS termination or availability of third-party services.

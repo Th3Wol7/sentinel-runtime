@@ -65,12 +65,21 @@ export type Comparison = {
     component_ref: string | null;
   }[];
 };
+export type RuntimeNode = { id: string; label: string; name: string; version?: string | null; component_ref?: string };
+export type RuntimeEdge = {
+  source: string; target: string; type: string; confidence: number; observed: boolean;
+  artifact: string; evidence_source: string; finding_id?: string;
+};
+export type RuntimeGraph = { nodes: RuntimeNode[]; edges: RuntimeEdge[] };
+
 export type Analysis = {
+  graph?: RuntimeGraph;
   inventory: Component[];
   findings: Finding[];
   recovered: Recovered;
   comparison?: Comparison | null;
   metadata?: {
+    engine_version?: string; evidence_hash?: string;
     feed_scope?: string; advisory_coverage?: string; coverage?: string; attribution?: string;
     timestamp?: string | null;
     target?: { instance_id?: string; started_at?: string | null; container_id?: string | null };
@@ -103,6 +112,10 @@ export function inventoryRows({ inventory, findings }: Analysis) {
 }
 
 export type Finding = {
+  intelligence?: {
+    source: string; advisories: string[]; public_poc_reference: boolean;
+    epss_by_cve?: Record<string, number>; kev_ids?: string[];
+  };
   component_ref?: string;
   observed_calls?: string[];
   attribution_method?: string;

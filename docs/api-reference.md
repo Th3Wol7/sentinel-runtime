@@ -15,7 +15,7 @@ roles: **viewer** < **admin**. CORS for the dashboard via `SENTINEL_CORS_ORIGINS
 
 ## Runtime SBOM
 
-Use viewer or admin credentials. Submit multipart form data to `POST /v1/analyze` with the capture in `file`. Optional fields are `build` (CycloneDX JSON), `source` (Python source archive for static paths) and `online=1` (send package names and versions to OSV). Offline analysis uses the bundled sample rules.
+Use viewer or admin credentials. Submit multipart form data to `POST /v1/analyze` with the capture in `file`. Optional fields are `build` (CycloneDX JSON), `source` (Python source archive for static paths) and `online=1` (send package names and versions to OSV and CVE IDs to FIRST, then check CISA KEV). Offline analysis uses the bundled sample rules.
 
 ~~~sh
 curl --fail -H "Authorization: Bearer $TOKEN" -F file=@capture.json -F build=@build.cdx.json "$SERVER/v1/analyze"
@@ -24,6 +24,10 @@ curl --fail -H "Authorization: Bearer $TOKEN" -F file=@capture.json -F build=@bu
 The returned report has an `id`. List your history via `GET /v1/reports`, fetch the report via `GET /v1/reports/{id}` or request its validated CycloneDX 1.6 export at `GET /v1/reports/{id}/cyclonedx`. Download the full report for replay.
 
 Join `inventory[].ref` to `findings[].component_ref`. Check `metadata.feed_scope`, `coverage` and `skipped_versions` before interpreting zero matches. Each new inventory row records `attribution`, `files` and `dynamic_imports`. Findings provide `observed_calls`, `priority`, `priority_reason` and `risk_breakdown`.
+
+Engine 2.4 includes `graph.nodes` and `graph.edges` in each new analysis. Use `component_ref` to join inventory and `finding_id` to join findings. Each relationship gives the capture SHA-256 in `artifact`, a JSON pointer into the full report in `evidence_source`, an `observed` flag and a confidence rating. For example, `/findings/0/observed_calls` points to the first finding's recorded calls. Replay the report with the original bytes to verify it. A graph export alone cannot establish provenance.
+
+Online findings retain advisory URLs, per-CVE EPSS values and KEV matches under `intelligence`. Check `kev` for unknown status before interpreting an empty list. The original matching records are in `metadata.matched_rules`.
 
 Check `metadata.advisory_coverage` separately from version coverage. Its values are `none`, `partial` and `submitted versions only`. The map `metadata.unchecked_packages` links component references to reasons. A rule was checked and did not apply for `no_match`. An absent rule leaves the package `unchecked`. An unavailable OSV service fails analysis. The offline matcher accepts a PEP 440 `introduced` lower bound (inclusive) and requires a `fixed` upper bound (exclusive). Local versions with a plus suffix and unsupported vendor strings remain unchecked.
 
@@ -48,7 +52,8 @@ The comparison includes installed packages regardless of activity. A build-only 
 |--------|------|------|--|
 | POST | `/v1/enroll` | enroll token | agent registration |
 | POST | `/v1/agents/{id}/heartbeat` · `/results` | agent token | liveness / scan upload |
-| GET | `/v1/agents` · `/v1/agents/{id}` | viewer | list / detail |
+| GET | `/v1/agents` · `/v1/agents/{id}` | viewer | list / detail with the 20 most recent results. Append `?summary=1` to omit snapshots |
+| GET | `/v1/agents/{id}/captures/{capture_id}` | viewer | original UTF-8 bytes for a result with a capture ID |
 | PUT · POST · DELETE | `/v1/agents/{id}/config` · `/upgrade` · (delete) | admin | manage |
 
 ## Investigation

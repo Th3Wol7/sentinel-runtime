@@ -31,9 +31,12 @@ kubectl get secret sentinel-control -o jsonpath='{.data.admin-token}' | base64 -
 | `controlPlane.service.type` | `ClusterIP` | set `LoadBalancer`/`NodePort` to expose |
 | `agent.enabled` | `true` | run the per-node DaemonSet |
 | `agent.heartbeatSeconds` | `30` | heartbeat interval |
+| `agent.workloadDirectory` | empty | Optional existing host directory mounted read-only at `/captures` |
 | `dashboard.enabled` | `false` | serve the static UI (nginx) in-cluster |
 | `ingress.enabled` | `false` | expose dashboard at `/` and API at `/v1`, `/healthz` |
 | `ingress.host` / `ingress.className` | `sentinel.local` / `""` | ingress host + class |
+
+For [cooperative capture](../../docs/user-guide.md#monitor-cooperating-workloads), provide a dedicated directory on each node. Mount only the intended publisher path into each workload. Set `SENTINEL_NODE` from `spec.nodeName`, `SENTINEL_POD` from `metadata.name` and `SENTINEL_NAMESPACE` from `metadata.namespace` using the Downward API. The agent accepts a different hostname when the capture declares a pod on the configured node. These fields are workload assertions. Restrict directory writers and use a single trust domain.
 
 ## Dashboard behind an Ingress
 

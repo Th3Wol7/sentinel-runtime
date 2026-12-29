@@ -42,6 +42,25 @@ sentinel-fleet run --interval 30
 sentinel-ingest --server http://host:8787 --token "$ADMIN" --case inc1 --findings findings.json
 ```
 
+### Monitor cooperating workloads
+
+Give each application a separate JSON file in a directory writable only by trusted publishers. Grant the agent read access to the directory and files. The Python helper uses a private temporary file and atomic replacement. Run the agent under an account with read access after replacement.
+
+```python
+from sentinel_agent.capture import publish
+
+# Call inside the application after exercising a representative request.
+publish("/srv/sentinel/orders.json")
+```
+
+Run `sentinel-fleet run --interval 30 --workload-dir /srv/sentinel` after enrollment. The agent checks direct children ending in `.json` every heartbeat. It skips unchanged files until restart and retries failed uploads. Each regular file can contain up to 16 MiB. The agent checks local hostname and process identity. Without a directory or `--artifact`, it sends heartbeats only.
+
+Select the host in **Agent Fleet**. Download the capture for independent verification or choose **Analyze workload** to save a personal report. Leave online checks off for CommonJS captures. Use TLS across hosts.
+
+### Inspect a score
+
+Open **Vulnerabilities** and choose **Trace score to evidence**. Select a relationship to see its report path, evidence record and capture SHA-256. Select either endpoint to explore its neighbors. **Reset** shows the full capture, including packages without findings. **Finding paths** opens the earlier diagram. Export the full investigation alongside the graph so the evidence paths resolve.
+
 ## Report compatibility
 
 In the dashboard, choose **Open report** to read a current `report.json` or a legacy JSON array of findings. Each finding needs a nonempty `cve`. Missing scores appear as unscored. A findings-only file cannot recover packages without findings, so use the original capture to rebuild the inventory.

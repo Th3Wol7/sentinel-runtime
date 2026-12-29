@@ -1,0 +1,95 @@
+{
+  "checks": [
+    {
+      "id": "capture-proof",
+      "area": "journey",
+      "expect": "A separate target produces a replayable call, graph, risk score and matching CycloneDX inventory across the validation scenarios.",
+      "argv": [
+        "python",
+        "-B",
+        "sentinel-validation/evaluate.py"
+      ]
+    },
+    {
+      "id": "inventory-graph",
+      "area": "data",
+      "expect": "Retain components without findings, reject changed edge evidence and invalid context, replay the older graph.",
+      "argv": [
+        "python",
+        "-B",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider",
+        "backend/control-plane/tests/test_runtime_graph.py",
+        "-k",
+        "test_no_advisories_still_produce_a_workload_graph or test_legacy_graph_replay_and_context_validation"
+      ]
+    },
+    {
+      "id": "fleet-access",
+      "area": "access",
+      "expect": "Require agent and viewer credentials. Reject mismatched capture IDs and isolate personal reports across restarts.",
+      "argv": [
+        "python",
+        "-B",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider",
+        "backend/control-plane/tests/test_server.py",
+        "backend/control-plane/tests/test_analyze.py",
+        "-k",
+        "test_full_agent_lifecycle or test_private_history_survives_restart"
+      ]
+    },
+    {
+      "id": "feed-loss",
+      "area": "failure",
+      "expect": "Preserve unknown EPSS and KEV when unavailable and replay alias matches without network access.",
+      "argv": [
+        "python",
+        "-B",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider",
+        "backend/control-plane/tests/test_runtime_graph.py",
+        "-k",
+        "test_missing_intelligence_remains_unknown or test_frozen_enrichment_multiple_calls_and_score"
+      ]
+    },
+    {
+      "id": "fleet-retry",
+      "area": "operations",
+      "expect": "Retry only failed files, skip foreign workloads and preserve capture timestamps.",
+      "argv": [
+        "python",
+        "-B",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider",
+        "backend/control-plane/tests/test_runtime_graph.py",
+        "backend/control-plane/tests/test_runtime.py",
+        "-k",
+        "test_workload_directory_is_scoped_and_retries_failures or test_fleet_retry_does_not_refresh_capture_time"
+      ]
+    },
+    {
+      "id": "report-import",
+      "area": "release",
+      "expect": "Accept legacy findings and raw reports and reject dangling graph evidence.",
+      "argv": [
+        "node",
+        "--experimental-strip-types",
+        "--test",
+        "frontend/tests/reports.test.mjs"
+      ]
+    }
+  ]
+}

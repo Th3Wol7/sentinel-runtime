@@ -16,10 +16,12 @@ export type Agent = {
 };
 
 export type AgentReport = {
+  capture_id?: number | null;
   ts: number;
   payload: {
     loaded?: string[]; installed?: number; version?: string; acquired_at?: string;
-    snapshot?: { acquired_at?: string }; target?: { instance_id?: string };
+    snapshot?: { acquired_at?: string }; target?: { instance_id?: string; process?: string; pid?: number };
+    evidence_hash?: string;
   };
 };
 
@@ -92,7 +94,7 @@ const req = (c: Conn, path: string, method = "GET", body?: unknown) => send(c.se
 
 export const listAgents = (c: Conn) => req(c, "/v1/agents").then((d) => (d as { agents: Agent[] }).agents);
 export const getAgent = (c: Conn, id: string) =>
-  req(c, `/v1/agents/${id}`) as Promise<{ agent: Agent; results: AgentReport[] }>;
+  req(c, `/v1/agents/${id}?summary=1`) as Promise<{ agent: Agent; results: AgentReport[] }>;
 export const removeAgent = (c: Conn, id: string) => req(c, `/v1/agents/${id}`, "DELETE");
 export const upgradeAgent = (c: Conn, id: string, version: string) =>
   req(c, `/v1/agents/${id}/upgrade`, "POST", { version });
@@ -208,6 +210,18 @@ function isComparison(value: unknown): value is Comparison {
       && ["matched", "runtime_only", "build_only", "version_changed", "uncertain"].includes(c.status));
 }
 
+export function evidenceRecord(report: unknown, path: string) {
+  if (!/^\/(inventory\/\d+|findings\/\d+|metadata\/target|recovered\/context)(\/\w+)*$/.test(path)) return;
+  let current = report;
+  let record;
+  for (const [i, key] of path.slice(1).split("/").entries()) {
+    if (!current || typeof current !== "object" || !Object.prototype.hasOwnProperty.call(current, key)) return;
+    current = (current as Record<string, unknown>)[key];
+    if (i === 1) record = current;
+  }
+  if (current != null) return record;
+}
+
 export function readAnalysis(value: unknown, id?: string): Analysis {
   const data = Array.isArray(value) ? { findings: value } : value;
   if (!data || typeof data !== "object" || (id && (!("id" in data) || data.id !== id))
@@ -227,6 +241,11 @@ export function readAnalysis(value: unknown, id?: string): Analysis {
       && (f.epss == null || (Number.isFinite(f.epss) && f.epss >= 0 && f.epss <= 1))
       && (f.risk == null || (Number.isFinite(f.risk) && f.risk >= 0 && f.risk <= 100))
       && [f.loaded, f.executed, f.reachable, f.kev].every(v => v == null || typeof v === "boolean")
+      && (f.intelligence == null || (["OSV", "offline rules"].includes(f.intelligence.source)
+        && strings(f.intelligence.advisories) && typeof f.intelligence.public_poc_reference === "boolean"
+        && (f.intelligence.kev_ids == null || strings(f.intelligence.kev_ids))
+        && (f.intelligence.epss_by_cve == null || Object.values(f.intelligence.epss_by_cve)
+          .every(v => typeof v === "number" && v >= 0 && v <= 1))))
       && (f.evidence == null || strings(f.evidence))
       && [f.severity, f.fixed_version, f.ecosystem, f.maturity, f.finding_id, f.recommendation, f.assessment,
         f.detection_method, f.states?.reachable, f.provenance?.timestamp, f.provenance?.ruleset_version].every(v => v == null || typeof v === "string")
@@ -262,10 +281,39 @@ export function readAnalysis(value: unknown, id?: string): Analysis {
     || ("target" in metadata && (!metadata.target || typeof metadata.target !== "object"
       || Object.entries(metadata.target).some(([key, v]) => ["instance_id", "started_at", "container_id"].includes(key)
         && v != null && typeof v !== "string"))))) throw new Error("Invalid metadata");
+  if (metadata && "engine_version" in metadata && metadata.engine_version === "2.4") {
+    const graph = "graph" in data && data.graph;
+    if (!graph || typeof graph !== "object" || !("nodes" in graph) || !Array.isArray(graph.nodes)
+      || !("edges" in graph) || !Array.isArray(graph.edges) || !("evidence_hash" in metadata)
+      || typeof metadata.evidence_hash !== "string" || !/^[a-f0-9]{64}$/.test(metadata.evidence_hash)
+      || !graph.nodes.every(n => n && [n.id, n.name, n.label].every(v => typeof v === "string")
+        && (n.version == null || typeof n.version === "string")
+        && (n.component_ref == null || refs.has(n.component_ref)))) throw new Error("Invalid runtime graph");
+    const nodes = new Map(graph.nodes.map(n => [n.id, n]));
+    if (nodes.size !== graph.nodes.length || !graph.edges.every(e => {
+      if (!e || !nodes.has(e.source) || !nodes.has(e.target) || typeof e.type !== "string"
+        || typeof e.observed !== "boolean" || typeof e.evidence_source !== "string"
+        || !Number.isFinite(e.confidence) || e.confidence < 0 || e.confidence > 100
+        || e.artifact !== metadata.evidence_hash) return false;
+      const record = evidenceRecord(data, e.evidence_source);
+      if (!record || typeof record !== "object") return false;
+      if ("ref" in record) return record.ref === nodes.get(e.target).component_ref;
+      if ("finding_id" in record) return record.finding_id === e.finding_id;
+      return e.finding_id == null;
+    })) throw new Error("Invalid graph evidence");
+  }
   return { ...data, findings, recovered, inventory, comparison, metadata };
 }
 
 export type AnalyzeResult = Analysis & { id: string; mode: string; reachability?: boolean; online?: boolean };
+
+export async function fleetCapture(c: Conn, agent: string, id: number) {
+  const res = await fetch(base(c.server) + `/v1/agents/${encodeURIComponent(agent)}/captures/${id}`, {
+    headers: { Authorization: `Bearer ${c.token}` },
+  });
+  if (!res.ok) throw new Error("Could not retrieve workload capture.");
+  return new File([await res.blob()], `capture-${id}.json`, { type: "application/json" });
+}
 
 export async function analyzeCapture(
   c: Conn,

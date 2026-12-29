@@ -93,6 +93,8 @@ def test_script_observation_and_verification(tmp_path, monkeypatch):
 
 
 def test_online_requires_advisory_identity_for_symbols(monkeypatch):
+    monkeypatch.setattr(analyze.intelligence.epss, "fetch", lambda _: {})
+    monkeypatch.setattr(analyze.intelligence.kev, "fetch", lambda: set())
     raw = json.dumps({"target": {"system": "test", "pid": 1, "process": "web"},
                       "acquired_at": "2026-01-02T00:00:00Z", "executed": ["yaml.load"],
                       "versions": {"pyyaml": "5.3"}}).encode()

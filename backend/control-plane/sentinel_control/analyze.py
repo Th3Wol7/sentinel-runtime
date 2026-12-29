@@ -31,9 +31,11 @@ from enum import Enum
 from pathlib import Path
 
 from .inventory import components
+from . import intelligence
 from sentinel_agent import evidence, vulns
 from sentinel_reach import callgraph, reach
 from sentinel_graph.build import build_graph
+from sentinel_graph.runtime import runtime_graph
 
 
 def default_feed():
@@ -46,7 +48,7 @@ def findings_from_recovered(recovered, feed, online=False, source_dir=None, **op
 
 
 def _correlate(recovered, feed, online, source_dir, *, raw=None, mode="recovered",
-               source_hash=None, snapshot=None):
+               source_hash=None, snapshot=None, legacy=False):
     if not online and not isinstance(feed.get("PyPI"), dict):
         raise ValueError("Missing vulnerability feed")
     inventory = components(recovered, mode)
@@ -88,6 +90,7 @@ def _correlate(recovered, feed, online, source_dir, *, raw=None, mode="recovered
             raise ValueError("No complete Python source graph available")
         index = reach.reachable(graph)
     matches = {}
+    checked = []
     rows = []
     skipped = []
     for item in inventory:
@@ -110,7 +113,12 @@ def _correlate(recovered, feed, online, source_dir, *, raw=None, mode="recovered
                 continue
         matches[dist] = records
         item["correlation"] = "matched" if records else "no_match"
-        for record in records:
+        checked.append(item)
+    if online and snapshot is None:
+        intelligence.enrich(matches)
+    for item in checked:
+        dist, version = item["name"], item["version"]
+        for record in matches[dist]:
             functions = sorted(set(record.get("functions", [])))
             if online and not functions:
                 ids = {record["id"], *record.get("aliases", [])}
@@ -128,6 +136,7 @@ def _correlate(recovered, feed, online, source_dir, *, raw=None, mode="recovered
                 "context": context, "distribution": dist, "version": version, "cve": record["id"],
                 "installed": item["installed"],
                 "loaded": bool(item["loaded"]), "executed": bool(calls) or None,
+                **({} if legacy else {"intelligence": intelligence.details(record, online)}),
                 "aliases": record.get("aliases", []), "observed_calls": calls, "attribution_method": item["attribution"],
                 "functions": functions, "reachable": True if path else False if index and functions else None,
                 "evidence": path, "severity": record.get("severity", "MEDIUM"),
@@ -143,6 +152,8 @@ def _correlate(recovered, feed, online, source_dir, *, raw=None, mode="recovered
         settings["symbol_rules_hash"] = evidence.digest(feed)
     meta = evidence.metadata(raw if raw is not None else recovered, settings, target,
                              recovered.get("acquired_at"), mode == "capture")
+    if legacy:
+        meta["engine_version"] = "2.3"
     findings = evidence.finalize(rows, meta)
     for finding in findings:
         if finding["executed"]:
@@ -223,7 +234,7 @@ def extract_source(data: bytes, filename: str) -> str:
 
 
 def analyze_bytes(data: bytes, feed: dict, filename: str = "", online: bool = False,
-                  source: bytes | None = None, source_name: str = "", runner=run_parser, *, snapshot=None, build=None) -> dict:
+                  source: bytes | None = None, source_name: str = "", runner=run_parser, *, snapshot=None, build=None, legacy=False) -> dict:
     """Return inventory, findings and evidence for an uploaded artifact (+ optional source)."""
     src_dir = None
     try:
@@ -267,11 +278,12 @@ def analyze_bytes(data: bytes, feed: dict, filename: str = "", online: bool = Fa
 
         inventory, findings, meta = _correlate(
             rec, feed, online, src_dir, raw=data, mode=mode,
-            source_hash=evidence.digest(source) if source else None, snapshot=snapshot,
+            source_hash=evidence.digest(source) if source else None, snapshot=snapshot, legacy=legacy,
         )
         target = meta["target"]
         subject = f"{target['system']}/{target['process']}@{target['pid']}" if target["pid"] else "unattributed"
-        graph = build_graph(findings, app=subject)
+        graph = (build_graph(findings, app=subject) if legacy else
+                 runtime_graph(inventory, findings, meta, rec.get("context") or {}))
         comparison = None
         if build is not None:
             from .drift import compare

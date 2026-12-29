@@ -21,7 +21,7 @@ def verify(report, raw, source=None, feed=None, build=None, *, allow_partial=Fal
     if online and not isinstance(meta.get("matched_rules"), dict):
         raise ValueError("Online replay requires frozen matches")
     replay = analyze_bytes(raw, default_feed() if feed is None else feed, source=source, online=online, build=build,
-                           snapshot=meta["matched_rules"] if online else None)
+                           snapshot=meta["matched_rules"] if online else None, legacy=meta["engine_version"] == "2.3")
     if digest(expected) != digest(replay):
         raise ValueError("Report differs from replay")
     return digest(expected)

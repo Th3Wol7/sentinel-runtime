@@ -1,4 +1,5 @@
 ./backend/agent
 ./backend/reachability
 ./backend/graph-engine
+./backend/vulnintel
 ./backend/control-plane

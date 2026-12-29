@@ -356,7 +356,16 @@ def create_app(
         agent = store.get_agent(id)
         if not agent:
             raise ApiError(404, "unknown agent")
-        return jsonify({"agent": agent, "results": store.get_results(id)})
+        return jsonify({"agent": agent, "results": store.get_results(id, summary=request.args.get("summary") == "1")})
+
+    @app.get("/v1/agents/<id>/captures/<int:result_id>")
+    def agent_capture(id, result_id):
+        require("viewer")
+        raw = store.get_capture(id, result_id) if store.get_agent(id) else None
+        if not raw:
+            raise ApiError(404, "unknown workload capture")
+        return app.response_class(raw.encode(), mimetype="application/json", headers={
+            "Cache-Control": "private, no-store", "Content-Disposition": 'attachment; filename="capture.json"'})
 
     @app.post("/v1/agents/<id>/<action>")
     def agent_action(id, action):
@@ -366,6 +375,31 @@ def create_app(
             b = body()
             if action == "heartbeat":
                 return jsonify(store.heartbeat(id, b.get("version", "unknown"), b.get("status", "ok")))
+            if "capture_json" in b:
+                from sentinel_agent.evidence import digest
+                raw = b["capture_json"]
+                try:
+                    if not isinstance(raw, str) or len(raw.encode()) > 16 * 1024 * 1024 or digest(raw.encode()) != b.get("evidence_hash"):
+                        raise ValueError
+                    data = json.loads(raw)
+                    target = data["target"]
+                    if (not isinstance(target, dict) or not isinstance(target.get("system"), str)
+                            or not target["system"] or not target.get("process")
+                            or not isinstance(data["acquired_at"], str)
+                            or type(target.get("pid")) is not int or target["pid"] <= 0
+                            or target["process"].lower().startswith("sentinel-")
+                            or target != b.get("target") or data["acquired_at"] != b.get("acquired_at")):
+                        raise ValueError
+                    if "node_packages" in data:
+                        b["loaded"] = [item["name"] for item in data["node_packages"]]
+                        b["installed"] = None
+                    else:
+                        b["loaded"] = data["python_top_level"]
+                        b["installed"] = len(data["distributions"])
+                    if not isinstance(b["loaded"], list) or not all(isinstance(m, str) for m in b["loaded"]):
+                        raise ValueError
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    raise ApiError(400, "invalid workload capture or digest")
             store.add_result(id, b)
             return jsonify({"ok": True}), 202
         if action == "upgrade":

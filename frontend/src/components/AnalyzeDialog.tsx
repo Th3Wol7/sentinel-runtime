@@ -87,7 +87,7 @@ export function AnalyzeDialog({ onFindings, children, open: openProp, onOpenChan
               {source && <Caption1 className={styles.dim}><a onClick={() => setSource(null)} style={{ cursor: "pointer" }}>remove</a></Caption1>}
             </Field>
             <Switch checked={online} onChange={(_, d) => setOnline(d.checked)}
-                    label="Send package names and versions to OSV. Offline analysis uses sample rules." />
+                    label="Send package names and versions to OSV and matching CVE IDs to FIRST for EPSS. Check CISA KEV. Offline uses sample rules." />
           </DialogContent>
           <DialogActions>
             <DialogTrigger disableButtonEnhancement><Button appearance="secondary">Cancel</Button></DialogTrigger>

@@ -9,9 +9,11 @@ import {
 import { ArrowClockwise16Regular, SignOut20Regular, PersonAdd16Regular, AddCircle16Regular } from "@fluentui/react-icons";
 import { EnrollWizard } from "./EnrollWizard";
 import {
-  Agent, AgentReport, Conn, createUser, defaultServer, getAgent, healthWord, listAgents, login,
+  Agent, AgentReport, Conn, analyzeCapture, fleetCapture, createUser, defaultServer, getAgent, healthWord, listAgents, login,
   MfaRequired, removeAgent, Role, timeAgo, upgradeAgent,
 } from "../api";
+
+import type { OnAnalysis } from "../data";
 
 const roleWord = (r: Role) => (r === "admin" ? "Administrator" : "Viewer");
 const healthColor = (h: Agent["health"]) =>
@@ -30,7 +32,7 @@ const useStyles = makeStyles({
   actions: { display: "flex", gap: tokens.spacingHorizontalS, marginTop: tokens.spacingVerticalL },
 });
 
-export function Fleet({ conn, setConn }: { conn: Conn | null; setConn: (value: Conn | null) => void }) {
+export function Fleet({ conn, setConn, onFindings }: { onFindings: OnAnalysis; conn: Conn | null; setConn: (value: Conn | null) => void }) {
   const styles = useStyles();
   const [server, setServer] = useState(defaultServer);
   const [username, setUsername] = useState("");
@@ -46,6 +48,9 @@ export function Fleet({ conn, setConn }: { conn: Conn | null; setConn: (value: C
   const [nuRole, setNuRole] = useState<Role>("viewer");
   const [nuMsg, setNuMsg] = useState<string | null>(null);
   const [upVer, setUpVer] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [online, setOnline] = useState(false);
+  const [captureError, setCaptureError] = useState("");
   const [loaded, setLoaded] = useState(false);
 
   const refresh = useCallback((c: Conn) =>
@@ -60,8 +65,35 @@ export function Fleet({ conn, setConn }: { conn: Conn | null; setConn: (value: C
 
   useEffect(() => {
     if (!conn || !selected) { setDetail(null); return; }
-    getAgent(conn, selected).then(setDetail).catch((e: Error) => setError(e.message));
+    let current = true;
+    getAgent(conn, selected).then(result => { if (current) setDetail(result); })
+      .catch((e: Error) => { if (current) setError(e.message); });
+    return () => { current = false; };
   }, [conn, selected, agents]);
+
+  async function openCapture(row: AgentReport, analyze: boolean) {
+    if (!conn || !detail || !row.capture_id) return;
+    setBusy(true);
+    setCaptureError("");
+    try {
+      const file = await fleetCapture(conn, detail.agent.id, row.capture_id);
+      if (analyze) {
+        const result = await analyzeCapture(conn, file, { online });
+        if (result.metadata?.evidence_hash !== row.payload.evidence_hash) throw new Error("Capture digest mismatch.");
+        onFindings(result, file.name);
+      } else {
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(file);
+        link.download = file.name;
+        link.click();
+        URL.revokeObjectURL(link.href);
+      }
+    } catch (e) {
+      setCaptureError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function signIn() {
     if (!server.trim() || !username.trim() || !password) { setError("Enter the control plane address, a username, and a password."); return; }
@@ -181,7 +213,7 @@ export function Fleet({ conn, setConn }: { conn: Conn | null; setConn: (value: C
 
       <Card>
         <Subtitle2 block>Agent details</Subtitle2>
-        {!detail ? (
+        {!detail || detail.agent.id !== selected ? (
           <Body1 className={styles.dim} style={{ marginTop: tokens.spacingVerticalM }}>Select an agent to see its reports{isAdmin ? " and manage it" : ""}.</Body1>
         ) : (
           <>
@@ -203,6 +235,19 @@ export function Fleet({ conn, setConn }: { conn: Conn | null; setConn: (value: C
                 ? Object.entries(detail.agent.config).map(([k, v]) => <Badge key={k} appearance="outline" style={{ marginRight: 4 }}>{k}: {String(v)}</Badge>)
                 : <span className={styles.dim}>default</span>}</dd>
             </dl>
+            <Subtitle2>Recent workload captures</Subtitle2>
+            {!detail.results.some(r => r.capture_id) ? <Caption1>No downloadable captures. Configure a trusted workload directory or artifact on the agent.</Caption1> : <>
+              <label><input type="checkbox" checked={online} onChange={e => setOnline(e.target.checked)} />
+                Send package versions to OSV and CVE IDs to FIRST. Check CISA KEV.</label>
+              {captureError && <Text role="alert">{captureError}</Text>}
+              {detail.results.filter(r => r.capture_id).map(row =>
+                <div className={styles.head} key={row.capture_id}>
+                  <Text>{row.payload.target?.process} (PID {row.payload.target?.pid}) · {timeAgo(row.ts)}</Text>
+                  <Caption1 style={{ overflowWrap: "anywhere" }}>{row.payload.evidence_hash}</Caption1>
+                  <Button disabled={busy} onClick={() => openCapture(row, false)}>Download capture</Button>
+                  <Button disabled={busy} onClick={() => openCapture(row, true)}>Analyze workload</Button>
+                </div>)}
+            </>}
 
             {isAdmin ? (
               <div className={styles.actions}>

@@ -112,7 +112,7 @@ function edgePath(a: GNode, b: GNode): string {
   return `M${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
 }
 
-function download(name: string, text: string, mime: string) {
+export function download(name: string, text: string, mime: string) {
   const url = URL.createObjectURL(new Blob([text], { type: mime }));
   const a = document.createElement("a");
   a.href = url;

@@ -10,7 +10,7 @@ import tempfile
 from time import perf_counter
 
 BACKEND = Path(__file__).resolve().parents[1] / "backend"
-sys.path[:0] = [str(BACKEND / p) for p in ("agent", "control-plane", "graph-engine", "reachability")]
+sys.path[:0] = [str(BACKEND / p) for p in ("agent", "control-plane", "graph-engine", "reachability", "vulnintel")]
 
 from sentinel_agent.capture import snapshot
 from sentinel_control.analyze import analyze_bytes, default_feed

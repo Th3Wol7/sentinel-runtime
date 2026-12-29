@@ -54,28 +54,51 @@ def heartbeat(state: dict, status: str = "ok") -> dict:
     )
 
 
-def upload_scan(state: dict, artifact: Path) -> None:
+def upload_scan(state: dict, artifact: Path, previous=None, node=None):
     import os
     import socket
+    import stat
     from .evidence import digest
 
-    raw = artifact.read_bytes()
+    info = artifact.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_size > 16 * 1024 * 1024:
+        raise ValueError("Expected a regular capture file up to 16 MiB")
+    with artifact.open("rb") as stream:
+        if not os.path.samestat(info, os.fstat(stream.fileno())):
+            raise ValueError("Capture changed while opening")
+        raw = stream.read(16 * 1024 * 1024 + 1)
+    if len(raw) != info.st_size:
+        raise ValueError("Incomplete capture")
+    checksum = digest(raw)
+    if previous == checksum:
+        return checksum
     data = json.loads(raw)
     target = data.get("target", {})
-    if (target.get("system") != socket.gethostname() or type(target.get("pid")) is not int
-            or target["pid"] <= 0 or target["pid"] == os.getpid()
+    context = data.get("context") or {}
+    local = target.get("system") == socket.gethostname()
+    same_node = node and context.get("node") == node and context.get("pod") and target.get("system")
+    if (not (local or same_node) or type(target.get("pid")) is not int
+            or target["pid"] <= 0 or (local and target["pid"] == os.getpid())
             or not target.get("process") or target["process"].lower().startswith("sentinel-")):
         raise ValueError("Expected a separate local workload snapshot")
-    payload = {"loaded": data["python_top_level"], "installed": len(data["distributions"]),
+    if "node_packages" in data:
+        loaded = [item["name"] for item in data["node_packages"]]
+        installed = None
+    else:
+        loaded, installed = data["python_top_level"], len(data["distributions"])
+    payload = {"loaded": loaded, "installed": installed,
                "version": __version__, "target": target, "acquired_at": data.get("acquired_at"),
-               "evidence_hash": digest(raw), "snapshot": data}
+               "evidence_hash": checksum, "capture_json": raw.decode("utf-8")}
     _request("POST", f"{state['server']}/v1/agents/{state['agent_id']}/results", _auth(state), payload)
+    return checksum
 
 
-def run(state: dict, interval: float, state_path: Path, scan_every: int = 10, artifact: Path | None = None) -> None:
+def run(state: dict, interval: float, state_path: Path, scan_every: int = 10, artifact: Path | None = None,
+        workload_dir: Path | None = None, node=None) -> None:
     """Heartbeat loop. Survives control-plane outages (retries); exits only when
     the control plane removes this agent. Honors 'upgrade' by logging it."""
     beat = 0
+    sent = {}
     capture_error = False
     while True:
         try:
@@ -100,7 +123,21 @@ def run(state: dict, interval: float, state_path: Path, scan_every: int = 10, ar
             return
         if command and command.get("action") == "upgrade":
             print(f"upgrade requested to version {command.get('version')} (current {__version__})")
-        if artifact and beat % scan_every == 0:
+        if workload_dir and beat % scan_every == 0:
+            capture_error = False
+            try:
+                files = sorted(p for p in workload_dir.iterdir() if p.suffix == ".json")
+            except OSError:
+                capture_error = True
+                files = []
+            sent = {p: sent[p] for p in files if p in sent}
+            for path in files:
+                try:
+                    sent[path] = upload_scan(state, path, sent.get(path), node)
+                except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                    capture_error = True
+                    print("Invalid or unavailable workload capture. Retrying on the next scan.")
+        elif artifact and beat % scan_every == 0:
             try:
                 upload_scan(state, artifact)
                 capture_error = False
@@ -124,7 +161,10 @@ def main(argv: list[str] | None = None) -> int:
     r = sub.add_parser("run", help="heartbeat + report on an interval")
     r.add_argument("--interval", type=float, default=30.0)
 
-    r.add_argument("--artifact", type=Path, help="cooperative target snapshot, otherwise heartbeat only")
+    inputs = r.add_mutually_exclusive_group()
+    inputs.add_argument("--artifact", type=Path, help="cooperative target snapshot, otherwise heartbeat only")
+    inputs.add_argument("--workload-dir", type=Path, help="watch a trusted directory of workload JSON snapshots")
+    r.add_argument("--node", help="accept pod captures declaring this local Kubernetes node")
     once = sub.add_parser("once", help="one heartbeat and one target snapshot upload")
     once.add_argument("--artifact", type=Path, required=True)
     sub.add_parser("status", help="print saved enrollment")
@@ -151,7 +191,8 @@ def main(argv: list[str] | None = None) -> int:
         print("heartbeat + scan sent")
     elif args.cmd == "run":
         try:
-            run(state, args.interval, state_path, artifact=args.artifact)
+            run(state, args.interval, state_path, artifact=args.artifact, workload_dir=args.workload_dir,
+                scan_every=1 if args.workload_dir else 10, node=args.node)
         except urllib.error.HTTPError as exc:
             raise SystemExit(f"control plane rejected the agent: {exc.code}")
     return 0

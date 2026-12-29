@@ -4,6 +4,21 @@ import { readAnalysis } from "../src/api.ts";
 import { SAMPLE, SAMPLE_INVENTORY, urgency } from "../src/data.ts";
 import { findingsCsv } from "../src/reportCsv.ts";
 
+test("runtime graph anchors evidence in the same capture and component", () => {
+  const artifact = "1".repeat(64);
+  const component = SAMPLE_INVENTORY[0];
+  const edge = { source: "a", target: "b", type: "INSTALLED", observed: true,
+    confidence: 90, artifact, evidence_source: "/inventory/0" };
+  const report = { inventory: [component], findings: [], metadata: { evidence_hash: artifact, engine_version: "2.4" },
+    graph: { nodes: [{ id: "a", label: "Application", name: "example" },
+      { id: "b", label: "Package", name: component.name, component_ref: component.ref }], edges: [edge] } };
+  assert.deepEqual(readAnalysis(report).graph, report.graph);
+  for (const change of [{ artifact: "2".repeat(64) }, { target: "a" }, { target: "missing" },
+    { evidence_source: "/inventory/0/__proto__" }, { evidence_source: "/inventory/1" }]) {
+    assert.throws(() => readAnalysis({ ...report, graph: { ...report.graph, edges: [{ ...edge, ...change }] } }));
+  }
+});
+
 test("legacy arrays and envelopes keep unknowns separate from negative observations", () => {
   const rows = [{ cve: "CVE-1", distribution: "widget", version: "1" }, { cve: "CVE-2" }];
   for (const input of [rows, { findings: rows }]) {

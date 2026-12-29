@@ -56,22 +56,51 @@ def _in_container() -> bool:
         return False
 
 
+def _listeners(tcp, inodes):
+    """A network namespace includes sockets owned by other processes."""
+    ports, wildcard = set(), False
+    for line in tcp.splitlines():
+        cols = line.split()
+        if len(cols) < 10 or cols[3] != "0A" or cols[9] not in inodes:
+            continue
+        address, port = cols[1].split(":")
+        ports.add(int(port, 16))
+        wildcard |= address in ("00000000", "0" * 32)
+    return sorted(ports), wildcard
+
+
 def collect() -> dict:
-    """Live collection (Linux)."""
+    context = classify({"euid": os.geteuid() if hasattr(os, "geteuid") else None,
+                        "in_container": _in_container()})
+    context.update(ppid=os.getppid(), privileged=None, public_listener=None)
+    if not hasattr(os, "geteuid"):
+        context["root"] = None
+    for key in ("pod", "namespace", "node", "cloud_instance"):
+        value = os.environ.get("SENTINEL_" + key.upper())
+        if value:
+            context[key] = value
     try:
-        tcp = open("/proc/net/tcp", encoding="utf-8").read()
-        tcp += open("/proc/net/tcp6", encoding="utf-8").read()
+        with open("/proc/self/status", encoding="utf-8") as stream:
+            context["privileged"] = _cap_sys_admin(stream.read())
+        inodes = set()
+        for fd in os.listdir("/proc/self/fd"):
+            try:
+                link = os.readlink("/proc/self/fd/" + fd)
+            except FileNotFoundError:
+                continue
+            if link.startswith("socket:["):
+                inodes.add(link[8:-1])
+        if inodes:
+            tables = []
+            for name in ("tcp", "tcp6"):
+                try:
+                    with open("/proc/self/net/" + name, encoding="ascii") as stream:
+                        tables.append(stream.read())
+                except FileNotFoundError:
+                    continue
+            if tables:
+                ports, wildcard = _listeners("\n".join(tables), inodes)
+                context.update(ports=ports, public_listener=wildcard, port_source="process_socket_inode")
     except OSError:
-        tcp = ""
-    try:
-        status = open("/proc/self/status", encoding="utf-8").read()
-    except OSError:
-        status = ""
-    return classify(
-        {
-            "euid": os.geteuid() if hasattr(os, "geteuid") else None,
-            "public_listener": has_public_listener(tcp),
-            "in_container": _in_container(),
-            "cap_sys_admin": _cap_sys_admin(status),
-        }
-    )
+        pass
+    return context
