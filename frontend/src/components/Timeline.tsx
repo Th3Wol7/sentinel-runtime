@@ -9,7 +9,7 @@ import {
 } from "@fluentui/react-icons";
 import { TimelineEvent, SAMPLE_EVENTS, eventLabel, formatTime, SUSPICIOUS } from "../timeline";
 
-const ICONS: Record<string, JSX.Element> = {
+const ICONS: Record<string, React.JSX.Element> = {
   user_login: <Person20Regular />, process_created: <Play20Regular />, process_terminated: <Stop20Regular />,
   library_loaded: <BookDatabase20Regular />, module_injected: <ArrowImport20Regular />,
   file_opened: <DocumentArrowUp16Regular />, network_connection: <GlobeArrowUp20Regular />,
@@ -82,7 +82,7 @@ export function Timeline() {
   const kinds = useMemo(() => Array.from(new Set(events.map((e) => e.kind))), [events]);
   const tree = useMemo(() => buildTree(events), [events]);
 
-  const renderNode = (p: Proc, depth: number): JSX.Element => (
+  const renderNode = (p: Proc, depth: number): React.JSX.Element => (
     <div key={p.pid}>
       <div className={styles.treeRow} style={{ paddingLeft: depth * 22 }}>
         <span className={styles.treeIcon}><Play20Regular /></span>

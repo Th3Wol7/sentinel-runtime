@@ -1,5 +1,8 @@
 [build-system]
-requires = ["setuptools>=64"]
+requires = [
+    "setuptools>=64; python_version < '3.10'",
+    "setuptools>=84.2.1; python_version >= '3.10'",
+]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -15,7 +18,10 @@ sentinel-agent = "sentinel_agent.cli:main"
 sentinel-fleet = "sentinel_agent.fleet:main"
 
 [project.optional-dependencies]
-dev = ["pytest>=7"]
+dev = [
+    "pytest>=7; python_version < '3.10'",
+    "pytest>=9.2.0; python_version >= '3.10'",
+]
 
 [tool.setuptools]
 packages = ["sentinel_agent"]

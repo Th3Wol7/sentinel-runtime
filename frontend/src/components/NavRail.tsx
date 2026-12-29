@@ -1,6 +1,6 @@
 import { Navigation20Regular, Shield20Filled } from "@fluentui/react-icons";
 
-export type NavItem = { id: string; label: string; icon: JSX.Element };
+export type NavItem = { id: string; label: string; icon: React.JSX.Element };
 export type NavGroup = { label: string; items: NavItem[] };
 
 // Left navigation rail. Purely presentational: the parent owns the active view
