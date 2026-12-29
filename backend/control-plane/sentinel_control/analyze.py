@@ -49,7 +49,7 @@ def _correlate(recovered, feed, online, source_dir, *, raw=None, mode="recovered
     if not online and not feed.get("PyPI"):
         raise ValueError("Missing vulnerability feed")
     inventory = components(recovered, mode)
-    executed = recovered.get("executed", [])
+    executed = set(recovered.get("executed", []))
     if "acquired_at" in recovered:
         from datetime import datetime
         acquired = recovered["acquired_at"]
@@ -64,8 +64,11 @@ def _correlate(recovered, feed, online, source_dir, *, raw=None, mode="recovered
     context = recovered.get("context") or {}
     if not isinstance(context, dict) or not isinstance(context.get("criticality", ""), str):
         raise ValueError("Invalid workload context")
-    if executed and not target:
-        raise ValueError("Execution evidence requires target identity")
+    if not all(type(context.get(k)) in (bool, type(None))
+               for k in ("internet_exposed", "root", "privileged", "in_container")):
+        raise ValueError("Invalid workload flags")
+    if (executed or recovered.get("dynamic_imports")) and not target:
+        raise ValueError("Execution or import evidence requires target identity")
     index = None
     if source_dir:
         graph = callgraph.build(source_dir)
@@ -83,15 +86,22 @@ def _correlate(recovered, feed, online, source_dir, *, raw=None, mode="recovered
             skipped.append(dist)
             continue
         if online:
-            records = snapshot[dist] if snapshot is not None else vulns.match_online(dist, version)
+            try:
+                records = snapshot[dist] if snapshot is not None else vulns.match_online(dist, version)
+            except OSError as exc:
+                raise ValueError("OSV unavailable. Analysis incomplete.") from exc
         else:
             records = vulns.match_offline(dist, version, feed)
         matches[dist] = records
         item["correlation"] = "matched" if records else "no_match"
         for record in records:
-            functions = sorted(record.get("functions", []))
-            hit = next((fn for fn in functions if fn in executed and fn.split(".")[0] in item["trace_evidence"]), None)
-            path = [hit] if hit else None
+            functions = sorted(set(record.get("functions", [])))
+            if online and not functions:
+                ids = {record["id"], *record.get("aliases", [])}
+                functions = sorted({fn for rule in vulns.match_offline(dist, version, feed)
+                                    if rule["id"] in ids for fn in rule.get("functions", [])})
+            calls = [fn for fn in functions if fn in executed and fn.split(".")[0] in item["trace_evidence"]]
+            path = calls[:1] or None
             if not path and index:
                 for fn in functions:
                     path = reach.path_to(fn, *index)
@@ -101,19 +111,36 @@ def _correlate(recovered, feed, online, source_dir, *, raw=None, mode="recovered
                 "load_evidence": item["load_evidence"], "component_ref": item["ref"],
                 "context": context, "distribution": dist, "version": version, "cve": record["id"],
                 "installed": item["installed"],
-                "loaded": bool(item["loaded"]), "executed": bool(hit) or None,
+                "loaded": bool(item["loaded"]), "executed": bool(calls) or None,
+                "aliases": record.get("aliases", []), "observed_calls": calls, "attribution_method": item["attribution"],
                 "functions": functions, "reachable": True if path else False if index and functions else None,
                 "evidence": path, "severity": record.get("severity", "MEDIUM"),
                 "epss": record.get("epss"), "kev": record.get("kev"), "fixed_version": record.get("fixed"),
             })
     settings = {"mode": mode, "online": online, "feed_hash": evidence.digest(matches if online else feed),
                 "source_hash": source_hash, "recovery_hash": evidence.digest(recovered)}
+    settings["feed_scope"] = "recorded OSV matches" if online else (
+        "sample rules" if feed == default_feed() else "supplied offline rules")
+    if online:
+        settings["symbol_rules_hash"] = evidence.digest(feed)
     meta = evidence.metadata(raw if raw is not None else recovered, settings, target,
                              recovered.get("acquired_at"), mode == "capture")
     findings = evidence.finalize(rows, meta)
+    for finding in findings:
+        if finding["executed"]:
+            priority = "Fix before deployment"
+            reason = "Observed a call to an advisory-listed function"
+        elif finding["risk"] >= 70 or finding.get("kev"):
+            priority = "Review before deployment"
+            reason = "Known exploitation flag" if finding.get("kev") else "Runtime score at least 70"
+        else:
+            priority = "Review applicability"
+            reason = "No observed advisory call and score below 70"
+        finding.update(priority=priority, priority_reason=reason)
+    findings.sort(key=lambda f: (not f["executed"], f["priority"] == "Review applicability", -f["risk"]))
     return inventory, findings, {
         **meta, "skipped_versions": skipped, "matched_rules": matches,
-        "feed_scope": "recorded online matches" if online else "supplied offline rules",
+        "feed_scope": settings["feed_scope"],
         "attribution": "supplied" if target and meta["timestamp"] else "missing",
         "coverage": "partial" if skipped or not matches else "submitted versions only",
     }
@@ -175,7 +202,7 @@ def extract_source(data: bytes, filename: str) -> str:
 
 
 def analyze_bytes(data: bytes, feed: dict, filename: str = "", online: bool = False,
-                  source: bytes | None = None, source_name: str = "", runner=run_parser, *, snapshot=None) -> dict:
+                  source: bytes | None = None, source_name: str = "", runner=run_parser, *, snapshot=None, build=None) -> dict:
     """Return inventory, findings and evidence for an uploaded artifact (+ optional source)."""
     src_dir = None
     try:
@@ -189,6 +216,8 @@ def analyze_bytes(data: bytes, feed: dict, filename: str = "", online: bool = Fa
             parsed = None
 
         if isinstance(parsed, list) and parsed and all(isinstance(x, dict) and "cve" in x for x in parsed):
+            if build is not None:
+                raise ValueError("Comparison requires a runtime capture")
             return {"mode": "report", "inventory": [], "findings": [], "imported_claims": parsed, "recovered": None,
                     "metadata": evidence.metadata(data, {"mode": "unverified import"}), "verified": False}
         if isinstance(parsed, dict) and parsed.keys() & {"distributions", "python_top_level", "shared_objects", "versions"}:
@@ -218,7 +247,11 @@ def analyze_bytes(data: bytes, feed: dict, filename: str = "", online: bool = Fa
         target = meta["target"]
         subject = f"{target['system']}/{target['process']}@{target['pid']}" if target["pid"] else "unattributed"
         graph = build_graph(findings, app=subject)
-        return {"mode": mode, "inventory": inventory, "graph": graph, "metadata": meta, "findings": findings, "recovered": rec,
+        comparison = None
+        if build is not None:
+            from .drift import compare
+            comparison = compare(build, inventory)
+        return {"mode": mode, "comparison": comparison, "inventory": inventory, "graph": graph, "metadata": meta, "findings": findings, "recovered": rec,
                 "reachability": src_dir is not None, "online": online}
     finally:
         if src_dir:

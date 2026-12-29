@@ -24,7 +24,7 @@ This runs a separate application process, the installed Flask test client, SQLit
 `POST /v1/analyze` and the owner-scoped `GET /v1/reports/<id>` return the same inventory. Each component has a stable `ref`. Findings join by `component_ref`. The history endpoint counts components separately from findings. Reports saved before inventory support retain their original payloads. To generate their SBOM, analyze the original capture again. A list of findings alone cannot establish inventory.
 
 - A distribution carries the supplied version when available. Python package names that differ only in case or separator spelling share one identity. Conflicting versions for that identity fail analysis.
-- The analyzer uses submitted import mappings, with a name-based fallback. Ambiguous or unmapped imports stay separate as modules, which may include standard library or workload code. Native mappings stay separate as shared objects. These observations do not establish package ownership.
+- New snapshots require file ownership evidence. Legacy snapshots use supplied aliases or a labelled name inference. Ambiguous or unmapped imports stay separate as modules, which may include standard library or workload code. Native mappings stay separate as shared objects. These observations do not establish package ownership.
 - `installed` requires an installation inventory. `loaded` describes snapshot imports or mapped libraries. `executed` records a traced call in a module, which may have left memory before capture. Null indicates missing evidence. Execution of a particular vulnerable function needs its own trace match.
 - `matched` and `no_match` apply only to the selected advisory feed. `unchecked` includes unversioned items, versions unsupported by the offline matcher, unresolved imports and native libraries. Empty findings do not establish safety.
 
@@ -40,7 +40,7 @@ The dashboard technical CSV includes a row per advisory or one row with blank ad
 
 ## Use a real workload
 
-In an authorized Python workload with the agent package installed, call the following after normal initialization. Pass a callable to snapshot only when running that callable once is intentional. Profiling requires the reachability package.
+In an authorized Python workload with the agent package installed, call the following after normal initialization. Pass a callable to snapshot only when running that callable once is intentional. The collector uses the Python standard library. See the [script workflow](../README.md#capture-your-first-run) to run without installing Sentinel in the target.
 
 ~~~python
 import json
@@ -56,9 +56,9 @@ Retain the original file under access control. Record its SHA-256 independently.
 python -m sentinel_control.replay workload.json --source app.zip --verify investigation.json
 ~~~
 
-Omit --source if no archive was submitted. For a local report use --out instead of --verify. Pass the same --feed JSON on generation and verification for custom offline rules. Bundled rules demonstrate four packages. Online replay checks saved matches rather than requerying a changing service. It does not authenticate the original feed.
+Pass `--build build.cdx.json` for the exact build used at analysis. Omit --source if no archive was submitted. For a local report use --out instead of --verify. Pass the same --feed JSON on generation and verification for custom offline rules. Bundled rules demonstrate four packages. Online replay checks saved matches rather than requerying a changing service. It does not authenticate the original feed.
 
-A matching digest establishes consistency with the supplied inputs. It does not authenticate the process, prove complete coverage or establish exploitation. Missing identity, timestamp or version coverage prevents verification. Raw maps, dumps and unbound module lists support exploratory analysis only. Avoid sharing real snapshots publicly.
+A matching digest establishes consistency with the supplied inputs. It does not authenticate the process, prove complete coverage or establish exploitation. Strict report replay rejects missing identity, timestamp or partial coverage. The bundle command `sentinel verify` accepts partial coverage, labels it and verifies consistency only. Raw maps, dumps and unbound module lists support exploratory analysis only. Avoid sharing real snapshots publicly.
 
 ## Negative checks
 

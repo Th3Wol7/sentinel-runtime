@@ -6,7 +6,7 @@ import {
 } from "@fluentui/react-components";
 import { ShieldTask20Regular, Open16Regular } from "@fluentui/react-icons";
 import {
-  Finding, urgency, urgencyLevel, activityLabel, reachLabel, reachSentence,
+  Finding, byPriority, urgency, urgencyLevel, activityLabel, reachLabel, reachSentence,
   affectedArea, componentOf, riskFactors,
 } from "../data";
 
@@ -62,14 +62,14 @@ export function Vulnerabilities({ findings, active, onActivate }: {
   findings: Finding[]; active: string | null; onActivate: (cve: string | null) => void;
 }) {
   const styles = useStyles();
-  const sorted = useMemo(() => [...findings].sort((a, b) => b.risk - a.risk), [findings]);
-  const [facet, setFacet] = useState({ kev: false, reach: false, loaded: false });
+  const sorted = useMemo(() => [...findings].sort(byPriority), [findings]);
+  const [facet, setFacet] = useState({ called: false, kev: false, reach: false, loaded: false });
   const visible = useMemo(() => sorted.filter((f) =>
-    (!facet.kev || f.kev) && (!facet.reach || f.reachable === true) && (!facet.loaded || f.loaded)
+    (!facet.called || f.observed_calls?.length) && (!facet.kev || f.kev) && (!facet.reach || f.reachable === true) && (!facet.loaded || f.loaded)
   ), [sorted, facet]);
   const [selCve, setSelCve] = useState<string | null>(active);
   useEffect(() => { if (active) setSelCve(active); }, [active]);
-  const selected = sorted.find((f) => f.cve === selCve) ?? visible[0] ?? sorted[0] ?? null;
+  const selected = visible.find((f) => f.cve === selCve) ?? visible[0] ?? null;
   const select = (cve: string) => { setSelCve(cve); onActivate(cve); };
 
   if (findings.length === 0) {
@@ -81,7 +81,8 @@ export function Vulnerabilities({ findings, active, onActivate }: {
   return (
     <div>
       <div className={styles.toolbar}>
-        <Caption1 className={styles.dim}>Prioritise by</Caption1>
+        <Caption1 className={styles.dim}>Filter by</Caption1>
+        <ToggleButton size="small" checked={facet.called} onClick={() => setFacet(s => ({ ...s, called: !s.called }))}>Call observed</ToggleButton>
         <ToggleButton size="small" checked={facet.kev} onClick={() => setFacet((s) => ({ ...s, kev: !s.kev }))}>Known-exploited</ToggleButton>
         <ToggleButton size="small" checked={facet.reach} onClick={() => setFacet((s) => ({ ...s, reach: !s.reach }))}>Reachable</ToggleButton>
         <ToggleButton size="small" checked={facet.loaded} onClick={() => setFacet((s) => ({ ...s, loaded: !s.loaded }))}>Loaded</ToggleButton>
@@ -89,7 +90,7 @@ export function Vulnerabilities({ findings, active, onActivate }: {
 
       <div className={mergeClasses(styles.split)}>
         <div className={styles.list} role="listbox" aria-label="Findings">
-          <div className={styles.listHead}><Caption1 className={styles.dim}>{visible.length} of {findings.length} shown · {reachableN} reachable · ranked by runtime risk</Caption1></div>
+          <div className={styles.listHead}><Caption1 className={styles.dim}>{visible.length} of {findings.length} shown · {reachableN} reachable · ranked by deployment priority and risk</Caption1></div>
           {visible.length === 0 && <div style={{ padding: tokens.spacingVerticalL }}><Caption1 className={styles.dim}>No findings match these filters.</Caption1></div>}
           {visible.map((f) => (
             <button key={f.cve + f.distribution} role="option" aria-selected={selected?.cve === f.cve}
@@ -98,11 +99,11 @@ export function Vulnerabilities({ findings, active, onActivate }: {
               <span className={styles.rowRisk} style={{ color: LEVEL_COLOR[urgencyLevel(f.risk)] }}>{f.risk}</span>
               <div className={styles.rowGrow}>
                 <Text weight="semibold" className={styles.truncate} style={{ display: "block" }}>{f.distribution} <Caption1 className={styles.dim}>{f.version}</Caption1></Text>
-                <Caption1 className={styles.dim}>{activityLabel(f)} · {reachLabel(f)}</Caption1>
+                <Caption1 className={styles.dim}>{f.priority ?? activityLabel(f)} / {reachLabel(f)}</Caption1>
               </div>
               <div className={styles.rowMeta}>
                 {f.kev && <Badge appearance="filled" color="danger" title="Known exploited">KEV</Badge>}
-                <span className={styles.epss}>{Math.round((f.epss ?? 0) * 100)}%</span>
+                <span className={styles.epss}>{f.epss == null ? "Unknown" : Math.round(f.epss * 100) + "%"}</span>
               </div>
             </button>
           ))}
@@ -132,6 +133,12 @@ function detail(f: Finding, styles: ReturnType<typeof useStyles>) {
           <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{JSON.stringify(f.provenance, null, 2)}</pre>
         </details>
       )}
+      {f.priority && <div className={styles.section}>
+        <Subtitle2 block>{f.priority}</Subtitle2>
+        <Body1 block>{f.priority_reason}</Body1>
+        {f.observed_calls?.map(fn => <div className={styles.evidence} key={fn}>{fn}</div>)}
+        <Caption1 block>Package attribution: {f.attribution_method?.replaceAll("_", " ") ?? "unknown"}</Caption1>
+      </div>}
       <Field className={styles.section} label={<InfoLabel info="0-100. The sum of the factors below, clamped to the range.">Runtime risk</InfoLabel>} hint={`${urgency(f.risk)} - ${f.risk} of 100`}>
         <ProgressBar value={f.risk / 100} thickness="large" color={f.risk >= 70 ? "error" : f.risk >= 40 ? "warning" : "success"} />
       </Field>
@@ -150,7 +157,7 @@ function detail(f: Finding, styles: ReturnType<typeof useStyles>) {
       <div className={styles.section}>
         <Subtitle2 block>Reachability</Subtitle2>
         <Body1 block>{reachSentence(f)}</Body1>
-        {f.evidence && f.evidence.length > 0 && (
+        {!f.observed_calls?.length && f.evidence && f.evidence.length > 0 && (
           <div style={{ marginTop: tokens.spacingVerticalS }}>
             <Caption1 className={styles.dim}>Call path to the affected code</Caption1>
             {f.evidence.map((e, i) => <div key={i} className={styles.evidence}>{i + 1}. {e}</div>)}
@@ -169,9 +176,9 @@ function detail(f: Finding, styles: ReturnType<typeof useStyles>) {
       <div className={styles.section}>
         <dl className={styles.kv}>
           <dt><InfoLabel info="Exploitation likelihood in the wild within 30 days (EPSS).">Exploit likelihood</InfoLabel></dt>
-          <dd>{Math.round((f.epss ?? 0) * 100)}%</dd>
+          <dd>{f.epss == null ? "Unknown" : Math.round(f.epss * 100) + "%"}</dd>
           <dt><InfoLabel info="On CISA's Known Exploited Vulnerabilities list - observed in real attacks.">Known exploited</InfoLabel></dt>
-          <dd>{f.kev ? <Badge appearance="filled" color="danger">Yes - act now</Badge> : <span className={styles.dim}>Not listed</span>}</dd>
+          <dd>{f.kev ? <Badge appearance="filled" color="danger">Yes - act now</Badge> : <span className={styles.dim}>{f.kev === false ? "Not listed" : "Unknown"}</span>}</dd>
           {f.maturity && (<><dt>Exploit maturity</dt><dd>{f.maturity}</dd></>)}
           <dt><InfoLabel info="First release that is no longer affected.">Fixed in</InfoLabel></dt>
           <dd>{f.fixed_version ? <Badge appearance="tint" color="success" icon={<ShieldTask20Regular />}>Upgrade to {f.fixed_version}</Badge> : <span className={styles.dim}>No fix recorded</span>}</dd>
@@ -179,7 +186,7 @@ function detail(f: Finding, styles: ReturnType<typeof useStyles>) {
       </div>
 
       <Button className={styles.section} as="a" appearance="subtle" icon={<Open16Regular />}
-        href={`https://nvd.nist.gov/vuln/detail/${encodeURIComponent(f.cve)}`} target="_blank" rel="noreferrer">
+        href={`https://osv.dev/vulnerability/${encodeURIComponent(f.cve)}`} target="_blank" rel="noreferrer">
         Open advisory record
       </Button>
     </>

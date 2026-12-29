@@ -56,6 +56,12 @@ def _cmd_scan(args) -> int:
         for name in imports:
             aliases.setdefault(name, []).append(dist)
     classified = recover.classify(data["versions"], data["python_top_level"], aliases)
+    if "module_files" in data:
+        loaded = set(data["python_top_level"])
+        for item in classified:
+            names = data["imports_by_distribution"].get(item["distribution"], [])
+            item["status"] = "LOADED" if loaded.intersection(names) else "NOT_LOADED"
+            item["import_names"] = names
     feed = None if args.online else vulns.load_feed(args.feed)
     report = vulns.correlate(classified, feed, online=args.online)
     from . import evidence
@@ -65,11 +71,12 @@ def _cmd_scan(args) -> int:
     executed = set(data.get("executed", []))
     for item in report:
         for v in item["vulnerabilities"]:
-            hit = next((name for name in sorted(v.get("functions", [])) if name in executed), None)
+            hit = next((name for name in sorted(v.get("functions", [])) if name in executed
+                        and name.split(".")[0] in item["import_names"]), None)
             v.update(reachable=True if hit else None, evidence=[hit] if hit else None,
                      executed=True if hit else None, context=data.get("context", {}),
                      distribution=item["distribution"], version=item["version"], cve=v["id"],
-                     installed=True, loaded=bool(hit) or item["status"] == "LOADED", severity=v.get("severity", "MEDIUM"))
+                     installed=True, loaded=item["status"] == "LOADED", severity=v.get("severity", "MEDIUM"))
             evidence.finalize([v], meta)
         item["max_risk"] = max((v["risk"] for v in item["vulnerabilities"]), default=0)
     report.sort(key=lambda item: (-item["max_risk"], item["distribution"]))

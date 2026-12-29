@@ -17,6 +17,7 @@ with tempfile.TemporaryDirectory() as folder:
     info = root / "pyyaml-5.3.dist-info"
     info.mkdir()
     (info / "METADATA").write_text("Name: pyyaml\nVersion: 5.3\n")
+    (info / "RECORD").write_text("yaml.py,,\n")
     (info / "top_level.txt").write_text("yaml\n")
     (root / "yaml.py").write_text("def load(x): return x")
     (root / "orders.py").write_text(

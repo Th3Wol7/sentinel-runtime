@@ -38,6 +38,9 @@ export type Recovered = {
 
 export type Component = {
   ref: string;
+  attribution?: string;
+  files?: Record<string, { file: string; sha256: string; hash_checked: boolean }[]>;
+  dynamic_imports?: string[];
   kind: "distribution" | "module" | "shared_object";
   name: string;
   version: string | null;
@@ -48,7 +51,38 @@ export type Component = {
   trace_evidence: string[];
   correlation: "unchecked" | "no_match" | "matched";
 };
-export type Analysis = { inventory: Component[]; findings: Finding[]; recovered: Recovered };
+export type Comparison = {
+  build_hash: string;
+  skipped: string[];
+  files_skipped: number;
+  components: {
+    name: string;
+    status: "matched" | "build_only" | "runtime_only" | "version_changed" | "uncertain";
+    build_versions: string[];
+    runtime_version: string | null;
+    component_ref: string | null;
+  }[];
+};
+export type Analysis = {
+  inventory: Component[];
+  findings: Finding[];
+  recovered: Recovered;
+  comparison?: Comparison | null;
+  metadata?: { feed_scope?: string; coverage?: string; attribution?: string };
+};
+
+export function unobserved(c: Component) {
+  return !!c.installed && !c.loaded && !c.executed && !c.dynamic_imports?.length;
+}
+
+export function preDeploy(f: Finding) {
+  return f.priority ? f.priority !== "Review applicability" : f.risk >= 70;
+}
+
+export function byPriority(a: Finding, b: Finding) {
+  return Number(!!b.observed_calls?.length) - Number(!!a.observed_calls?.length)
+    || Number(preDeploy(b)) - Number(preDeploy(a)) || b.risk - a.risk;
+}
 export type OnAnalysis = (result: Analysis & { id: string }, source: string) => void;
 
 export function inventoryRows({ inventory, findings }: Analysis) {
@@ -64,6 +98,10 @@ export function inventoryRows({ inventory, findings }: Analysis) {
 
 export type Finding = {
   component_ref?: string;
+  observed_calls?: string[];
+  attribution_method?: string;
+  priority?: string;
+  priority_reason?: string;
   assessment?: string;
   finding_id?: string;
   executed?: boolean | null;
@@ -107,16 +145,18 @@ export function urgencyLevel(risk: number): "critical" | "severe" | "elevated" |
 }
 
 export function activityLabel(f: Finding): string {
-  return f.loaded ? "Active in memory" : "Load unconfirmed";
+  return f.loaded ? "Loaded" : "Load unconfirmed";
 }
 
 export function reachLabel(f: Finding): string {
-  if (f.reachable === true) return "Reachable";
-  if (f.reachable === false) return "Not reached";
+  if (f.observed_calls?.length) return "Call observed";
+  if (f.reachable === true) return "Path found";
+  if (f.reachable === false) return "No path found";
   return "Not assessed";
 }
 
 export function reachSentence(f: Finding): string {
+  if (f.observed_calls?.length) return "The trace includes a listed function. Exploitability remains unverified.";
   if (f.reachable === true) return "A path was identified. Check the method for execution evidence.";
   if (f.reachable === false) return "No static path found. Execution remains possible.";
   return "Whether the affected code can run has not been assessed.";
@@ -159,9 +199,9 @@ export function riskFactors(f: Finding): RiskFactor[] {
   const base = SEVERITY_BASE[(f.severity || "MEDIUM").toUpperCase()] ?? 10;
   out.push({ label: `${severityWord(f.severity)} severity`, points: base, hint: "Baseline from the vulnerability's published severity." });
   out.push({
-    label: f.loaded ? "Loaded into memory" : "Not loaded at runtime",
+    label: f.loaded ? "Loaded into memory" : "Load unconfirmed",
     points: f.loaded ? 30 : 0,
-    hint: "A dependency actually resident in the process is real attack surface; one that is only installed is not.",
+    hint: "A load observation adds weight. Missing evidence leaves activity uncertain.",
   });
   const epss = f.epss ?? 0;
   out.push({

@@ -47,6 +47,10 @@ Thumbs.db
 .playwright-mcp/
 
 # --- Local analysis artifacts ---
+/sentinel-run/
+/.benchmark/
+/.tools/
+/.workload/
 *.snapshot.json
 snapshot*.json
 shot-*.png

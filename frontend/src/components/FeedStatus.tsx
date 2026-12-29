@@ -31,7 +31,7 @@ export function FeedStatus() {
     return (
       <div className={styles.row}>
         <Caption1 className={styles.dim}>
-          Vuln feeds: {offline ? "offline - using the bundled feed" : "checking…"}
+          Vuln feeds: {offline ? "status unavailable" : "checking…"}
         </Caption1>
       </div>
     );
@@ -39,9 +39,9 @@ export function FeedStatus() {
 
   return (
     <div className={styles.row}>
-      <Caption1 className={styles.dim}>Live vuln feeds:</Caption1>
+      <Caption1 className={styles.dim}>Network reachability only:</Caption1>
       {LABELS.map(([key, label]) => (
-        <Tooltip key={key} relationship="label" content={`${label} is ${feeds[key] ? "reachable" : "unreachable (bundled feed used)"}`}>
+        <Tooltip key={key} relationship="label" content={`${label} is ${feeds[key] ? "reachable" : "unreachable"}`}>
           <span className={styles.feed}>
             <span className={styles.dot} style={{ backgroundColor: feeds[key] ? tokens.colorPaletteGreenBackground3 : tokens.colorNeutralForeground4 }} />
             <Caption1 className={styles.dim}>{label}</Caption1>

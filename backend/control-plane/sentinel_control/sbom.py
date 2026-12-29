@@ -22,8 +22,15 @@ def export(report):
     bom = {"bomFormat": "CycloneDX", "specVersion": "1.6", "version": 1,
            "metadata": {"properties": properties({
                "evidence_hash": meta["evidence_hash"], "configuration_hash": meta["configuration_hash"],
-               "engine_version": meta["engine_version"], "acquired_at": meta["timestamp"], **{key: meta["target"][key] for key in ("system", "process", "pid")}})},
+               "engine_version": meta["engine_version"], "acquired_at": meta["timestamp"],
+               "feed_scope": meta.get("feed_scope"), "feed_hash": meta["configuration"]["feed_hash"],
+               **{key: meta["target"][key] for key in ("system", "process", "pid")}})},
            "components": []}
+    changes = {}
+    if report.get("comparison"):
+        comparison = report["comparison"]
+        bom["metadata"]["properties"].extend(properties({"build_hash": comparison["build_hash"]}))
+        changes = {c["component_ref"]: c["status"] for c in comparison["components"]}
     refs = set()
     for row in inventory:
         ref = row["ref"]
@@ -33,6 +40,9 @@ def export(report):
         name = row["name"]
         item = {"type": "library", "bom-ref": ref, "name": name,
                 "properties": properties({k: row[k] for k in ("kind", "correlation", "installed", "loaded", "executed")})}
+        item["properties"].extend(properties({"attribution": row.get("attribution"), "comparison": changes.get(ref)}))
+        for module in row.get("dynamic_imports", []):
+            item["properties"].extend(properties({"dynamic_import": module}))
         for module in row["load_evidence"]:
             item["properties"].extend(properties({"module": module}))
         for module in row["trace_evidence"]:

@@ -5,7 +5,7 @@ import {
   Table, TableHeader, TableRow, TableHeaderCell, TableBody, TableCell,
 } from "@fluentui/react-components";
 import { ScanType20Regular, ChevronRight16Regular, ChevronDown16Regular } from "@fluentui/react-icons";
-import { OnAnalysis, Analysis, inventoryRows, Anomaly, Assessment, Finding, HostContext, Recovered, urgency, urgencyLevel, severityWord } from "../data";
+import { OnAnalysis, Analysis, unobserved, inventoryRows, Anomaly, Assessment, Finding, HostContext, Recovered, urgency, urgencyLevel, severityWord } from "../data";
 
 // Shared click-to-sort for the data grids. Fluent TableHeaderCell renders the
 // accessible sort button + aria-sort when given sortDirection.
@@ -199,18 +199,50 @@ export function MemoryForensics({ analysis, source, onFindings }: {
 // 2 ── Runtime SBOM ───────────────────────────────────────────────────
 export function RuntimeSBOM({ analysis, onOpenCve }: { analysis: Analysis; onOpenCve: (cve: string) => void }) {
   const styles = useStyles();
-  const [sort, setSort] = useState<Sort>({ col: "risk", dir: "desc" });
+  const [sort, setSort] = useState<Sort>({ col: "kind", dir: "desc" });
+  const [filter, setFilter] = useState("All");
   const [open, setOpen] = useState<Set<string>>(new Set());
   const toggle = (pkg: string) => setOpen((s) => { const n = new Set(s); n.has(pkg) ? n.delete(pkg) : n.add(pkg); return n; });
-
-  const rows = useMemo(() => sortRows(inventoryRows(analysis), sort, (r, c) =>
+  const rows = useMemo(() => sortRows(inventoryRows(analysis).map(row => ({
+    ...row, top: row.vulns.reduce<Finding | undefined>((best, f) => !best || best.risk < f.risk ? f : best, undefined),
+  })), sort, (r, c) => c === "kind" ? Number(r.kind === "distribution") :
     c === "component" ? r.name.toLowerCase() : c === "status" ? Number(r.loaded) :
-    c === "count" ? r.vulns.length : r.vulns[0]?.risk ?? -1), [analysis, sort]);
-
-  if (!rows.length) return <Body1>No inventory available. Analyze the original capture to recover components.</Body1>;
+    c === "count" ? r.vulns.length : r.top?.risk ?? -1), [analysis, sort]);
+  const groups: Record<string, typeof rows> = {
+    All: rows,
+    Packages: rows.filter(c => c.kind === "distribution"),
+    Loaded: rows.filter(c => c.loaded),
+    Traced: rows.filter(c => c.executed),
+    "Dynamic imports": rows.filter(c => c.dynamic_imports?.length),
+    "Installed without observed activity": rows.filter(unobserved),
+    Unresolved: rows.filter(c => c.attribution === "unresolved"),
+  };
+  const build = analysis.comparison;
+  const changes = build?.components.filter(c => c.status !== "matched") ?? [];
+  if (!rows.length && !build) return <Body1>No inventory available. Analyze the original capture to recover components.</Body1>;
   return (
     <div>
-      {heading(styles, `${rows.length} components · ${analysis.findings.length} findings. Expand a component for evidence and advisories.`)}
+      <Card className={styles.head}>
+        <Subtitle2>{rows.length} components / {analysis.findings.length} advisory matches</Subtitle2>
+        <Body1>Coverage: {analysis.metadata?.feed_scope ?? "unknown"}. Missing activity in this run cannot prove a package is unused.</Body1>
+        {build ? <details open={changes.length > 0}>
+          <summary style={{ cursor: "pointer" }}>Build comparison / {build.components.length - changes.length} matching PyPI packages / {changes.length} to review</summary>
+          <Caption1 block style={{ overflowWrap: "anywhere" }}>Build SHA-256 {build.build_hash}</Caption1>
+          <Caption1 block>Excluded {build.files_skipped} files and {build.skipped.length} other components. Build-only means absent from the capture inventory.</Caption1>
+          {changes.length > 0 && <Table aria-label="Build differences">
+            <TableHeader><TableRow>{["Distribution", "Build", "Runtime", "Result"].map(label =>
+              <TableHeaderCell key={label}>{label}</TableHeaderCell>)}</TableRow></TableHeader>
+            <TableBody>{changes.map(c => <TableRow key={c.name}>
+              <TableCell>{c.name}</TableCell><TableCell>{c.build_versions.join(", ") || "Unknown"}</TableCell>
+              <TableCell>{c.runtime_version ?? "Unknown"}</TableCell><TableCell>{c.status.replace("_", " ")}</TableCell>
+            </TableRow>)}</TableBody>
+          </Table>}
+        </details> : <Caption1>No build comparison. Include CycloneDX JSON when analyzing a capture.</Caption1>}
+        <div className={styles.chips}>{Object.entries(groups).map(([name, items]) =>
+          <Button size="small" key={name} aria-pressed={filter === name} appearance={filter === name ? "primary" : "secondary"}
+            onClick={() => setFilter(name)}>{name} ({items.length})</Button>)}</div>
+        <Caption1>{groups[filter].length ? "Expand a component for attribution, trace evidence and advisories." : "No components match this filter."}</Caption1>
+      </Card>
       <Table sortable>
         <TableHeader><TableRow>
           <SortHeader label="Component" col="component" sort={sort} setSort={setSort} />
@@ -219,7 +251,7 @@ export function RuntimeSBOM({ analysis, onOpenCve }: { analysis: Analysis; onOpe
           <SortHeader label="Top risk" col="risk" sort={sort} setSort={setSort} />
         </TableRow></TableHeader>
         <TableBody>
-          {rows.map((e) => {
+          {groups[filter].map((e) => {
             const isOpen = open.has(e.ref);
             return (
               <TableRow key={e.ref}>
@@ -230,7 +262,13 @@ export function RuntimeSBOM({ analysis, onOpenCve }: { analysis: Analysis; onOpe
                     <Text weight="semibold">{e.name}</Text> <Caption1 className={styles.dim}>{e.version ?? "Version unknown"} · {e.kind.replace("_", " ")}</Caption1>
                   </div>
                   {isOpen && (
-                    <div className={styles.sub}>
+                    <div className={styles.sub} style={{ overflowWrap: "anywhere" }}>
+                      <Caption1 block>Attribution: {e.attribution?.replaceAll("_", " ") ?? "unknown"}</Caption1>
+                      {e.dynamic_imports?.length ? <Caption1 block>import_module: {e.dynamic_imports.join(", ")}</Caption1> : null}
+                      {Object.entries(e.files ?? {}).map(([name, records]) => <details key={name}>
+                        <summary>{name} / {records.length} files</summary>
+                        {records.map(r => <Caption1 block key={r.file}>{r.file} / {r.hash_checked ? "RECORD hash matched" : "RECORD hash unchecked"} / SHA-256 {r.sha256}</Caption1>)}
+                      </details>)}
                       <Caption1 block>{e.load_evidence.join(", ") || (e.loaded ? "Native mapping" : "No snapshot load evidence")}</Caption1>
                       {e.executed && <Caption1 block>Traced in {e.trace_evidence.join(", ")}</Caption1>}
                       {e.vulns.map((v) => (
@@ -243,9 +281,9 @@ export function RuntimeSBOM({ analysis, onOpenCve }: { analysis: Analysis; onOpe
                     </div>
                   )}
                 </TableCell>
-                <TableCell><Badge appearance="tint" color={e.loaded ? "success" : "informative"}>{e.executed ? (e.loaded ? "Loaded + executed" : "Executed") : e.loaded ? "Loaded" : e.installed ? "Installed" : "Load unconfirmed"}</Badge></TableCell>
+                <TableCell><Badge appearance="tint" color={e.loaded ? "success" : "informative"}>{e.executed ? (e.loaded ? "Loaded + executed" : "Executed") : e.loaded ? "Loaded" : e.installed ? "Installed" : "Load unconfirmed"}</Badge>{!!e.dynamic_imports?.length && <Badge appearance="outline">Dynamic</Badge>}</TableCell>
                 <TableCell>{e.correlation === "unchecked" ? "Unchecked" : e.vulns.length || "No match"}</TableCell>
-                <TableCell>{e.vulns.length ? urgencyBadge(e.vulns[0]) : "—"}</TableCell>
+                <TableCell>{e.top ? urgencyBadge(e.top) : "—"}</TableCell>
               </TableRow>
             );
           })}
@@ -259,13 +297,14 @@ export function RuntimeSBOM({ analysis, onOpenCve }: { analysis: Analysis; onOpe
 export function Reachability({ findings, onOpenCve }: { findings: Finding[]; onOpenCve: (cve: string) => void }) {
   const styles = useStyles();
   const buckets: [string, string, Finding[]][] = [
-    ["Reachable", "A path exists from an entry point to the vulnerable code - fix first.", findings.filter((f) => f.reachable === true)],
-    ["Not reached", "No static path found. Runtime execution remains possible.", findings.filter((f) => f.reachable === false)],
-    ["Not assessed", "Reachability unknown. Add the app source when analyzing to resolve it.", findings.filter((f) => f.reachable == null)],
+    ["Call observed", "A listed symbol appeared in the trace.", findings.filter(f => f.observed_calls?.length)],
+    ["Path found", "Check the detection method for supporting evidence.", findings.filter(f => f.reachable === true && !f.observed_calls?.length)],
+    ["No path found", "No static path found. Runtime execution remains possible.", findings.filter((f) => f.reachable === false)],
+    ["Not assessed", "No path assessment. Static analysis requires application source and a mapped symbol.", findings.filter((f) => f.reachable == null)],
   ];
   return (
     <div>
-      {heading(styles, "Whether each vulnerability's code is actually reachable - via the static call graph and runtime traces. This is the false positive the platform removes.")}
+      {heading(styles, "Review observed calls separately from possible static paths.")}
       {buckets.map(([title, blurb, items]) => (
         <Card key={title} className={styles.bucket}>
           <CardHeader header={<Subtitle2>{title} ({items.length})</Subtitle2>} description={<Caption1 className={styles.dim}>{blurb}</Caption1>} />
@@ -335,7 +374,7 @@ export function ExploitPrediction({ findings, onOpenCve }: { findings: Finding[]
       : f.risk), [findings, sort]);
   return (
     <div>
-      {heading(styles, "What is actually being weaponised - EPSS likelihood plus the CISA KEV catalog - so you prioritise by real-world exploitation, not just severity.")}
+      {heading(styles, "EPSS and CISA KEV values appear only when supplied by the feed.")}
       <Table sortable>
         <TableHeader><TableRow>
           <SortHeader label="Component" col="component" sort={sort} setSort={setSort} />
@@ -348,7 +387,7 @@ export function ExploitPrediction({ findings, onOpenCve }: { findings: Finding[]
           {rows.map((f) => (
             <TableRow key={f.cve + f.distribution} className={styles.row} onClick={() => onOpenCve(f.cve)}>
               <TableCell><Text weight="semibold">{f.distribution}</Text> <Caption1 className={styles.dim}>{f.cve}</Caption1></TableCell>
-              <TableCell>{f.kev ? <Badge appearance="filled" color="danger">KEV - act now</Badge> : <Caption1 className={styles.dim}>Not listed</Caption1>}</TableCell>
+              <TableCell>{f.kev ? <Badge appearance="filled" color="danger">KEV - act now</Badge> : <Caption1 className={styles.dim}>{f.kev === false ? "Not listed" : "Unknown"}</Caption1>}</TableCell>
               <TableCell><span className={styles.mono}>{f.epss == null ? "Unknown" : Math.round(f.epss * 100) + "%"}</span></TableCell>
               <TableCell>{severityWord(f.severity)}{f.maturity ? ` · ${f.maturity}` : ""}</TableCell>
               <TableCell>{urgencyBadge(f)}</TableCell>

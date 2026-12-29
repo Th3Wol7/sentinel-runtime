@@ -46,7 +46,8 @@ def measure(action):
 
 
 def run(root):
-    sys.path.insert(0, str(root))
+    # Exclude editable project metadata after importing the code under test.
+    sys.path[:] = [str(root)] + [path for path in sys.path if Path(path).parent != BACKEND]
     for module in [*PACKAGES.values(), "loose"]:
         (root / (module + ".py")).write_text("def ping(): return 1\n")
     for name, module in PACKAGES.items():

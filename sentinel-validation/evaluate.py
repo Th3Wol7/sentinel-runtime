@@ -26,11 +26,14 @@ def evaluate():
         info = Path(folder) / "pyyaml-5.3.dist-info"
         info.mkdir()
         (info / "METADATA").write_text("Name: pyyaml\nVersion: 5.3\n")
+        (info / "RECORD").write_text("yaml.py,,\n")
+        shutil.copyfile(apps / "python/orders.py", Path(folder) / "orders.py")
+        shutil.copyfile(apps / "python/yaml.py", Path(folder) / "yaml.py")
         (info / "top_level.txt").write_text("yaml\n")
         for component, package in [("agent", "sentinel_agent"), ("reachability", "sentinel_reach")]:
             shutil.copytree(ROOT.parent / "backend" / component / package, Path(folder) / package)
         env = dict(os.environ, PYTHONPATH=folder)
-        raw = subprocess.check_output([sys.executable, "-S", str(apps / "python/orders.py")], env=env)
+        raw = subprocess.check_output([sys.executable, "-S", str(Path(folder) / "orders.py")], env=env)
     assert json.loads(raw)["distributions"] == ["pyyaml"]
     feed = analyze.default_feed()
     result = analyze.analyze_bytes(raw, feed)

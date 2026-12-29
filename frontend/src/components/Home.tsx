@@ -3,10 +3,10 @@ import {
   Card, CardHeader, Button, Badge, Text, Subtitle2, Body1, Caption1, Divider, InfoLabel,
 } from "@fluentui/react-components";
 import {
-  ArrowRight16Regular, DocumentArrowUp20Regular, Server20Regular, Clock20Regular,
-  Open16Regular, ScanType20Regular, Cube20Regular,
+  ArrowRight16Regular, DocumentArrowUp20Regular, Server20Regular,
+  BoxMultiple20Regular, Open16Regular, ScanType20Regular, Cube20Regular,
 } from "@fluentui/react-icons";
-import { Finding, HostContext, OnAnalysis, Component, urgency, urgencyLevel } from "../data";
+import { Comparison, unobserved, byPriority, Finding, HostContext, OnAnalysis, Component, urgency, urgencyLevel } from "../data";
 import { loadConn } from "../api";
 import { FeedStatus } from "./FeedStatus";
 import { AnalyzeDialog } from "./AnalyzeDialog";
@@ -42,7 +42,8 @@ const useStyles = makeStyles({
   dim: { color: tokens.colorNeutralForeground3 },
 });
 
-export function Home({ context, inventory, findings, source, onNavigate, onOpenReport, onLoadSample, onOpenCve, onFindings }: {
+export function Home({ comparison, scope, context, inventory, findings, source, onNavigate, onOpenReport, onLoadSample, onOpenCve, onFindings }: {
+  comparison?: Comparison | null; scope?: string;
   context?: HostContext; inventory: Component[]; findings: Finding[]; source: string;
   onNavigate: (v: View) => void; onOpenReport: () => void; onLoadSample: () => void; onOpenCve: (cve: string) => void;
   onFindings: OnAnalysis;
@@ -50,28 +51,31 @@ export function Home({ context, inventory, findings, source, onNavigate, onOpenR
   const styles = useStyles();
   const conn = loadConn();
   const total = findings.length;
-  const loaded = inventory.filter((f) => f.loaded).length;
-  const reachable = findings.filter((f) => f.reachable === true).length;
-  const kev = findings.filter((f) => f.kev).length;
-  const actNow = findings.filter((f) => f.risk >= 70).length;
+  const packages = inventory.filter(c => c.kind === "distribution");
+  const changes = comparison?.components.filter(c => c.status !== "matched").length;
+  const called = new Set(findings.flatMap(f => f.observed_calls ?? [])).size;
   const ctx: HostContext = context ?? (findings.find((f) => f.context)?.context || {});
-  const top = [...findings].sort((a, b) => b.risk - a.risk).slice(0, 5);
+  const top = [...findings].sort(byPriority).slice(0, 5);
   const counts = LEVELS.map(([lvl]) => findings.filter((f) => urgencyLevel(f.risk) === lvl).length);
 
   return (
     <div>
       <div className={styles.hero}>
         <Body1 block className={styles.tagline}>
-          Runtime risk across the analyzed workload: what actually loaded, what is reachable, and what is being exploited now.
+          See what your application loaded, check build differences and review calls to affected functions.
         </Body1>
       </div>
 
       {/* Operational posture — severity distribution across all findings */}
       <Card className={styles.posture}>
         <div className={styles.postureHead}>
-          <Subtitle2>Operational posture</Subtitle2>
+          <Subtitle2>Runtime dependencies</Subtitle2>
           <Caption1 className={styles.dim}>{source} · {inventory.length} components · {total} findings</Caption1>
         </div>
+        <Body1>Advisory coverage: {scope ?? "unknown"}</Body1>
+        <Button style={{ alignSelf: "flex-start" }} onClick={() => onNavigate("sbom")}>
+          Inspect runtime SBOM {changes != null && (" / " + changes + " build differences to review")}
+        </Button>
         {total === 0 ? (
           <Caption1 className={styles.dim} style={{ display: "block", marginTop: tokens.spacingVerticalM }}>{inventory.length ? "No advisory matches. Check Runtime SBOM for unchecked components." : "Analyze a capture or open a report."}</Caption1>
         ) : (
@@ -97,7 +101,7 @@ export function Home({ context, inventory, findings, source, onNavigate, onOpenR
         {/* Left: counts + what to fix first */}
         <div>
           <div className={styles.statRow}>
-            {([["Findings", total], ["Act now", actNow], ["Known-exploited", kev], ["Reachable", reachable], ["Loaded components", loaded]] as [string, number][]).map(([l, n]) => (
+            {([["Packages", packages.length], ["Loaded packages", packages.filter(c => c.loaded).length], ["No activity seen", packages.filter(unobserved).length], ["Dynamic packages", packages.filter(c => c.dynamic_imports?.length).length], ["Affected functions called", called]] as [string, number][]).map(([l, n]) => (
               <Card key={l} className={styles.stat}>
                 <Caption1 className={styles.dim}>{l}</Caption1>
                 <div className={styles.statNum}>{n}</div>
@@ -106,7 +110,7 @@ export function Home({ context, inventory, findings, source, onNavigate, onOpenR
           </div>
 
           <Card>
-            <CardHeader header={<Subtitle2>Fix these first</Subtitle2>} description={<Caption1 className={styles.dim}>Ranked by exploitability now, not raw severity.</Caption1>} />
+            <CardHeader header={<Subtitle2>Deployment priorities</Subtitle2>} description={<Caption1 className={styles.dim}>Observed advisory calls first, then review priority and risk.</Caption1>} />
             <div style={{ marginTop: tokens.spacingVerticalS }}>
               {top.length === 0 && <Caption1 className={styles.dim}>Nothing to triage yet.</Caption1>}
               {top.map((f) => (
@@ -114,7 +118,7 @@ export function Home({ context, inventory, findings, source, onNavigate, onOpenR
                      onClick={() => onOpenCve(f.cve)} onKeyDown={(e) => e.key === "Enter" && onOpenCve(f.cve)}>
                   <div>
                     <Text weight="semibold">{f.distribution}</Text> <Caption1 className={styles.dim}>{f.cve}</Caption1>
-                    <div><Caption1 className={styles.dim}>{f.reachable === true ? "reachable" : f.loaded ? "loaded" : "load unknown"}{f.kev ? " · known exploited" : ""}</Caption1></div>
+                    <div><Caption1 className={styles.dim}>{f.priority ?? (f.loaded ? "loaded" : "load unknown")}{f.kev ? " · known exploited" : ""}</Caption1></div>
                   </div>
                   <Badge appearance={f.risk >= 90 ? "filled" : "outline"} color={f.risk >= 90 ? "danger" : f.risk >= 70 ? "important" : f.risk >= 40 ? "warning" : "informative"}>
                     {urgency(f.risk)} {f.risk}
@@ -166,8 +170,8 @@ export function Home({ context, inventory, findings, source, onNavigate, onOpenR
               <DocumentArrowUp20Regular className={styles.intakeIcon} />
               <div className={styles.grow}>
                 <Text weight="semibold">Open an analysis report</Text>
-                <Body1 block className={styles.dim}>Already have a findings file? Open it locally — no sign-in, works offline.</Body1>
-                <code className={styles.cli}>sentinel-orchestrate --source ./app --json &gt; findings.json</code>
+                <Body1 block className={styles.dim}>Run a trusted script with its own Python interpreter. Open sentinel-run/report.json here.</Body1>
+                <code className={styles.cli}>sentinel run --python .venv/bin/python app.py</code>
                 <Button size="small" onClick={onOpenReport} style={{ marginTop: tokens.spacingVerticalS }}>Open report…</Button>
                 <Button size="small" appearance="subtle" onClick={onLoadSample} style={{ marginTop: tokens.spacingVerticalS, marginLeft: tokens.spacingHorizontalS }}>Load sample</Button>
               </div>
@@ -177,17 +181,17 @@ export function Home({ context, inventory, findings, source, onNavigate, onOpenR
               <Server20Regular className={styles.intakeIcon} />
               <div className={styles.grow}>
                 <Text weight="semibold">Connect live agents</Text>
-                <Body1 block className={styles.dim}>Agents stream what each host has loaded, with container and host context.</Body1>
+                <Body1 block className={styles.dim}>Review reports from enrolled agents separately from application captures.</Body1>
                 <Button size="small" onClick={() => onNavigate("fleet")} style={{ marginTop: tokens.spacingVerticalS }}>Go to Fleet</Button>
               </div>
             </div>
 
             <div className={styles.intakeCard} style={{ borderBottom: "none" }}>
-              <Clock20Regular className={styles.intakeIcon} />
+              <BoxMultiple20Regular className={styles.intakeIcon} />
               <div className={styles.grow}>
-                <Text weight="semibold">Incident timeline</Text>
-                <Body1 block className={styles.dim}>Reconstructed events — library loads, injections, privilege escalations.</Body1>
-                <Button size="small" onClick={() => onNavigate("timeline")} style={{ marginTop: tokens.spacingVerticalS }}>Go to Timeline</Button>
+                <Text weight="semibold">Verify a local bundle</Text>
+                <Body1 block className={styles.dim}>Replay the capture and compare the CycloneDX export offline.</Body1>
+                <code className={styles.cli}>sentinel verify sentinel-run</code>
               </div>
             </div>
 

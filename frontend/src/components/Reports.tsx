@@ -4,7 +4,7 @@ import {
   Card, TabList, Tab, Button, Text, Subtitle2, Body1, Caption1, Badge,
 } from "@fluentui/react-components";
 import { ArrowDownload16Regular } from "@fluentui/react-icons";
-import { Analysis, inventoryRows, Finding, urgency, reachLabel, severityWord } from "../data";
+import { Analysis, preDeploy, inventoryRows, Finding, urgency, reachLabel, severityWord } from "../data";
 
 const useStyles = makeStyles({
   head: { display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: tokens.spacingHorizontalM },
@@ -19,21 +19,22 @@ function download(name: string, text: string, mime: string) {
   const a = document.createElement("a"); a.href = url; a.download = name; a.click(); URL.revokeObjectURL(url);
 }
 
-function executiveText({ findings: f, inventory }: Analysis, source: string): string {
+function executiveText({ findings: f, inventory, metadata }: Analysis, source: string): string {
   const loaded = f.filter((x) => x.loaded).length;
   const reach = f.filter((x) => x.reachable === true).length;
-  const act = f.filter((x) => x.risk >= 70);
+  const act = f.filter(preDeploy);
   const kev = f.filter((x) => x.kev).length;
   const lines = [
     `Sentinel Runtime - Executive Summary`,
     `Source: ${source}`,
+    `Advisory coverage: ${metadata?.feed_scope ?? "unknown"}`,
     ``,
     `${inventory.length} components, ${inventory.filter(x => x.loaded).length} loaded, ${inventory.filter(x => x.correlation === "unchecked").length} unchecked.`,
     `${f.length} advisory matches, ${loaded} in loaded components, ${reach} with reachability evidence.`,
-    `${kev} are known to be exploited in the wild.`,
+    `${kev} have a supplied known-exploitation flag.`,
     ``,
-    `${act.length} require prompt attention (runtime risk 70+):`,
-    ...act.map((x) => `  • ${x.distribution} ${x.version} - ${x.cve} - ${urgency(x.risk)} (${x.risk})${x.fixed_version ? `, fix: upgrade to ${x.fixed_version}` : ""}`),
+    `${act.length} require attention before deployment:`,
+    ...act.map((x) => `  • ${x.distribution} ${x.version} - ${x.cve} - ${urgency(x.risk)} (${x.risk}) ${x.priority ?? ""} ${x.observed_calls?.join(", ") ?? ""}${x.fixed_version ? `, fix: upgrade to ${x.fixed_version}` : ""}`),
     ``,
     "No match does not establish safety. Check version and feed coverage.",
     "",
@@ -44,32 +45,39 @@ function executiveText({ findings: f, inventory }: Analysis, source: string): st
 }
 
 function technicalRows(analysis: Analysis): string {
-  const header = "component,version,kind,ref,installed,loaded,executed,correlation,cve,severity,reachable,epss,kev,risk,fixed";
+  const header = "component,version,kind,ref,installed,loaded,executed,correlation,cve,severity,reachable,epss,kev,risk,fixed,priority,reason,observed_calls,attribution,dynamic_imports,build_status,build_versions";
   function cell(value: unknown) {
     const text = String(value ?? "");
     const safe = /^\s*[=+@-]/.test(text) ? "'" + text : text;
     return '"' + safe.replace(/"/g, '""') + '"';
   }
   const rows = [header];
-  function append(component: unknown[], f?: Finding) {
-    rows.push([...component, f?.cve, f?.severity, f?.reachable, f?.epss, f?.kev, f?.risk, f?.fixed_version].map(cell).join(","));
+  const changes = new Map(analysis.comparison?.components.map(c => [c.component_ref, c]));
+  function append(component: unknown[], f?: Finding, evidence: unknown[] = []) {
+    rows.push([...component, f?.cve, f?.severity, f?.reachable, f?.epss, f?.kev, f?.risk, f?.fixed_version, f?.priority, f?.priority_reason, f?.observed_calls?.join(" "), ...evidence].map(cell).join(","));
   }
   for (const c of inventoryRows(analysis)) {
     const fields = [c.name, c.version, c.kind, c.ref, c.installed, c.loaded, c.executed, c.correlation];
-    if (!c.vulns.length) append(fields);
-    for (const f of c.vulns) append(fields, f);
+    const change = changes.get(c.ref);
+    const evidence = [c.attribution, c.dynamic_imports?.join(" "), change?.status, change?.build_versions.join(" ")];
+    if (!c.vulns.length) append(fields, undefined, evidence);
+    for (const f of c.vulns) append(fields, f, evidence);
+  }
+  for (const change of analysis.comparison?.components ?? []) {
+    if (change.status === "build_only") append([change.name, "", "build_only", "", "", "", "", ""],
+      undefined, ["", "", change.status, change.build_versions.join(" ")]);
   }
   if (!analysis.inventory.length) {
-    for (const f of analysis.findings) append([f.distribution, f.version, "", "", "", f.loaded, f.executed, ""], f);
+    for (const f of analysis.findings) append([f.distribution, f.version, "", "", "", f.loaded, f.executed, ""], f, ["", "", "", ""]);
   }
   return rows.join("\r\n");
 }
 
 export function Reports({ analysis, source }: { analysis: Analysis; source: string }) {
-  const { findings, inventory, recovered } = analysis;
+  const { findings, inventory } = analysis;
   const styles = useStyles();
   const [tab, setTab] = useState("executive");
-  const act = findings.filter((x) => x.risk >= 70);
+  const act = findings.filter(preDeploy);
   const loaded = inventory.filter((x) => x.loaded).length;
   const reach = findings.filter((x) => x.reachable === true).length;
 
@@ -80,10 +88,11 @@ export function Reports({ analysis, source }: { analysis: Analysis; source: stri
         <div style={{ display: "flex", flexWrap: "wrap", gap: tokens.spacingHorizontalS }}>
           <Button icon={<ArrowDownload16Regular />} onClick={() => download("executive-summary.txt", executiveText(analysis, source), "text/plain")}>Executive (TXT)</Button>
           <Button icon={<ArrowDownload16Regular />} onClick={() => download("runtime.csv", technicalRows(analysis), "text/csv")}>Technical (CSV)</Button>
-          <Button icon={<ArrowDownload16Regular />} onClick={() => download("runtime.json", JSON.stringify({ inventory, findings, recovered }, null, 2), "application/json")}>Raw (JSON)</Button>
+          <Button icon={<ArrowDownload16Regular />} onClick={() => download("runtime.json", JSON.stringify(analysis, null, 2), "application/json")}>Raw (JSON)</Button>
         </div>
       </div>
 
+      <Caption1>Advisory coverage: {analysis.metadata?.feed_scope ?? "unknown"}</Caption1>
       <TabList selectedValue={tab} onTabSelect={(_, d) => setTab(d.value as string)} style={{ marginTop: tokens.spacingVerticalL }}>
         <Tab value="executive">Executive</Tab>
         <Tab value="technical">Technical</Tab>
@@ -93,13 +102,13 @@ export function Reports({ analysis, source }: { analysis: Analysis; source: stri
         <div className={styles.body}>
           <Body1 block className={styles.para}>
             <strong>{inventory.length}</strong> components · <strong>{loaded}</strong> loaded · <strong>{findings.length}</strong> advisory matches · <strong>{reach}</strong> with reachability evidence.
-            The {act.length} items below carry a Severe or Critical runtime risk and should be addressed first.
+            The {act.length} items below need review or a fix before deployment.
           </Body1>
           <Subtitle2 block>Priority items</Subtitle2>
-          {act.length === 0 ? <Body1 className={styles.dim}>Nothing at Severe or Critical runtime risk.</Body1> :
+          {act.length === 0 ? <Body1 className={styles.dim}>No pre-deployment priorities identified with this coverage.</Body1> :
             act.map((x) => (
               <div key={x.cve} className={styles.line}>
-                <span><Text weight="semibold">{x.distribution}</Text> <Caption1 className={styles.dim}>{x.cve}</Caption1>{x.fixed_version ? <Caption1 className={styles.dim}> · upgrade to {x.fixed_version}</Caption1> : ""}</span>
+                <span><Text weight="semibold">{x.distribution}</Text> <Caption1 className={styles.dim}>{x.cve} {x.priority}</Caption1>{x.fixed_version ? <Caption1 className={styles.dim}> · upgrade to {x.fixed_version}</Caption1> : ""}</span>
                 <Badge appearance={x.risk >= 90 ? "filled" : "outline"} color={x.risk >= 90 ? "danger" : "important"}>{urgency(x.risk)} {x.risk}</Badge>
               </div>
             ))}

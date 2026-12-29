@@ -216,6 +216,7 @@ def create_app(
         if not data:
             raise ApiError(400, "the uploaded capture is empty")
         online = request.form.get("online", "").lower() in ("1", "true", "yes")
+        build = request.files.get("build")
         src = request.files.get("source")  # optional app source archive -> reachability
         src_bytes = src.read() if src else None
         if not _feed_cache:
@@ -223,6 +224,7 @@ def create_app(
         try:
             result = analyze.analyze_bytes(
                 data, _feed_cache, filename=f.filename or "", online=online,
+                build=build.read() if build is not None else None,
                 source=src_bytes, source_name=(src.filename if src else "") or "",
             )
         except ValueError as e:

@@ -63,9 +63,13 @@ def match_online(distribution: str, version: str) -> list[dict]:
         data = json.load(resp)
     out = []
     for vuln in data.get("vulns", []):
+        if vuln.get("withdrawn"):
+            continue
+        if not vuln.get("id"):
+            raise ValueError("Missing OSV advisory identifier")
         out.append(
             {
-                "id": vuln.get("id", "UNKNOWN"),
+                "id": vuln["id"], "aliases": sorted(vuln.get("aliases", [])),
                 "fixed": "",
                 "severity": _osv_severity(vuln),
                 "epss": None,
@@ -76,11 +80,8 @@ def match_online(distribution: str, version: str) -> list[dict]:
 
 
 def _osv_severity(vuln: dict) -> str:
-    for s in vuln.get("severity", []):
-        score = s.get("score", "")
-        if score.startswith("CVSS"):
-            return "HIGH"  # shortcut: OSV gives a CVSS vector, not a band; upgrade to parse it
-    return "MEDIUM"
+    label = str((vuln.get("database_specific") or {}).get("severity", "")).upper()
+    return {"MODERATE": "MEDIUM", "IMPORTANT": "HIGH"}.get(label, label if label in _SEVERITY_BASE else "UNKNOWN")
 
 
 def breakdown(severity, loaded, epss, kev, reachable=None, context=None):

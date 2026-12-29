@@ -1,4 +1,4 @@
-import type { Analysis } from "./data";
+import type { Analysis, Comparison } from "./data";
 // Client for the control plane. Operators sign in with a username + password at
 // runtime; the returned session token is used for subsequent calls.
 export type Health = "healthy" | "stale" | "offline" | "pending";
@@ -192,36 +192,63 @@ export async function getReport(c: Conn, id: string) {
   return readAnalysis(data, id);
 }
 
+function strings(values: unknown): values is string[] {
+  return Array.isArray(values) && values.every(v => typeof v === "string");
+}
+
+function isComparison(value: unknown): value is Comparison {
+  return !!value && typeof value === "object" && "build_hash" in value && typeof value.build_hash === "string"
+    && "skipped" in value && strings(value.skipped) && "files_skipped" in value && Number.isInteger(value.files_skipped)
+    && "components" in value && Array.isArray(value.components) && value.components.every(c =>
+      c && typeof c.name === "string" && strings(c.build_versions)
+      && (c.runtime_version === null || typeof c.runtime_version === "string")
+      && ["matched", "runtime_only", "build_only", "version_changed", "uncertain"].includes(c.status));
+}
+
 export function readAnalysis(value: unknown, id?: string): Analysis {
   const data = Array.isArray(value) ? { findings: value } : value;
   if (!data || typeof data !== "object" || (id && (!("id" in data) || data.id !== id))
     || !("findings" in data) || !Array.isArray(data.findings)
     || !data.findings.every(f => f && typeof f.cve === "string" && typeof f.distribution === "string"
-      && typeof f.version === "string" && Array.isArray(f.functions))) throw new Error("Invalid findings");
+      && typeof f.version === "string" && strings(f.functions) && (f.observed_calls === undefined || strings(f.observed_calls))
+      && [f.priority, f.priority_reason, f.attribution_method].every(v => v === undefined || typeof v === "string"))) throw new Error("Invalid findings");
   const inventory = "inventory" in data ? data.inventory : [];
   const recovered = "recovered" in data ? data.recovered : null;
   if (!Array.isArray(inventory) || !inventory.every(c => c && typeof c.ref === "string" && typeof c.name === "string"
     && (c.version === null || typeof c.version === "string") && ["module", "distribution", "shared_object"].includes(c.kind)
     && ["unchecked", "no_match", "matched"].includes(c.correlation)
+    && (c.dynamic_imports === undefined || strings(c.dynamic_imports))
+    && (c.attribution === undefined || typeof c.attribution === "string")
+    && (c.files === undefined || (c.files && typeof c.files === "object" && Object.values(c.files).every(records =>
+      Array.isArray(records) && records.every(r => r && typeof r.file === "string" && typeof r.sha256 === "string"
+        && typeof r.hash_checked === "boolean"))))
     && [c.loaded, c.installed, c.executed].every(x => x === true || x === null)
     && [c.load_evidence, c.trace_evidence].every(a => Array.isArray(a) && a.every(m => typeof m === "string")))
     || typeof recovered !== "object" || Array.isArray(recovered)) throw new Error("Invalid inventory");
   const refs = new Set(inventory.map(c => c.ref));
   if (refs.size !== inventory.length || (refs.size && data.findings.some(f => !refs.has(f.component_ref))))
     throw new Error("Invalid component reference");
-  return { findings: data.findings, recovered, inventory };
+  const comparison = "comparison" in data ? data.comparison : null;
+  if (comparison !== null && (!isComparison(comparison)
+    || comparison.components.some(c => c.component_ref !== null && !refs.has(c.component_ref))))
+    throw new Error("Invalid build comparison");
+  const metadata = "metadata" in data ? data.metadata : undefined;
+  if (metadata !== undefined && (!metadata || typeof metadata !== "object"
+    || ("feed_scope" in metadata && typeof metadata.feed_scope !== "string"))) throw new Error("Invalid metadata");
+  return { ...data, findings: data.findings, recovered, inventory, comparison, metadata };
 }
 
-export type AnalyzeResult = Analysis & { metadata?: { coverage?: string; attribution?: string }; id: string; mode: string; reachability?: boolean; online?: boolean };
+export type AnalyzeResult = Analysis & { id: string; mode: string; reachability?: boolean; online?: boolean };
 
 export async function analyzeCapture(
   c: Conn,
   file: File,
-  opts: { online?: boolean; source?: File | null } = {},
+  opts: { build?: File | null; online?: boolean; source?: File | null } = {},
 ): Promise<AnalyzeResult> {
   const form = new FormData();
   form.append("file", file);
   if (opts.online) form.append("online", "1");
+  if (opts.build) form.append("build", opts.build);
   if (opts.source) form.append("source", opts.source);
   let res: Response;
   try {

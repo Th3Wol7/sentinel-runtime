@@ -1,6 +1,16 @@
 # Architecture and evidence contract
 
-## Supported investigation path
+## Runtime capture and verification
+
+The local `sentinel run` command starts a child with the selected application interpreter, removes inherited `PYTHONPATH` and `PYTHONHOME` and sets the script directory as the first import path. Install the application in that environment if it depends on a custom import path. The collector uses the standard library. The parent performs advisory correlation, optional build comparison and export after the child exits. The server accepts evidence files and never launches the submitted application.
+
+The child profiles the current thread, including module initializers. It records symbol names and successful returns from `importlib.import_module`. A cached import may return an existing module. Other dynamic mechanisms, other threads, subprocesses and native call internals can escape the trace. The final module snapshot includes interpreter modules. A cooperative script can alter observations. Use trusted code and protect captures as sensitive data.
+
+For each top-level import the collector resolves observed paths against distribution file lists. It hashes readable files and checks recorded SHA-256 values when available. A unique distribution must own all observed files. Missing, conflicting or changed records leave the module unresolved. A file without a recorded SHA-256 carries `hash_checked=false`. The digest describes the file at collection time. This cannot authenticate loaded bytes or defeat a modified interpreter. Legacy captures identify supplied aliases or name inference separately.
+
+Deployment priority is separate from the score. Exact calls to advisory-listed functions take precedence, then known exploitation or a score of 70 or more, then other version matches. OSV correlation uses advisory IDs and aliases to join affected versions to known symbol rules. Unknown severity gets the fallback weight. Missing EPSS and KEV remain unknown. Changing the build changes the comparison and report digest without creating a vulnerability.
+
+## Analysis and storage
 
 1. The application calls `sentinel_agent.capture.snapshot` in its own process. It records host, PID, process name, UTC acquisition time, inventory, imported names, mappings and context. An optional callable runs once under the Python profiler on the invoking thread. The collector does not run uploaded code.
 2. The fleet client sends heartbeats. With an explicit artifact it can also relay a local target snapshot to agent results. Fleet results and analyst reports have separate storage. Submit the original artifact to Analyze to create a personal report.

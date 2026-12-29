@@ -1,0 +1,105 @@
+"""Capture a local Python script or analyze an existing snapshot and verify the results."""
+import argparse
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from sentinel_agent import capture
+from . import analyze, replay, sbom
+
+
+def describe(report):
+    dist = [c for c in report["inventory"] if c["kind"] == "distribution"]
+    print(f"{len(dist)} distributions | {len(report['findings'])} advisory matches | {report['metadata']['feed_scope']}")
+    for c in dist:
+        state = [k for k in ("loaded", "executed") if c[k]]
+        if c["dynamic_imports"]:
+            state.append("dynamic " + ", ".join(c["dynamic_imports"]))
+        if not state:
+            state.append("installed, no activity observed" if c["installed"] else "activity unknown")
+        print(f"  {c['name']} {c['version'] or '?'}  {' / '.join(state)}  {c['correlation']}")
+    if report["comparison"]:
+        print("Build SHA-256", report["comparison"]["build_hash"])
+        for row in report["comparison"]["components"]:
+            if row["status"] != "matched":
+                print(f"  {row['status']} {row['name']}  build {row['build_versions']}  runtime {row['runtime_version']}")
+    for f in report["findings"]:
+        print(f"{f['priority']} | {f['distribution']} {f['version']} | {f['cve']} | {f['risk']}/100")
+        print(" ", f["priority_reason"], *f["observed_calls"], "|", f["finding_id"])
+    print("Missing activity or advisory matches do not establish safety.")
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="sentinel", description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name in ("run", "analyze"):
+        cmd = commands.add_parser(name)
+        cmd.add_argument("--out", type=Path, default=Path("sentinel-run"))
+        cmd.add_argument("--build", type=Path, help="CycloneDX JSON from the build")
+        feeds = cmd.add_mutually_exclusive_group()
+        feeds.add_argument("--feed", type=Path, help="local PyPI rules JSON")
+        feeds.add_argument("--online", action="store_true", help="send package names and versions to OSV")
+        if name == "run":
+            cmd.add_argument("--python", default="python", help="workload interpreter")
+            cmd.add_argument("script", type=Path)
+            cmd.add_argument("args", nargs=argparse.REMAINDER)
+        else:
+            cmd.add_argument("snapshot", type=Path)
+    commands.add_parser("verify").add_argument("directory", type=Path)
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "verify":
+            root = args.directory
+            report = json.loads((root / "report.json").read_bytes())
+            online = report["metadata"]["configuration"]["online"]
+            if (root / "feed.json").exists() == online:
+                parser.error("Missing or unexpected offline feed")
+            sha = replay.verify(report, (root / "capture.json").read_bytes(),
+                                feed=json.loads((root / "feed.json").read_bytes()) if (root / "feed.json").exists() else None,
+                                build=(root / "build.cdx.json").read_bytes() if (root / "build.cdx.json").exists() else None,
+                                allow_partial=True)
+            if sbom.export(report).encode() != (root / "runtime.cdx.json").read_bytes():
+                raise ValueError("CycloneDX differs from replay")
+            print("Replay matched", sha, "| coverage", report["metadata"]["coverage"])
+            return 0
+        out = args.out.absolute()
+        if out.exists():
+            parser.error("Choose a new output directory")
+        build = args.build.read_bytes() if args.build else None
+        feed = json.loads(args.feed.read_bytes()) if args.feed else analyze.default_feed()
+        if not isinstance(feed, dict) or not isinstance(feed.get("PyPI"), dict):
+            parser.error("Expected PyPI rules")
+        if args.command == "run":
+            with tempfile.TemporaryDirectory() as folder:
+                dest = Path(folder) / "capture.json"
+                env = {k: v for k, v in os.environ.items() if k.upper() not in {"PYTHONPATH", "PYTHONHOME"}}
+                proc = subprocess.run([args.python, capture.__file__, str(dest), str(args.script), *args.args], env=env)
+                if proc.returncode:
+                    return proc.returncode
+                raw = dest.read_bytes()
+        else:
+            raw = args.snapshot.read_bytes()
+        report = analyze.analyze_bytes(raw, feed, online=args.online, build=build)
+        if report["mode"] != "recovered" or not report["metadata"]["target"]["pid"] or not report["metadata"]["timestamp"]:
+            parser.error("Expected a target snapshot with process identity and acquisition time")
+        bom = sbom.export(report)
+        out.mkdir(mode=0o700, parents=True)
+        (out / "capture.json").write_bytes(raw)
+        if build is not None:
+            (out / "build.cdx.json").write_bytes(build)
+        if not args.online:
+            (out / "feed.json").write_bytes(json.dumps(feed, sort_keys=True).encode())
+        (out / "report.json").write_bytes(json.dumps(report, indent=2, sort_keys=True).encode())
+        (out / "runtime.cdx.json").write_bytes(bom.encode())
+        describe(report)
+        print("Results", out)
+        return 0
+    except (ValueError, KeyError, TypeError, OSError, RuntimeError) as exc:
+        parser.error(str(exc))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

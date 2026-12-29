@@ -43,24 +43,26 @@ type View =
 
 // Breadcrumb/title per view. Section doubles as the rail group it lives under.
 const VIEW_META: Record<View, { section: string; page: string }> = {
-  overview: { section: "Overview", page: "Command Centre" },
+  overview: { section: "Overview", page: "Runtime overview" },
   vulns: { section: "Risk", page: "Vulnerabilities" },
   reach: { section: "Risk", page: "Reachability" },
   exploit: { section: "Risk", page: "Exploit Prediction" },
   forensics: { section: "Forensics", page: "Memory Forensics" },
-  sbom: { section: "Forensics", page: "Runtime SBOM" },
+  sbom: { section: "Overview", page: "Runtime SBOM" },
   graph: { section: "Infrastructure", page: "Attack Graph" },
   containers: { section: "Infrastructure", page: "Container Awareness" },
   timeline: { section: "Infrastructure", page: "Timeline" },
   investigate: { section: "Investigate", page: "Case & Evidence" },
-  reports: { section: "Investigate", page: "Reports" },
+  reports: { section: "Overview", page: "Reports" },
   fleet: { section: "Fleet", page: "Agent Fleet" },
   admin: { section: "Administration", page: "Users, Keys & Audit" },
   help: { section: "Help", page: "User Manual" },
 };
 
 const NAV_GROUPS: NavGroup[] = [
-  { label: "Overview", items: [{ id: "overview", label: "Command Centre", icon: <GridDots20Regular /> }] },
+  { label: "Overview", items: [{ id: "overview", label: "Runtime overview", icon: <GridDots20Regular /> },
+    { id: "sbom", label: "Runtime SBOM", icon: <BoxMultiple20Regular /> },
+    { id: "reports", label: "Reports", icon: <DocumentTable20Regular /> }] },
   { label: "Risk", items: [
     { id: "vulns", label: "Vulnerabilities", icon: <ShieldError20Regular /> },
     { id: "reach", label: "Reachability", icon: <Flowchart20Regular /> },
@@ -68,7 +70,6 @@ const NAV_GROUPS: NavGroup[] = [
   ] },
   { label: "Forensics", items: [
     { id: "forensics", label: "Memory Forensics", icon: <Memory16Regular /> },
-    { id: "sbom", label: "Runtime SBOM", icon: <BoxMultiple20Regular /> },
   ] },
   { label: "Infrastructure", items: [
     { id: "graph", label: "Attack Graph", icon: <Share20Regular /> },
@@ -77,7 +78,6 @@ const NAV_GROUPS: NavGroup[] = [
   ] },
   { label: "Investigate", items: [
     { id: "investigate", label: "Case & Evidence", icon: <Search20Regular /> },
-    { id: "reports", label: "Reports", icon: <DocumentTable20Regular /> },
   ] },
   { label: "Fleet", items: [{ id: "fleet", label: "Agent Fleet", icon: <Server20Regular /> }] },
 ];
@@ -286,8 +286,11 @@ function Dashboard({ conn, changeSession }: { conn: Conn | null; changeSession: 
 
           <main className="content">
             <Suspense key={selected} fallback={<div style={{ display: "flex", justifyContent: "center", padding: "48px" }}><Spinner label="Loading…" /></div>}>
-              {view === "overview" && <Home context={recovered?.context} inventory={inventory} findings={findings} source={source} onNavigate={(v) => go(v as View)} onOpenReport={() => fileRef.current?.click()} onLoadSample={loadSample} onOpenCve={openCve} onFindings={onFindings} />}
-              {view === "vulns" && <Vulnerabilities findings={findings} active={active} onActivate={setActive} />}
+              {view === "overview" && <Home comparison={analysis.comparison} scope={analysis.metadata?.feed_scope} context={recovered?.context} inventory={inventory} findings={findings} source={source} onNavigate={(v) => go(v as View)} onOpenReport={() => fileRef.current?.click()} onLoadSample={loadSample} onOpenCve={openCve} onFindings={onFindings} />}
+              {view === "vulns" && <>
+                <p>Advisory coverage: {analysis.metadata?.feed_scope ?? "unknown"}</p>
+                <Vulnerabilities findings={findings} active={active} onActivate={setActive} />
+              </>}
               {view === "forensics" && <MemoryForensics analysis={analysis} source={source} onFindings={onFindings} />}
               {view === "sbom" && <RuntimeSBOM analysis={analysis} onOpenCve={openCve} />}
               {view === "reach" && <Reachability findings={findings} onOpenCve={openCve} />}

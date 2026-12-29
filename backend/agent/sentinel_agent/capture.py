@@ -1,30 +1,155 @@
-"""Cooperative workload snapshot. Call from the application after initialization."""
+"""Standard-library collector. Freeze workload evidence before inspecting installation metadata."""
 import sys
+
+
+def _observe(workload, origins):
+    import importlib
+
+    executed, dynamic = set(), set()
+    import_code = importlib.import_module.__code__
+
+    def profile(frame, event, arg):
+        if event == "return" and frame.f_code is import_code and isinstance(arg, type(sys)):
+            dynamic.add(arg.__name__)
+        if event == "call":
+            module = frame.f_globals.get("__name__")
+            if isinstance(module, str) and module:
+                code = frame.f_code
+                executed.add(f"{module}.{getattr(code, 'co_qualname', code.co_name)}")
+                if module != "__main__" and not code.co_filename.startswith("<"):
+                    origins.setdefault(module.split(".")[0], set()).add(code.co_filename)
+        elif event == "c_call":
+            module = getattr(arg, "__module__", None)
+            if module and getattr(arg, "__qualname__", None):
+                executed.add(f"{module}.{arg.__qualname__}")
+
+    previous = sys.getprofile()
+    sys.setprofile(profile)
+    try:
+        workload()
+        if sys.getprofile() is not profile:
+            raise RuntimeError("Workload replaced the capture profiler")
+    finally:
+        sys.setprofile(previous)
+    return sorted(n for n in executed if not n.startswith(("__main__.", "sentinel_agent.capture."))), sorted(dynamic)
+
+
+def _ownership(origins):
+    import base64
+    import hashlib
+    import re
+    from importlib import metadata
+    from pathlib import Path
+
+    paths = {Path(p).resolve() for files in origins.values() for p in files}
+    basenames = {p.name for p in paths}
+    versions, claims, invalid = {}, {}, set()
+    for dist in metadata.distributions():
+        name = dist.metadata.get("Name")
+        if not name:
+            continue
+        name = re.sub(r"[-_.]+", "-", name).lower()
+        version = dist.version or "unknown"
+        if name in versions and versions[name] != version:
+            raise ValueError(f"Multiple installed versions of {name}")
+        versions[name] = version
+        for entry in dist.files or ():
+            if entry.name not in basenames:
+                continue
+            try:
+                path = Path(dist.locate_file(entry)).resolve()
+            except (OSError, TypeError, RuntimeError):
+                continue
+            if path not in paths or not path.is_file():
+                continue
+            try:
+                digest = hashlib.sha256(path.read_bytes())
+            except OSError:
+                continue
+            if entry.hash and entry.hash.mode == "sha256":
+                actual = base64.urlsafe_b64encode(digest.digest()).rstrip(b"=").decode()
+                if entry.hash.value != actual:
+                    invalid.add(path)
+                    continue
+            claims.setdefault(path, {})[name] = {"file": str(entry), "sha256": digest.hexdigest(),
+                                                 "hash_checked": bool(entry.hash and entry.hash.mode == "sha256")}
+    owners, proof = {}, {}
+    for module, files in sorted(origins.items()):
+        sources = sorted({Path(f).resolve() for f in files})
+        candidates = {n for p in sources for n in claims.get(p, {})}
+        if len(candidates) != 1 or any(p not in claims or p in invalid for p in sources):
+            continue
+        owner, = candidates
+        owners.setdefault(owner, []).append(module)
+        proof[module] = [claims[p][owner] for p in sources]
+    return versions, owners, proof
 
 
 def snapshot(workload=None):
     if any(name in sys.modules for name in ("sentinel_agent.cli", "sentinel_agent.fleet", "sentinel_control.server",
                                              "sentinel_orchestrator.cli")):
         raise ValueError("Collector processes are not workload targets")
-    executed = []
-    if workload is not None:
-        from sentinel_reach.trace import run_callable
-        executed = sorted(run_callable(workload))
-    modules = sorted(sys.modules)
+    origins = {}
+    executed, dynamic = _observe(workload, origins) if workload is not None else ([], [])
+    modules = set()
+    for name, module in list(sys.modules.items()):
+        if not name or module is None or name in (
+            "__main__", "sentinel_agent", "sentinel_agent.capture", "sentinel_agent.hostcontext"
+        ):
+            continue
+        # Some packages register aliases for other distributions in sys.modules.
+        if isinstance(module, type(sys)) and vars(module).get("__name__") != name:
+            continue
+        top = name.split(".")[0]
+        modules.add(top)
+        path = vars(module).get("__file__") if isinstance(module, type(sys)) else None
+        if isinstance(path, str) and path and not path.startswith("<"):
+            origins.setdefault(top, set()).add(path)
+
     import os
     import socket
     from datetime import datetime, timezone
     from pathlib import Path
-    from . import hostcontext, recover
+    if __package__:
+        from . import hostcontext
+    else:
+        hostcontext = _context
 
     acquired = datetime.now(timezone.utc).isoformat()
-    inventory = recover.installed_distributions()
-    names = {}
-    for module, distributions in recover._packages_to_distributions().items():
-        for dist in distributions:
-            names.setdefault(dist, []).append(module)
-    return {"executed": executed, "context": hostcontext.collect(), "target": {"system": socket.gethostname(), "process": Path(sys.argv[0]).name or "python",
-                       "pid": os.getpid()}, "acquired_at": acquired, "inventory": True,
-            "distributions": sorted(inventory), "versions": inventory,
-            "imports_by_distribution": {k: sorted(v) for k, v in names.items()},
-            "python_top_level": sorted({m.split(".")[0] for m in modules if m})}
+    for module in set(origins) - modules - {fn.split(".")[0] for fn in executed}:
+        del origins[module]
+    versions, aliases, files = _ownership(origins)
+    return {"observation": "current_thread_profile" if workload is not None else "snapshot",
+            "executed": executed, "dynamic_imports": dynamic, "context": hostcontext.collect(),
+            "target": {"system": socket.gethostname(), "process": Path(sys.argv[0]).name or "python", "pid": os.getpid()},
+            "acquired_at": acquired, "inventory": True, "python_version": sys.version.split()[0],
+            "distributions": sorted(versions), "versions": versions, "module_files": files,
+            "imports_by_distribution": aliases, "python_top_level": sorted(modules)}
+
+
+if __name__ == "__main__":
+    import os
+    import hostcontext as _context
+    del sys.modules["hostcontext"]
+
+    destination, script = sys.argv[1:3]
+    sys.argv = sys.argv[2:]
+    script = os.path.abspath(script)
+    sys.path[0] = os.path.dirname(script)
+    with open(script, "rb") as source:
+        program = compile(source.read(), script, "exec")
+    main = type(sys)("__main__")
+    main.__file__ = script
+    sys.modules["__main__"] = main
+
+    def run():
+        try:
+            exec(program, vars(main))
+        except SystemExit as exc:
+            if exc.code not in (None, 0):
+                raise
+
+    result = snapshot(run)
+    import json
+    with open(destination, "x", encoding="utf-8") as stream:
+        json.dump(result, stream, sort_keys=True)

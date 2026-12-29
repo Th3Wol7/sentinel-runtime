@@ -13,6 +13,30 @@ roles: **viewer** < **admin**. CORS for the dashboard via `SENTINEL_CORS_ORIGINS
 | PUT · DELETE | `/v1/users/{name}` (`/password`) | admin | reset / delete |
 | POST · GET · DELETE | `/v1/apikeys`(`/{id}`) | admin | long-lived keys |
 
+## Runtime SBOM
+
+Use viewer or admin credentials. Submit multipart form data to `POST /v1/analyze` with the capture in `file`. Optional fields are `build` (CycloneDX JSON), `source` (Python source archive for static paths) and `online=1` (send package names and versions to OSV). Offline analysis uses the bundled sample rules.
+
+~~~sh
+curl --fail -H "Authorization: Bearer $TOKEN" -F file=@capture.json -F build=@build.cdx.json "$SERVER/v1/analyze"
+~~~
+
+The returned report has an `id`. List your history via `GET /v1/reports`, fetch the report via `GET /v1/reports/{id}` or request its validated CycloneDX 1.6 export at `GET /v1/reports/{id}/cyclonedx`. Download the full report for replay.
+
+Join `inventory[].ref` to `findings[].component_ref`. Check `metadata.feed_scope`, `coverage` and `skipped_versions` before interpreting zero matches. Each new inventory row records `attribution`, `files` and `dynamic_imports`. Findings provide `observed_calls`, `priority`, `priority_reason` and `risk_breakdown`.
+
+With a build, `comparison` includes the original SHA-256, skipped names, file count and sorted components. Without one it is null. The importer checks the fields it consumes in CycloneDX 1.4 through 1.7 JSON. It walks nested components, compares normalized PyPI package names and exact version strings, and excludes file and non-PyPI rows. Conflicting package URL and component versions fail analysis. A comparison requires at least one PyPI component.
+
+| Status | Interpretation |
+|---|---|
+| `matched` | Same package and version |
+| `version_changed` | One build version differs from the runtime inventory |
+| `uncertain` | Unknown version or multiple build versions for the same observed package |
+| `build_only` | Missing from this inventory. Its component reference is null |
+| `runtime_only` | Missing from the comparable build packages |
+
+The comparison includes installed packages regardless of activity. A build-only row cannot establish that a dependency was removed. Only runtime inventory entries appear in the exported SBOM.
+
 ## Fleet
 | Method | Path | Auth | |
 |--------|------|------|--|

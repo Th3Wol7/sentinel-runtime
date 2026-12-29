@@ -2,11 +2,9 @@
 
 # Sentinel Runtime
 
-**Runtime Software Supply-Chain Intelligence Platform**
+**Discover what software actually runs. Prioritize vulnerabilities with runtime evidence. Generate verifiable runtime SBOMs.**
 
-Static SBOMs say *"these libraries exist."* Sentinel says which ones **loaded**,
-which are **reachable**, and which are **actually exploitable**, ranked by
-runtime risk.
+Compare a CycloneDX build inventory with a Python application run. Inspect loaded packages, dynamic imports, calls to advisory-listed functions and packages with no observed activity.
 
 ![CI](https://github.com/Th3Wol7/sentinel-runtime/actions/workflows/ci.yml/badge.svg)
 · [Architecture](docs/architecture.md) · [API](docs/api-reference.md)
@@ -16,31 +14,38 @@ runtime risk.
 
 ---
 
-## Export a runtime inventory
+## Capture your first run
 
-Analyze a capture and open **Runtime SBOM**. The inventory includes distributions, unresolved module names and mapped libraries even when there are no advisory matches. **Reports** offers CSV, JSON and a validated CycloneDX 1.6 JSON download for saved inventories. See the [inventory fields and replay commands](sentinel-validation/README.md#runtime-inventory).
+From a checkout, install Sentinel separately from the application. The example uses Python 3.12 and a small Flask workload. No server, Rust build or application edits are needed.
 
-## Verify an investigation
+~~~sh
+python -m venv .tools
+.tools/bin/python -m pip install -r requirements.txt
+python -m venv .workload
+.workload/bin/python -m pip install -r sentinel-validation/web_requirements.txt
+.tools/bin/sentinel run --python .workload/bin/python sentinel-validation/web_workload.py flask
+.tools/bin/sentinel verify sentinel-run
+~~~
 
-Use the [validation walkthrough](sentinel-validation/README.md) to collect a Python workload snapshot, generate a report and replay its findings and graph. The bundled feed contains four example packages. Missing coverage cannot establish a clean workload. Static paths and runtime observations have different meanings. Neither proves exploitation.
+On Windows use `.tools\Scripts\python.exe`, `.workload\Scripts\python.exe` and `.tools\Scripts\sentinel.exe`. Keep both environments outside source control. To use your own trusted script, select its interpreter and pass script arguments last. The script runs once with your privileges. Choose a new output directory per run.
 
-## Overview
+~~~sh
+.tools/bin/sentinel run --python .venv/bin/python --build build.cdx.json --online --out run-1 app.py
+.tools/bin/sentinel verify run-1
+~~~
 
-A static bill of materials lists every installed dependency and floods you with
-CVEs. Sentinel Runtime answers the questions that matter during an incident:
+- **Advisories** default to four sample packages. Use `--online` to send PyPI names and versions to OSV or `--feed rules.json` for local rules. A version match alone cannot identify a function call. Symbol coverage depends on the supplied rules.
+- **Build comparison** accepts CycloneDX JSON with PyPI package URLs. Omit `--build` if unavailable. The report distinguishes missing, additional, uncertain and changed versions from activity within the observed run.
+- **Outputs** include `capture.json`, `report.json`, schema-validated `runtime.cdx.json` and the applicable build and offline rules. Run `sentinel analyze --out run-2 run-1/capture.json` to reassess a capture offline. Verification replays the report and compares the exported SBOM byte for byte. Retain independent hashes of trusted inputs to detect substitution of an entire bundle.
+- **Dashboard** accepts `report.json` locally. For saved history, sign in and submit `capture.json` with the same optional build and feed mode. Expand **Runtime SBOM** rows for ownership and call evidence. **Reports** exports CSV, JSON and CycloneDX for saved inventories.
 
-- Which dependencies were **actually loaded** into memory?
-- Which **vulnerable functions** were called / are reachable?
-- Is the vulnerable code reachable from the **attack surface**?
-- Given runtime context (internet-exposed, root, privileged, business
-  criticality), how **urgent is further investigation**?
+### How to interpret a run
 
-It combines memory forensics with compromise assessment, runtime SBOM recovery,
-reachability analysis, multi-ecosystem vulnerability intelligence, an attack
-graph, a timeline, incident investigation, and an evidence-grounded AI assistant,
-behind a central control plane, agent fleet, and dashboard.
+The collector profiles the invoking thread until the script returns. A loaded module was present at snapshot time. A trace can also record code that ran and left the module cache. Dynamic imports cover successful `importlib.import_module` calls, including cached modules. A package without observed activity may still be used in a worker or an untested path. Exercise representative requests before making removal decisions.
 
-## Features
+**Fix before deployment** means an exact advisory-listed symbol appeared in the package trace. **Review before deployment** flags a score of at least 70 or a supplied known-exploitation flag. Remaining matches need applicability review. A call does not establish exploitability. See [attribution and scoring](docs/architecture.md), [benchmark results](docs/benchmarks.md) and the [verification guide](sentinel-validation/README.md).
+
+## Additional tools and services
 
 | Area | What |
 |------|------|
@@ -99,7 +104,7 @@ docker-compose.yml   local stack (control plane + dashboard)
   dump/core parsing and the analysis/UI tooling run cross-platform.
 - Images build for `linux/amd64` and `linux/arm64` (CI builds both via buildx).
 
-## Quick start (one command, no config)
+## Run the dashboard
 
 ```bash
 git clone https://github.com/Th3Wol7/sentinel-runtime && cd sentinel-runtime
@@ -115,7 +120,7 @@ correlate it. Parsing a raw core/minidump also needs the memory-parser binary:
 `sentinel-up` needs **no environment variables**: it generates and reuses local
 credentials (printed on start), serves the dashboard **same-origin** from the
 control plane (no CORS, no address to type), and opens your browser. State lives
-in `./sentinel-data`. Works offline (bundled vuln feed) and online (live feeds).
+in `./sentinel-data`. Analysis uses offline sample rules or optional OSV queries.
 
 ## Full installation & setup
 
