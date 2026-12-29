@@ -170,6 +170,45 @@ def snapshot(workload=None):
             "imports_by_distribution": aliases, "python_top_level": sorted(modules)}
 
 
+def monitor(directory, interval=30):
+    """Use as a context manager around a cooperating application."""
+    import contextlib
+    import threading
+    from pathlib import Path
+
+    @contextlib.contextmanager
+    def sampling():
+        if interval <= 0 or not Path(directory).is_dir():
+            raise ValueError("Expected a directory and positive sample interval")
+        stop = threading.Event()
+        errors = []
+
+        def sample():
+            publish(Path(directory) / (os.urandom(16).hex() + ".json"))
+
+        def poll():
+            while not stop.wait(interval):
+                try:
+                    sample()
+                except Exception as exc:
+                    errors.append(exc)
+                    return
+
+        sample()
+        thread = threading.Thread(target=poll, daemon=True)
+        thread.start()
+        try:
+            yield
+        finally:
+            stop.set()
+            thread.join()
+        if errors:
+            raise errors[0]
+        sample()
+
+    return sampling()
+
+
 def publish(path, workload=None):
     """Atomically replace one operator-selected fleet file after a cooperative capture."""
     result = snapshot(workload)

@@ -6,6 +6,8 @@ controlPlane:
     tag: "0.1.0"
     pullPolicy: IfNotPresent
   replicas: 1
+  databaseSecret: ""
+  workers: 0
   port: 8787
   service:
     type: ClusterIP

@@ -40,15 +40,29 @@ def _pw_verify(password: str, salt_b64: str, hash_b64: str) -> bool:
     return hmac.compare_digest(got, hash_b64)
 
 
+def database_path(default):
+    import os
+    dsn = os.environ.get("SENTINEL_DATABASE_URL")
+    if dsn is not None and not dsn.startswith(("postgresql://", "postgres://")):
+        raise ValueError("SENTINEL_DATABASE_URL requires a PostgreSQL URL")
+    return dsn or default
+
+
 class Store:
     def __init__(self, path: str = ":memory:", stale_after: float = 90.0, offline_after: float = 300.0):
         self.stale_after = stale_after
         self.offline_after = offline_after
         self._lock = threading.RLock()  # reentrant: some ops call helpers that re-lock
-        self._db = sqlite3.connect(path, check_same_thread=False)
-        self._db.row_factory = sqlite3.Row
-        self._db.executescript(
-            """
+        self.postgres = str(path).startswith(("postgresql://", "postgres://"))
+        if self.postgres:
+            from .postgres import connect
+            self._db = connect(path)
+        else:
+            self._db = sqlite3.connect(path, check_same_thread=False, timeout=30)
+            if str(path) != ":memory:":
+                self._db.execute("PRAGMA journal_mode=WAL").fetchone()
+            self._db.row_factory = sqlite3.Row
+        schema = """
             CREATE TABLE IF NOT EXISTS agents (
               id TEXT PRIMARY KEY, name TEXT, token_hash TEXT,
               version TEXT, status TEXT, config TEXT, pending TEXT,
@@ -90,11 +104,20 @@ class Store:
               id TEXT PRIMARY KEY, owner TEXT, name TEXT, mode TEXT,
               ts REAL, findings INTEGER, payload TEXT
             );
+            CREATE INDEX IF NOT EXISTS reports_owner_ts ON reports(owner, ts DESC);
+            CREATE TABLE IF NOT EXISTS analysis_jobs (
+              id TEXT PRIMARY KEY, owner TEXT NOT NULL, agent TEXT NOT NULL, capture INTEGER NOT NULL,
+              status TEXT NOT NULL, created REAL NOT NULL, lease REAL, claim TEXT, report_id TEXT
+            );
+            CREATE INDEX IF NOT EXISTS jobs_status ON analysis_jobs(status, created);
+            """
+        if self.postgres:
+            self._db.initialize(schema)
+            return
+        self._db.executescript(schema + """
             CREATE TRIGGER IF NOT EXISTS reports_immutable BEFORE UPDATE ON reports
             BEGIN SELECT RAISE(ABORT, 'saved reports cannot be updated'); END;
-            CREATE INDEX IF NOT EXISTS reports_owner_ts ON reports(owner, ts DESC);
-            """
-        )
+        """)
         # Older reports stay immutable. A missing count distinguishes them from empty inventories.
         for ddl in (
             "ALTER TABLE reports ADD COLUMN components INTEGER",
@@ -106,6 +129,14 @@ class Store:
             except sqlite3.OperationalError:
                 pass
         self._db.commit()
+
+    def transaction(self):
+        return self._db.transaction() if self.postgres else self._db
+
+    def insert_id(self, sql, params):
+        if self.postgres:
+            return self._db.execute(sql + " RETURNING id", params).fetchone()["id"]
+        return self._db.execute(sql, params).lastrowid
 
     # ---- users & RBAC ----
     def create_user(self, username: str, password: str, role: str = "viewer") -> None:
@@ -139,13 +170,13 @@ class Store:
             return cur.rowcount > 0
 
     def delete_user(self, username: str) -> bool:
-        with self._lock:
+        with self._lock, self.transaction():
             cur = self._db.execute("DELETE FROM users WHERE username=?", (username,))
             if cur.rowcount:
+                self._db.execute("DELETE FROM analysis_jobs WHERE owner=?", (username,))
                 self._db.execute("DELETE FROM reports WHERE owner=?", (username,))
                 self._db.execute("DELETE FROM api_keys WHERE owner=?", (username,))
             self._db.execute("DELETE FROM sessions WHERE username=?", (username,))
-            self._db.commit()
             return cur.rowcount > 0
 
     def list_users(self) -> list[dict]:
@@ -287,8 +318,11 @@ class Store:
     # ---- agent operations ----
     def heartbeat(self, agent_id: str, version: str, status: str) -> dict:
         """Record a heartbeat; return the agent's config and any one-shot command."""
-        with self._lock:
-            row = self._get(agent_id)
+        with self._lock, self.transaction():
+            if self.postgres:
+                row = self._db.execute("SELECT * FROM agents WHERE id=? FOR UPDATE", (agent_id,)).fetchone()
+            else:
+                row = self._get(agent_id)
             if not row:
                 raise KeyError(agent_id)
             command = json.loads(row["pending"]) if row["pending"] else None
@@ -296,31 +330,32 @@ class Store:
                 "UPDATE agents SET version=?, status=?, last_seen=?, pending=NULL WHERE id=?",
                 (version, status, time.time(), agent_id),
             )
-            self._db.commit()
             return {"config": json.loads(row["config"] or "{}"), "command": command}
 
     def add_result(self, agent_id: str, payload: dict) -> None:
         payload = dict(payload)
         raw = payload.pop("capture_json", None)
-        with self._lock, self._db:
-            row = self._db.execute(
+        with self._lock, self.transaction():
+            row = self.insert_id(
                 "INSERT INTO results (agent_id, ts, payload) VALUES (?,?,?)",
                 (agent_id, time.time(), json.dumps(payload)),
             )
             if raw is not None:
-                self._db.execute("INSERT INTO workload_captures (result_id, raw) VALUES (?, ?)", (row.lastrowid, raw))
-        # Index each loaded module as searchable evidence for incident work.
-        for module in payload.get("loaded", []) or []:
-            self.add_evidence(agent_id, "library", str(module), {}, source=agent_id)
+                self._db.execute("INSERT INTO workload_captures (result_id, raw) VALUES (?, ?)", (row, raw))
+            for module in payload.get("loaded", []) or []:
+                self._index(agent_id, "library", str(module), {}, agent_id)
 
     # ---- incident investigation: evidence index + notes ----
     def add_evidence(self, case_id: str, kind: str, key: str, data: dict, source: str = "") -> None:
         with self._lock:
-            self._db.execute(
-                "INSERT OR IGNORE INTO evidence (case_id,kind,key,data,source,ts) VALUES (?,?,?,?,?,?)",
-                (case_id, kind, key, json.dumps(data), source, time.time()),
-            )
+            self._index(case_id, kind, key, data, source)
             self._db.commit()
+
+    def _index(self, case_id, kind, key, data, source):
+        self._db.execute(
+            "INSERT INTO evidence (case_id,kind,key,data,source,ts) VALUES (?,?,?,?,?,?) ON CONFLICT DO NOTHING",
+            (case_id, kind, key, json.dumps(data), source, time.time()),
+        )
 
     def add_evidence_batch(self, case_id: str, items: list[dict], source: str = "") -> int:
         for it in items:
@@ -344,12 +379,12 @@ class Store:
 
     def add_note(self, case_id: str, author: str, body: str, evidence_id: int | None = None) -> int:
         with self._lock:
-            cur = self._db.execute(
+            cur = self.insert_id(
                 "INSERT INTO notes (case_id,author,ts,body,evidence_id) VALUES (?,?,?,?,?)",
                 (case_id, author, time.time(), body, evidence_id),
             )
             self._db.commit()
-            return cur.lastrowid
+            return cur
 
     def list_notes(self, case_id: str, limit: int = 100) -> list[dict]:
         with self._lock:
@@ -371,21 +406,27 @@ class Store:
         }
 
     # ---- saved analysis reports (per-user history) ----
-    def save_report(self, owner: str, name: str, result: dict) -> str:
+    def save_report(self, owner: str, name: str, result: dict, *, claim=None) -> str:
         rid = secrets.token_hex(8)
-        with self._lock:
+        with self._lock, self.transaction():
+            if claim:
+                updated = self._db.execute(
+                    "UPDATE analysis_jobs SET status='complete',report_id=? WHERE owner=? AND claim=? AND status='running'",
+                    (rid, owner, claim))
+                if not updated.rowcount:
+                    raise ValueError("Expired analysis lease")
             self._db.execute(
                 "INSERT INTO reports (id,owner,name,mode,ts,findings,components,payload) VALUES (?,?,?,?,?,?,?,?)",
                 (rid, owner, name or "capture", result.get("mode", ""), time.time(),
                  len(result.get("findings") or []), len(result.get("inventory") or []), json.dumps(result)),
             )
-            self._db.commit()
         return rid
 
     def list_reports(self, owner: str) -> list[dict]:
         with self._lock:
             rows = self._db.execute(
-                "SELECT id,name,mode,ts,findings,components FROM reports WHERE owner=? ORDER BY ts DESC, rowid DESC",
+                "SELECT id,name,mode,ts,findings,components FROM reports WHERE owner=? ORDER BY ts DESC, "
+                + ("id DESC" if self.postgres else "rowid DESC"),
                 (owner,),
             ).fetchall()
         return [dict(r) for r in rows]

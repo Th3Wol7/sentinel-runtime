@@ -81,5 +81,8 @@ Use a fresh checkout, an active Python 3.12 virtual environment and Node.js 22.1
 | feed-loss | Simulated outages leave missing inputs unknown. Replay uses recorded matches. |
 | fleet-retry | Directory polling skips self and foreign targets and retries failed uploads without refreshing capture time. |
 | report-import | Older report shapes import. Invalid graph references fail. |
+| runtime-operations | Check ordered observations across process instances, owner isolation and worker claims, inventory changes, policy validation and release staging. |
+
+The operations check extends the local contract because durable jobs and fleet policy cross process boundaries. Run `python sentinel-validation/collectors.py` with a JDK, Node and the Python packages installed to check actual runtimes. With local Docker and the [optional database drivers](../docs/operations.md), run `python sentinel-validation/storage.py` to check four workers, immutable private reports, replay and repeated graph publication. It starts disposable PostgreSQL and Neo4j instances on loopback and removes their containers and volumes on exit. Exercise supervisor installation and container routing separately. See the [load and large-file methods](../docs/benchmarks.md).
 
 These checks cover the local CLI, control plane and report reader. Test the deployed dashboard and routing separately. The fixtures use synthetic workloads and simulated feed responses. They cannot establish production capacity, independent publisher identity, external TLS termination or availability of third-party services.

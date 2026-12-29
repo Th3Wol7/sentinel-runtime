@@ -7,6 +7,7 @@ import {
   Dialog, DialogSurface, DialogBody, DialogTitle, DialogContent, DialogActions, DialogTrigger,
 } from "@fluentui/react-components";
 import { ArrowClockwise16Regular, SignOut20Regular, PersonAdd16Regular, AddCircle16Regular } from "@fluentui/react-icons";
+import { WorkloadHistory } from "./Operations";
 import { EnrollWizard } from "./EnrollWizard";
 import {
   Agent, AgentReport, Conn, analyzeCapture, fleetCapture, createUser, defaultServer, getAgent, healthWord, listAgents, login,
@@ -235,6 +236,7 @@ export function Fleet({ conn, setConn, onFindings }: { onFindings: OnAnalysis; c
                 ? Object.entries(detail.agent.config).map(([k, v]) => <Badge key={k} appearance="outline" style={{ marginRight: 4 }}>{k}: {String(v)}</Badge>)
                 : <span className={styles.dim}>default</span>}</dd>
             </dl>
+            <WorkloadHistory key={detail.agent.id} conn={conn} agent={detail.agent} />
             <Subtitle2>Recent workload captures</Subtitle2>
             {!detail.results.some(r => r.capture_id) ? <Caption1>No downloadable captures. Configure a trusted workload directory or artifact on the agent.</Caption1> : <>
               <label><input type="checkbox" checked={online} onChange={e => setOnline(e.target.checked)} />
@@ -257,6 +259,7 @@ export function Fleet({ conn, setConn, onFindings }: { onFindings: OnAnalysis; c
                     <DialogBody>
                       <DialogTitle>Request agent upgrade</DialogTitle>
                       <DialogContent>
+                        <Caption1>Staging requires a locally approved wheel and digest. A supervisor installs the release.</Caption1>
                         <Field label="Target version"><Input value={upVer} onChange={(_, d) => setUpVer(d.value)} placeholder="e.g. 0.2.0" /></Field>
                       </DialogContent>
                       <DialogActions>

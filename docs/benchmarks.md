@@ -131,3 +131,31 @@ header + the small note and never reads `PT_LOAD`, so these figures do not measu
 platform-dependent (~2 MB on Linux, ~6 MB on Windows); the first cold-cache open
 can add a fraction of a second. `--scan-memory` streams `PT_LOAD` in 1 MB chunks
 (flat memory) and parallelizes with `--threads`.
+
+## Fleet and large core measurements
+
+Run from the repository root with the Python requirements installed. For the second command supply the release parser and a small Linux x86-64 ELF core from a disposable process with libc mappings. Use a filesystem that supports sparse files.
+
+```sh
+python sentinel-validation/fleet_benchmark.py --agents 1000 --clients 8
+python sentinel-validation/fleet_benchmark.py --agents 10000 --clients 8
+python sentinel-validation/large_core.py /path/to/sentinel-memory-parser /path/to/fixture.core --scan
+```
+
+Local WSL Linux with eight logical CPUs, during other builds. Each row summarizes five rounds. All counts and evidence checks must pass.
+
+| Measurement | Median | Min to max |
+|---|---:|---:|
+| Heartbeats per second | 174.68 | 165.06 to 185.63 |
+| Per-round heartbeat p95 (ms) | 58.97 | 51.60 to 69.74 |
+| Upload through report verification (s) | 1.80 | 1.78 to 2.01 |
+| 32 GiB sparse mapping recovery (ms) | 4.30 | 2.22 to 11.88 |
+| 64 GiB sparse mapping recovery (ms) | 8.26 | 2.09 to 20.73 |
+
+Repeating with 10,000 agents and eight clients yielded 109.30 heartbeats/s (79.89 to 138.03), a median per-round p95 of 156.52 ms (81.08 to 184.39) and 3.44 s through report verification (3.12 to 9.20).
+
+Each fleet round starts a fresh file-backed SQLite database, enrolls 1,000 or 10,000 simulated agents, sends heartbeats over loopback and submits 50 synthetic captures with 100 distributions each. Four consumers drain jobs. The client checks each report digest and inventory size. This burst excludes external network latency, sustained ingestion and multi-host database contention. Size a deployment with representative traffic and retention.
+
+The core benchmark expands a small CPython core by adding a sparse load segment and moving the note segment to the end. After warmup, alternating sizes recovered the same 14 library names as the original in every trial. This tests large offsets and mapping metadata. Omit `--scan` for just this check.
+
+With `--scan`, the harness also plants a distinct library path 1 MiB before the end of each file. It checks that mapping recovery alone still returns the original list, then runs `--scan-memory` and requires the original libraries and the new path. One timed scan per size took 801.24 seconds for 32 GiB and 2,160.34 seconds for 64 GiB under changing host load. These are single observations on sparse, mostly zero-filled files. They do not measure acquisition, dense production memory or sustained disk throughput.

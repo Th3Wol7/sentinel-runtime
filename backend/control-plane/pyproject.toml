@@ -12,11 +12,15 @@ dependencies = ["packaging>=24.2", "cyclonedx-python-lib[json-validation]==11.14
 
 [project.scripts]
 sentinel = "sentinel_control.runtime:main"
+sentinel-publish-graph = "sentinel_control.graphdb:main"
+sentinel-worker = "sentinel_control.operations:main"
 sentinel-up = "sentinel_control.launch:main"
 sentinel-control = "sentinel_control.cli:main"
 sentinel-ingest = "sentinel_control.ingest_cli:main"
 
 [project.optional-dependencies]
+neo4j = ["neo4j>=5.26,<7"]
+postgres = ["psycopg[binary]>=3.2,<4"]
 # LDAP/AD is optional; when enabled it uses the vetted ldap3 client (no hand-rolled BER).
 ldap = ["ldap3>=2.9"]
 dev = ["pytest>=7", "ldap3>=2.9"]

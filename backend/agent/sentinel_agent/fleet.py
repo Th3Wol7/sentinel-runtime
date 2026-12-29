@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import re
 import time
 import urllib.error
 import urllib.request
@@ -55,7 +57,6 @@ def heartbeat(state: dict, status: str = "ok") -> dict:
 
 
 def upload_scan(state: dict, artifact: Path, previous=None, node=None):
-    import os
     import socket
     import stat
     from .evidence import digest
@@ -81,8 +82,8 @@ def upload_scan(state: dict, artifact: Path, previous=None, node=None):
             or target["pid"] <= 0 or (local and target["pid"] == os.getpid())
             or not target.get("process") or target["process"].lower().startswith("sentinel-")):
         raise ValueError("Expected a separate local workload snapshot")
-    if "node_packages" in data:
-        loaded = [item["name"] for item in data["node_packages"]]
+    if "node_packages" in data or "java_packages" in data:
+        loaded = [item["name"] for item in data.get("node_packages", data.get("java_packages"))]
         installed = None
     else:
         loaded, installed = data["python_top_level"], len(data["distributions"])
@@ -93,16 +94,53 @@ def upload_scan(state: dict, artifact: Path, previous=None, node=None):
     return checksum
 
 
+def policy(config):
+    if not isinstance(config, dict) or config.keys() - {"scan_interval", "paused"}:
+        raise ValueError("Unsupported agent policy")
+    delay = config.get("scan_interval", 30)
+    if type(delay) is not int or not 1 <= delay <= 86400 or type(config.get("paused", False)) is not bool:
+        raise ValueError("Invalid agent policy")
+    return config
+
+
+def release(version):
+    if not isinstance(version, str) or not re.fullmatch(r"[0-9]{1,6}(?:[.][0-9]{1,6}){2}", version):
+        raise ValueError("Expected a numeric release")
+    return tuple(map(int, version.split(".")))
+
+
+def stage_upgrade(directory, version):
+    """Only stage a locally approved wheel. Installation belongs to the service supervisor."""
+    import hashlib
+    import tempfile
+
+    if release(version) <= release(__version__):
+        raise ValueError("Refusing downgrade")
+    pins = json.loads((directory / "approved.json").read_bytes())
+    name = f"sentinel_agent-{version}-py3-none-any.whl"
+    raw = (directory / name).read_bytes()
+    if hashlib.sha256(raw).hexdigest() != pins.get(version):
+        raise ValueError("Release digest mismatch")
+    ready = directory / "ready"
+    ready.mkdir(mode=0o700, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=ready, delete=False) as out:
+        out.write(raw)
+    os.replace(out.name, ready / name)
+
+
 def run(state: dict, interval: float, state_path: Path, scan_every: int = 10, artifact: Path | None = None,
-        workload_dir: Path | None = None, node=None) -> None:
+        workload_dir: Path | None = None, node=None, releases=None) -> None:
     """Heartbeat loop. Survives control-plane outages (retries); exits only when
-    the control plane removes this agent. Honors 'upgrade' by logging it."""
+    the control plane removes this agent. Stages approved upgrade requests only with local opt-in."""
     beat = 0
     sent = {}
+    last_scan = None
+    upgrade = None
     capture_error = False
     while True:
         try:
-            resp = heartbeat(state, "capture_error") if capture_error else heartbeat(state)
+            status = "capture_error" if capture_error else upgrade
+            resp = heartbeat(state, status) if status else heartbeat(state)
         except urllib.error.HTTPError as exc:
             if exc.code == 401:
                 Path(state_path).unlink(missing_ok=True)
@@ -122,8 +160,25 @@ def run(state: dict, interval: float, state_path: Path, scan_every: int = 10, ar
             print("control plane removed this agent; exiting")
             return
         if command and command.get("action") == "upgrade":
-            print(f"upgrade requested to version {command.get('version')} (current {__version__})")
-        if workload_dir and beat % scan_every == 0:
+            upgrade = "upgrade_pending"
+            if releases:
+                try:
+                    stage_upgrade(releases, command.get("version"))
+                    upgrade = "upgrade_staged"
+                except (ValueError, OSError, AttributeError):
+                    upgrade = "upgrade_rejected"
+        try:
+            config = policy(resp.get("config", {}))
+        except ValueError:
+            print("Ignoring invalid configuration. Collection suspended.")
+            time.sleep(interval)
+            continue
+        delay = config.get("scan_interval")
+        due = (last_scan is None or time.monotonic() - last_scan >= delay) if delay else beat % scan_every == 0
+        due = due and not config.get("paused")
+        if due and delay:
+            last_scan = time.monotonic()
+        if workload_dir and due:
             capture_error = False
             try:
                 files = sorted(p for p in workload_dir.iterdir() if p.suffix == ".json")
@@ -137,7 +192,7 @@ def run(state: dict, interval: float, state_path: Path, scan_every: int = 10, ar
                 except (OSError, ValueError, KeyError, TypeError, AttributeError):
                     capture_error = True
                     print("Invalid or unavailable workload capture. Retrying on the next scan.")
-        elif artifact and beat % scan_every == 0:
+        elif artifact and due:
             try:
                 upload_scan(state, artifact)
                 capture_error = False
@@ -145,7 +200,7 @@ def run(state: dict, interval: float, state_path: Path, scan_every: int = 10, ar
                 capture_error = True
                 print("Capture read or upload failed. Retrying on the next scan.")
         beat += 1
-        time.sleep(interval)
+        time.sleep(min(interval, delay) if delay else interval)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -164,6 +219,7 @@ def main(argv: list[str] | None = None) -> int:
     inputs = r.add_mutually_exclusive_group()
     inputs.add_argument("--artifact", type=Path, help="cooperative target snapshot, otherwise heartbeat only")
     inputs.add_argument("--workload-dir", type=Path, help="watch a trusted directory of workload JSON snapshots")
+    r.add_argument("--releases", type=Path, help="trusted local wheel and approval directory")
     r.add_argument("--node", help="accept pod captures declaring this local Kubernetes node")
     once = sub.add_parser("once", help="one heartbeat and one target snapshot upload")
     once.add_argument("--artifact", type=Path, required=True)
@@ -192,7 +248,7 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "run":
         try:
             run(state, args.interval, state_path, artifact=args.artifact, workload_dir=args.workload_dir,
-                scan_every=1 if args.workload_dir else 10, node=args.node)
+                scan_every=1 if args.workload_dir else 10, node=args.node, releases=args.releases)
         except urllib.error.HTTPError as exc:
             raise SystemExit(f"control plane rejected the agent: {exc.code}")
     return 0

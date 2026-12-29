@@ -55,7 +55,7 @@ publish("/srv/sentinel/orders.json")
 
 Run `sentinel-fleet run --interval 30 --workload-dir /srv/sentinel` after enrollment. The agent checks direct children ending in `.json` every heartbeat. It skips unchanged files until restart and retries failed uploads. Each regular file can contain up to 16 MiB. The agent checks local hostname and process identity. Without a directory or `--artifact`, it sends heartbeats only.
 
-Select the host in **Agent Fleet**. Download the capture for independent verification or choose **Analyze workload** to save a personal report. Leave online checks off for CommonJS captures. Use TLS across hosts.
+Select the host in **Agent Fleet**. Download the capture for independent verification or choose **Analyze workload** to save a personal report. Leave online checks off for CommonJS and Java captures. See [runtime operations](operations.md) for timeline and release comparisons. Use TLS across hosts.
 
 ### Inspect a score
 

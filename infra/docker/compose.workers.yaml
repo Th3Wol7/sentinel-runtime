@@ -1,0 +1,19 @@
+services:
+  control:
+    image: ${SENTINEL_IMAGE:?Set the PostgreSQL-enabled image}
+    environment:
+      SENTINEL_DATABASE_URL: ${SENTINEL_DATABASE_URL:?Set the PostgreSQL URL}
+      SENTINEL_ADMIN_TOKEN: ${SENTINEL_ADMIN_TOKEN:?Set an admin token}
+      SENTINEL_ENROLL_TOKEN: ${SENTINEL_ENROLL_TOKEN:?Set a separate enrollment token}
+    ports:
+      - "127.0.0.1:${SENTINEL_PORT:-8787}:8787"
+    restart: on-failure
+  worker:
+    image: ${SENTINEL_IMAGE:?Set the PostgreSQL-enabled image}
+    entrypoint: ["sentinel-worker"]
+    environment:
+      SENTINEL_DATABASE_URL: ${SENTINEL_DATABASE_URL:?Set the PostgreSQL URL}
+    restart: on-failure
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true

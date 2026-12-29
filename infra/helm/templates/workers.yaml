@@ -1,0 +1,36 @@
+{{- if and .Values.controlPlane.enabled (gt (int .Values.controlPlane.workers) 0) }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-workers
+spec:
+  replicas: {{ .Values.controlPlane.workers }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: analysis-worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/component: analysis-worker
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: worker
+          image: "{{ .Values.controlPlane.image.repository }}:{{ .Values.controlPlane.image.tag }}"
+          imagePullPolicy: {{ .Values.controlPlane.image.pullPolicy }}
+          command: ["sentinel-worker"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: SENTINEL_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "workers require a PostgreSQL databaseSecret" .Values.controlPlane.databaseSecret | quote }}
+                  key: url
+          resources:
+            {{- toYaml .Values.controlPlane.resources | nindent 12 }}
+{{- end }}

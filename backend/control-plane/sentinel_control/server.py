@@ -24,7 +24,8 @@ import ssl
 
 from flask import Flask, jsonify, request
 
-from . import analyze, feeds, ldapauth, oidc, totp
+from sentinel_agent import fleet
+from . import analyze, operations, feeds, ldapauth, oidc, totp
 from .ratelimit import LoginLimiter
 from .store import Store, rank
 
@@ -236,6 +237,39 @@ def create_app(
                     f"{f.filename or 'capture'} ({result['mode']}{', online' if online else ''}{', +source' if src else ''})")
         return jsonify(result)
 
+    @app.get("/v1/reports/<before>/compare/<after>")
+    def compare_reports(before, after):
+        owner = require("viewer")["username"]
+        first, last = (store.get_report(owner, rid) for rid in (before, after))
+        if not first or not last:
+            raise ApiError(404, "unknown report")
+        if any("evidence_hash" not in r.get("metadata", {}) or "inventory" not in r for r in (first, last)):
+            raise ApiError(400, "two inventory reports required")
+        return jsonify(operations.compare(first, last))
+
+    @app.get("/v1/agents/<id>/timeline")
+    def workload_timeline(id):
+        require("viewer")
+        if not store.get_agent(id):
+            raise ApiError(404, "unknown agent")
+        return jsonify(events=operations.timeline(store, id))
+
+    @app.post("/v1/agents/<id>/captures/<int:capture>/jobs")
+    def queue_job(id, capture):
+        owner = require("viewer")["username"]
+        if not store.get_capture(id, capture):
+            raise ApiError(404, "unknown capture")
+        job = operations.enqueue(store, owner, id, capture)
+        store.audit(owner, "queue_analysis", job)
+        return jsonify(id=job), 202
+
+    @app.get("/v1/jobs/<job>")
+    def get_job(job):
+        result = operations.job_status(store, require("viewer")["username"], job)
+        if not result:
+            raise ApiError(404, "unknown job")
+        return jsonify(result)
+
     @app.get("/v1/reports")
     def reports_list():
         p = require("viewer")
@@ -390,8 +424,16 @@ def create_app(
                             or target["process"].lower().startswith("sentinel-")
                             or target != b.get("target") or data["acquired_at"] != b.get("acquired_at")):
                         raise ValueError
-                    if "node_packages" in data:
-                        b["loaded"] = [item["name"] for item in data["node_packages"]]
+                    context = data.get("context") or {}
+                    if not isinstance(context, dict) or any(
+                            v is not None and not isinstance(v, str) for v in
+                            (target.get("instance_id"), target.get("container_id"), context.get("deployment"),
+                             context.get("namespace"), context.get("cluster"), context.get("cloud_account"))):
+                        raise ValueError
+                    if "node_packages" in data or "java_packages" in data:
+                        if "python_top_level" in data:
+                            raise ValueError
+                        b["loaded"] = [item["name"] for item in data.get("node_packages", data.get("java_packages"))]
                         b["installed"] = None
                     else:
                         b["loaded"] = data["python_top_level"]
@@ -404,15 +446,30 @@ def create_app(
             return jsonify({"ok": True}), 202
         if action == "upgrade":
             p = require("admin")
-            store.queue_upgrade(id, body().get("version", ""))
-            store.audit(p["username"], "upgrade_agent", id)
+            request_data = body()
+            version = request_data.get("version") if isinstance(request_data, dict) else None
+            try:
+                fleet.release(version)
+            except ValueError as exc:
+                raise ApiError(400, str(exc))
+            if not store.get_agent(id):
+                raise ApiError(404, "unknown agent")
+            store.queue_upgrade(id, version)
+            store.audit(p["username"], "upgrade_agent", f"{id}@{version}")
             return jsonify({"ok": True})
         raise ApiError(404, "not found")
 
     @app.put("/v1/agents/<id>/config")
     def agent_config(id):
         p = require("admin")
-        store.set_config(id, body().get("config", {}))
+        try:
+            request_data = body()
+            config = fleet.policy(request_data.get("config") if isinstance(request_data, dict) else None)
+        except ValueError as exc:
+            raise ApiError(400, str(exc))
+        if not store.get_agent(id):
+            raise ApiError(404, "unknown agent")
+        store.set_config(id, config)
         store.audit(p["username"], "set_config", id)
         return jsonify({"ok": True})
 

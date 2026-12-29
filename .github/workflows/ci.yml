@@ -59,6 +59,7 @@ jobs:
           node-version: "22"
       - run: pytest -q backend/control-plane
       - run: python sentinel-validation/evaluate.py
+      - run: python sentinel-validation/collectors.py
 
   timeline:
     name: timeline (python)

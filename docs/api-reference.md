@@ -33,6 +33,8 @@ Check `metadata.advisory_coverage` separately from version coverage. Its values 
 
 New reports include `metadata.target.instance_id` and optional `started_at` and `container_id`. `metadata.timestamp` records acquisition. Old snapshots can lack this identity. An instance ID distinguishes process lifetimes and does not authenticate a process.
 
+For agent policy, workload history, owner-scoped comparisons and queued analysis see [runtime operations](operations.md). Java captures use `java_packages` and support offline inventory only.
+
 CommonJS snapshots carry `observation=commonjs_cache` and a `node_packages` list of names, versions and files. Submit the unmodified capture alone. Each distribution carries `ecosystem=npm` and remains unchecked. The server rejects combinations with Python observation fields, source, online lookup or a build.
 
 With a build, `comparison` includes the original SHA-256, skipped names, file count and sorted components. Without one it is null. The importer checks the fields it consumes in CycloneDX 1.4 through 1.7 JSON. It walks nested components, compares normalized PyPI package names and exact version strings, and excludes file and non-PyPI rows. Conflicting package URL and component versions fail analysis. A comparison requires at least one PyPI component.

@@ -40,6 +40,13 @@ spec:
             - name: http
               containerPort: {{ .Values.controlPlane.port }}
           env:
+            {{- if .Values.controlPlane.databaseSecret }}
+            - name: SENTINEL_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.controlPlane.databaseSecret | quote }}
+                  key: url
+            {{- end }}
             - name: SENTINEL_ADMIN_TOKEN
               valueFrom:
                 secretKeyRef:

@@ -94,7 +94,7 @@ def _correlate(recovered, feed, online, source_dir, *, raw=None, mode="recovered
     rows = []
     skipped = []
     for item in inventory:
-        if item["kind"] != "distribution" or item.get("ecosystem") == "npm":
+        if item["kind"] != "distribution" or item.get("ecosystem") in ("npm", "Java"):
             continue
         dist, version = item["name"], item["version"]
         if vulns.version_key(version) is None:
@@ -146,7 +146,7 @@ def _correlate(recovered, feed, online, source_dir, *, raw=None, mode="recovered
                 "source_hash": source_hash, "recovery_hash": evidence.digest(recovered)}
     settings["feed_scope"] = "recorded OSV matches" if online else (
         "sample rules" if feed == default_feed() else "supplied offline rules")
-    if "node_packages" in recovered:
+    if "node_packages" in recovered or "java_packages" in recovered:
         settings["feed_scope"] = "inventory only"
     if online:
         settings["symbol_rules_hash"] = evidence.digest(feed)
@@ -252,9 +252,9 @@ def analyze_bytes(data: bytes, feed: dict, filename: str = "", online: bool = Fa
                 raise ValueError("Comparison requires a runtime capture")
             return {"mode": "report", "inventory": [], "findings": [], "imported_claims": parsed, "recovered": None,
                     "metadata": evidence.metadata(data, {"mode": "unverified import"}), "verified": False}
-        if isinstance(parsed, dict) and "node_packages" in parsed:
+        if isinstance(parsed, dict) and ("node_packages" in parsed or "java_packages" in parsed):
             if build is not None or source is not None or online:
-                raise ValueError("CommonJS snapshots support inventory only")
+                raise ValueError("Java and CommonJS snapshots support inventory only")
             rec, mode = parsed, "recovered"
         elif isinstance(parsed, dict) and parsed.keys() & {"distributions", "python_top_level", "shared_objects", "versions"}:
             rec = parsed

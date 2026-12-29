@@ -56,7 +56,7 @@ def export(report):
         if row.get("ecosystem") == "npm" and row["kind"] == "distribution":
             scope, _, package = name.rpartition("/")
             item["purl"] = PackageURL(type="npm", namespace=scope or None, name=package, version=row["version"]).to_string()
-        elif row["kind"] == "distribution" and re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", normalized(name)):
+        elif row.get("ecosystem") != "Java" and row["kind"] == "distribution" and re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", normalized(name)):
             item["purl"] = PackageURL(type="pypi", name=normalized(name), version=row["version"]).to_string()
         bom["components"].append(item)
     affected = {}

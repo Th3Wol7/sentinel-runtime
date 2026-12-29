@@ -14,7 +14,7 @@ import secrets
 
 from .ratelimit import LoginLimiter
 from .server import make_server
-from .store import Store
+from .store import Store, database_path
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -38,7 +38,7 @@ def main(argv: list[str] | None = None) -> int:
     origins_env = os.environ.get("SENTINEL_CORS_ORIGINS", "")
     origins: object = "*" if origins_env.strip() == "*" else set(filter(None, (o.strip() for o in origins_env.split(","))))
 
-    store = Store(args.db)
+    store = Store(database_path(args.db))
     # Seed an initial admin login so an operator can sign in to the dashboard.
     admin_user = os.environ.get("SENTINEL_ADMIN_USER")
     admin_pass = os.environ.get("SENTINEL_ADMIN_PASSWORD")

@@ -92,6 +92,12 @@ export async function login(server: string, username: string, password: string, 
 
 const req = (c: Conn, path: string, method = "GET", body?: unknown) => send(c.server, path, method, c.token, body);
 
+export const timelineFor = (c: Conn, id: string) => req(c, `/v1/agents/${id}/timeline`);
+export const compareReports = (c: Conn, before: string, after: string) =>
+  req(c, `/v1/reports/${encodeURIComponent(before)}/compare/${encodeURIComponent(after)}`);
+export const setPolicy = (c: Conn, id: string, paused: boolean, scan_interval?: number) =>
+  req(c, `/v1/agents/${id}/config`, "PUT", { config: { paused, scan_interval } });
+
 export const listAgents = (c: Conn) => req(c, "/v1/agents").then((d) => (d as { agents: Agent[] }).agents);
 export const getAgent = (c: Conn, id: string) =>
   req(c, `/v1/agents/${id}?summary=1`) as Promise<{ agent: Agent; results: AgentReport[] }>;
@@ -144,6 +150,21 @@ export type Evidence = {
 };
 export type Note = { id: number; case_id: string; author: string; ts: number; body: string };
 export type AssistResult = { answer: string; cited: unknown[]; evidence: unknown[] };
+
+export async function caseHistory(c: Conn, id: string) {
+  const data = await req(c, `/v1/cases/${encodeURIComponent(id)}/export`);
+  if (!data || typeof data !== "object" || !("case" in data) || data.case !== id ||
+      !("evidence" in data) || !Array.isArray(data.evidence) || !("notes" in data) || !Array.isArray(data.notes))
+    throw Error("Invalid case history");
+  return [...data.evidence.map(e => {
+    if (!e || !Number.isFinite(e.ts) || typeof e.key !== "string" || typeof e.kind !== "string") throw Error("Invalid evidence");
+    return { ts: Number(e.ts), kind: "evidence_recorded", host: id, subject: String(e.key),
+      detail: `${e.kind} #${e.id} · ${e.source || "Unknown source"}` };
+  }), ...data.notes.map(n => {
+    if (!n || !Number.isFinite(n.ts) || typeof n.author !== "string" || typeof n.body !== "string") throw Error("Invalid note");
+    return { ts: Number(n.ts), kind: "note_added", host: id, subject: String(n.author), detail: String(n.body) };
+  })];
+}
 
 export const searchEvidence = (c: Conn, q: string, kind?: string) =>
   req(c, `/v1/search?q=${encodeURIComponent(q)}${kind ? `&kind=${encodeURIComponent(kind)}` : ""}`).then(

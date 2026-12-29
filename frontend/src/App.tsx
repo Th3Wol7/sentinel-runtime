@@ -24,6 +24,7 @@ import { AnalyzeDialog } from "./components/AnalyzeDialog";
 // Route modules are code-split: each loads on first navigation, keeping the
 // initial bundle (shell + Home) small. Home/AnalyzeDialog stay eager (shell).
 const Vulnerabilities = lazy(() => import("./components/Vulnerabilities").then((m) => ({ default: m.Vulnerabilities })));
+const Changes = lazy(() => import("./components/Operations").then(m => ({ default: m.Changes })));
 const RuntimeGraph = lazy(() => import("./components/RuntimeGraph"));
 const Reports = lazy(() => import("./components/Reports").then((m) => ({ default: m.Reports })));
 const Fleet = lazy(() => import("./components/Fleet").then((m) => ({ default: m.Fleet })));
@@ -301,10 +302,11 @@ function Dashboard({ conn, changeSession }: { conn: Conn | null; changeSession: 
                 focus={focus} onFinding={id => go("vulns", id)} />}
               {view === "containers" && <ContainerAwareness context={recovered?.context} findings={findings} onOpenCve={openCve} />}
               {view === "exploit" && <ExploitPrediction findings={findings} onOpenCve={openCve} />}
-              {view === "timeline" && <Timeline />}
+              {view === "timeline" && <Timeline conn={conn} />}
               {view === "reports" && conn && (
                 <section aria-label="My analyses" style={{ marginBottom: 20 }}>
                   <h2>My analyses</h2>
+                  {selected && reports.length > 1 && <Changes conn={conn} reports={reports} current={selected} />}
                   {selected && <Button size="small" onClick={() => exportReport(false)}>Export investigation</Button>}
                   {selected && inventory.length > 0 && <Button size="small" onClick={() => exportReport(true)}>CycloneDX 1.6 (JSON)</Button>}
                   <Button size="small" disabled={loading} onClick={() => refreshHistory(false)}>Refresh history</Button>

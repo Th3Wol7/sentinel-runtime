@@ -75,7 +75,7 @@ def collect() -> dict:
     context.update(ppid=os.getppid(), privileged=None, public_listener=None)
     if not hasattr(os, "geteuid"):
         context["root"] = None
-    for key in ("pod", "namespace", "node", "cloud_instance"):
+    for key in ("pod", "namespace", "node", "cloud_instance", "cloud_provider", "cloud_account", "cloud_region", "cluster", "deployment"):
         value = os.environ.get("SENTINEL_" + key.upper())
         if value:
             context[key] = value

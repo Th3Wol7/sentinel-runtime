@@ -7,6 +7,7 @@ import {
   Person20Regular, Play20Regular, Stop20Regular, BookDatabase20Regular, ArrowImport20Regular,
   DocumentArrowUp16Regular, GlobeArrowUp20Regular, Warning20Filled, ArrowUp20Filled, QuestionCircle20Regular,
 } from "@fluentui/react-icons";
+import { caseHistory, type Conn } from "../api";
 import { TimelineEvent, SAMPLE_EVENTS, eventLabel, formatTime, SUSPICIOUS } from "../timeline";
 
 const ICONS: Record<string, React.JSX.Element> = {
@@ -68,7 +69,10 @@ function buildTree(events: TimelineEvent[]): { roots: Proc[]; children: Map<numb
   return { roots, children };
 }
 
-export function Timeline() {
+export function Timeline({ conn }: { conn: Conn | null }) {
+  const [caseId, setCaseId] = useState("default");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
   const styles = useStyles();
   const [events, setEvents] = useState<TimelineEvent[]>([]);
   const [source, setSource] = useState("No data");
@@ -109,13 +113,30 @@ export function Timeline() {
 
   return (
     <Card>
+      {conn && <form className={styles.controls} onSubmit={async e => {
+        e.preventDefault();
+        setLoading(true);
+        setError("");
+        try {
+          const id = caseId.trim();
+          setEvents(await caseHistory(conn, id));
+          setSource("Case " + id + " · recording times");
+          setFilter("");
+          setView("events");
+        } catch { setError("Could not load this case."); }
+        finally { setLoading(false); }
+      }}>
+        <label>Case name <input value={caseId} disabled={loading} onChange={e => setCaseId(e.target.value)} /></label>
+        <Button type="submit" disabled={!caseId.trim() || loading}>Load case history</Button>
+        {error && <Text role="alert">{error}</Text>}
+      </form>}
       <div className={styles.head}>
         <div>
           <TabList selectedValue={view} onTabSelect={(_, d) => setView(d.value as "events" | "tree")} size="small">
             <Tab value="events">Timeline</Tab>
             <Tab value="tree">Process tree</Tab>
           </TabList>
-          <Caption1 className={styles.dim}>Reconstructed from snapshots and audit logs · {source}</Caption1>
+          <Caption1 className={styles.dim}>Event source · {source}</Caption1>
         </div>
         <div className={styles.controls}>
           {view === "events" && (

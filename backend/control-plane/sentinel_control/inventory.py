@@ -16,45 +16,51 @@ def validate_files(files):
             raise ValueError("Invalid module file evidence")
 
 
-def commonjs(rec):
-    packages = rec["node_packages"]
+def runtime_packages(rec):
+    java = "java_packages" in rec
+    if java and "node_packages" in rec:
+        raise ValueError("Mixed runtime observations")
+    packages = rec["java_packages" if java else "node_packages"]
+    ecosystem = "Java" if java else "npm"
+    method = "jvm_loaded_classes" if java else "commonjs_cache"
     unknown = rec.get("unresolved", [])
-    if (rec.get("observation") != "commonjs_cache" or not isinstance(packages, list)
+    if (rec.get("observation") != method or not isinstance(packages, list)
             or not isinstance(unknown, list) or not all(isinstance(f, str) and f for f in unknown)
             or not rec.get("target") or not rec.get("acquired_at")
             or rec.keys() & {"distributions", "versions", "python_top_level", "shared_objects", "executed", "dynamic_imports"}):
-        raise ValueError("Invalid CommonJS snapshot")
+        raise ValueError("Invalid runtime package snapshot")
     rows = []
     seen = set()
     for package in packages:
         if not isinstance(package, dict):
             raise ValueError("Invalid npm record")
         name, version = package.get("name"), package.get("version")
-        if (not isinstance(name, str) or not re.fullmatch(r"(?:@[\w.-]+/)?[\w.-]+", name, re.ASCII)
+        if (not isinstance(name, str) or not name or (not java and not re.fullmatch(r"(?:@[\w.-]+/)?[\w.-]+", name, re.ASCII))
+                or (java and not re.fullmatch(r"[^/\\\x00-\x1f]+[.]jar", name))
                 or (version is not None and (not isinstance(version, str) or not version))
                 or (name, version) in seen):
-            raise ValueError("Invalid or duplicate npm identity")
+            raise ValueError("Invalid or duplicate runtime package identity")
         seen.add((name, version))
         files = {name: package.get("files")}
         validate_files(files)
         if any(f["hash_checked"] for f in files[name]):
-            raise ValueError("CommonJS file hashes have no RECORD check")
-        rows.append({"ref": digest(["npm", name, version]), "name": name, "version": version,
-                     "kind": "distribution", "ecosystem": "npm", "attribution": "commonjs_cache",
+            raise ValueError("Runtime package file hashes have no RECORD check")
+        rows.append({"ref": digest([ecosystem, name, version]), "name": name, "version": version,
+                     "kind": "distribution", "ecosystem": ecosystem, "attribution": method,
                      "files": files, "installed": None, "loaded": True, "executed": None,
                      "load_evidence": [name], "trace_evidence": [], "dynamic_imports": [],
                      "correlation": "unchecked", "unchecked_reason": "inventory only"})
     for path in sorted(set(unknown)):
-        rows.append({"ref": digest(["commonjs", path]), "name": path, "version": None, "kind": "module",
-                     "ecosystem": "npm", "attribution": "unresolved", "files": {}, "installed": None,
+        rows.append({"ref": digest(["java" if java else "commonjs", path]), "name": path, "version": None, "kind": "module",
+                     "ecosystem": ecosystem, "attribution": "unresolved", "files": {}, "installed": None,
                      "loaded": True, "executed": None, "load_evidence": [path], "trace_evidence": [],
                      "dynamic_imports": [], "correlation": "unchecked", "unchecked_reason": "unresolved module"})
     return sorted(rows, key=lambda row: (row["name"], row["ref"]))
 
 
 def components(rec, mode):
-    if "node_packages" in rec:
-        return commonjs(rec)
+    if "node_packages" in rec or "java_packages" in rec:
+        return runtime_packages(rec)
     versions = rec.get("versions", {})
     aliases = rec.get("imports_by_distribution", {})
     if not isinstance(versions, dict) or not all(isinstance(v, str) for v in versions.values()):

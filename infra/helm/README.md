@@ -70,3 +70,7 @@ Then open the dashboard Fleet view → `http://localhost:8787` + the admin token
   control-plane restart.
 - Tokens are bearer secrets: expose the service over TLS (ingress/termination)
   before leaving the cluster, and scope `corsOrigins` (never `*`).
+
+## Optional analysis workers
+
+Build the [PostgreSQL image](../../docs/operations.md) and set the control plane image repository and tag to that build. Set `controlPlane.databaseSecret` to the name of an existing Secret with key `url` containing the PostgreSQL connection URL. Set `controlPlane.workers=2` for two queue consumers and leave SQLite persistence disabled. The chart does not provision the database. Workers default to zero.

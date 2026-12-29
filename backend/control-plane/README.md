@@ -22,7 +22,7 @@ The agent client ships with the [`agent`](../agent) package:
 
 ```bash
 sentinel-fleet enroll --server http://host:8787 --enroll-token "$SENTINEL_ENROLL_TOKEN" --name web-01
-sentinel-fleet run --interval 30      # heartbeat + periodic scan upload
+sentinel-fleet run --interval 30      # heartbeat only unless an artifact or workload directory is selected
 ```
 
 Enrollment stores the per-agent token in `~/.sentinel/agent.json`.
@@ -99,15 +99,13 @@ removal (revokes token, signals the agent to deregister).
 ## Tests
 
 ```bash
-pytest -q   # 31: registry, accounts/RBAC/sessions/audit, TOTP MFA, API keys,
+pytest -q   # registry, accounts/RBAC/sessions/audit, TOTP MFA, API keys,
             # LDAP simple-bind (mock directory), OIDC (mock userinfo), and a real
             # HTTP lifecycle driven by the agent client + login + role enforcement
 ```
 
 ## Known limits
 
-- Upgrade management queues the *command* and tracks reported versions; actually
-  swapping the agent binary is left to the host's package manager / image.
-- SQLite + a process-wide lock: fine for thousands of agents, not a sharded
-  fleet. Swap the `Store` for a real DB when you outgrow it.
+- Agents stage only locally approved wheels with matching digests. The host supervisor installs the release.
+- Keep SQLite on a local filesystem. For distributed workers, use the [PostgreSQL integration](../../docs/operations.md).
 - Tokens are bearer secrets, run behind TLS in production (`--tls-*` or a proxy).

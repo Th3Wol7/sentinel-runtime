@@ -51,6 +51,14 @@ def runtime_graph(inventory, findings, metadata, context):
         link(owner, destination, relation, pointer, observed=False)
         if key != "namespace":
             owner = destination
+    for key, label in (("cloud_provider", "Provider"), ("cloud_region", "Region"),
+                       ("cloud_account", "Account"), ("cluster", "Cluster"), ("deployment", "Deployment")):
+        value = context.get(key)
+        if value is not None:
+            if not isinstance(value, str) or not value.strip() or len(value) > 256:
+                raise ValueError("Invalid deployment context")
+            link(subject, node(key, label, value), "IN_" + label.upper(),
+                 "/recovered/context/" + key, observed=False)
     ports = context.get("ports", [])
     if not isinstance(ports, list) or any(type(p) is not int or not 1 <= p <= 65535 for p in ports):
         raise ValueError("Invalid listener port")

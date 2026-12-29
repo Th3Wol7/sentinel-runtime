@@ -90,6 +90,21 @@
         "--test",
         "frontend/tests/reports.test.mjs"
       ]
+    },
+    {
+      "id": "runtime-operations",
+      "area": "operations",
+      "expect": "Order fleet evidence, separate instances, persist private jobs and reject unsafe agent policy.",
+      "argv": [
+        "python",
+        "-B",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider",
+        "backend/control-plane/tests/test_operations.py"
+      ]
     }
   ]
 }

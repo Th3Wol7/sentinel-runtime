@@ -2,7 +2,7 @@
 
 **Which dependencies did this request actually use?**
 
-A static software bill of materials (SBOM) lists the components a scanner found in a build or manifest. Sentinel Runtime adds a record of what a Python script loaded, which modules it imported dynamically and which advisory-listed functions it called. It also captures loaded Node.js CommonJS packages.
+A static software bill of materials (SBOM) lists the components a scanner found in a build or manifest. Sentinel Runtime adds a record of what a Python script loaded, which modules it imported dynamically and which advisory-listed functions it called. It also captures loaded Node.js CommonJS packages and JARs backing loaded Java classes.
 
 In the [web benchmark](docs/benchmarks.md#web-workloads), Syft and Sentinel agreed on all 16 installed Python packages and versions. The Flask request loaded **12** packages. The Django request loaded **10**. Both handlers imported Requests dynamically. The same static inventory described both environments, but the two requests exercised different code.
 
@@ -98,6 +98,12 @@ With Node.js 22 on your path, run a CommonJS application that loads packages fro
 ```
 
 Sentinel reads the main thread's CommonJS cache at exit and records package names, versions, file hashes and npm package URLs. The snapshot excludes ES modules, workers, evicted entries and packages that never entered the cache. This mode supports inventory and replay only. Python build comparison, advisory matching and call tracing do not apply.
+
+## Compare deployments and monitor services
+
+Save one report per release under the same account. In Reports, select the previous deployment as a baseline. Follow a newly loaded dependency back to its capture in Agent Fleet. Compare runs with similar traffic since an unvisited path can leave a dependency absent from one sample.
+
+The [operations guide](docs/operations.md) covers periodic Python and CommonJS snapshots, JVM instrumentation, case history, fleet policy, PostgreSQL workers and verified Neo4j publication.
 
 ## Verify and share a runtime SBOM
 
