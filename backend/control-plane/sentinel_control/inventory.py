@@ -18,11 +18,17 @@ def validate_files(files):
 
 def runtime_packages(rec):
     java = "java_packages" in rec
-    if java and "node_packages" in rec:
+    extra = "runtime_packages" in rec
+    if sum(k in rec for k in ("java_packages", "node_packages", "runtime_packages")) != 1:
         raise ValueError("Mixed runtime observations")
-    packages = rec["java_packages" if java else "node_packages"]
+    packages = rec["runtime_packages" if extra else "java_packages" if java else "node_packages"]
     ecosystem = "Java" if java else "npm"
     method = "jvm_loaded_classes" if java else "commonjs_cache"
+    if extra:
+        method = rec.get("observation")
+        if method not in ("ruby_loaded_features", "php_included_files"):
+            raise ValueError("Unknown runtime observation")
+        ecosystem = "RubyGems" if method == "ruby_loaded_features" else "Packagist"
     unknown = rec.get("unresolved", [])
     if (rec.get("observation") != method or not isinstance(packages, list)
             or not isinstance(unknown, list) or not all(isinstance(f, str) and f for f in unknown)
@@ -35,8 +41,13 @@ def runtime_packages(rec):
         if not isinstance(package, dict):
             raise ValueError("Invalid npm record")
         name, version = package.get("name"), package.get("version")
-        if (not isinstance(name, str) or not name or (not java and not re.fullmatch(r"(?:@[\w.-]+/)?[\w.-]+", name, re.ASCII))
-                or (java and not re.fullmatch(r"[^/\\\x00-\x1f]+[.]jar", name))
+        if java and package.get("maven"):
+            name = package["maven"]
+            if not isinstance(name, str) or not re.fullmatch(r"[\w.-]+:[\w.-]+", name, re.ASCII):
+                raise ValueError("Invalid Maven coordinate")
+        if (not isinstance(name, str) or not name or (extra and not re.fullmatch(r"[\w.-]+(?:/[\w.-]+)?", name, re.ASCII))
+                or (not java and not extra and not re.fullmatch(r"(?:@[\w.-]+/)?[\w.-]+", name, re.ASCII))
+                or (java and not package.get("maven") and not re.fullmatch(r"[^/\\\x00-\x1f]+[.]jar", name))
                 or (version is not None and (not isinstance(version, str) or not version))
                 or (name, version) in seen):
             raise ValueError("Invalid or duplicate runtime package identity")
@@ -45,8 +56,13 @@ def runtime_packages(rec):
         validate_files(files)
         if any(f["hash_checked"] for f in files[name]):
             raise ValueError("Runtime package file hashes have no RECORD check")
+        source = method
+        if ecosystem == "npm" and any(f.get("loader") == "esm" for f in files[name]):
+            source = "node_mixed" if any(f.get("loader") != "esm" for f in files[name]) else "esm_load"
+        if java and package.get("maven"):
+            source = "jvm_maven_metadata"
         rows.append({"ref": digest([ecosystem, name, version]), "name": name, "version": version,
-                     "kind": "distribution", "ecosystem": ecosystem, "attribution": method,
+                     "kind": "distribution", "ecosystem": ecosystem, "attribution": source,
                      "files": files, "installed": None, "loaded": True, "executed": None,
                      "load_evidence": [name], "trace_evidence": [], "dynamic_imports": [],
                      "correlation": "unchecked", "unchecked_reason": "inventory only"})
@@ -59,7 +75,7 @@ def runtime_packages(rec):
 
 
 def components(rec, mode):
-    if "node_packages" in rec or "java_packages" in rec:
+    if "node_packages" in rec or "java_packages" in rec or "runtime_packages" in rec:
         return runtime_packages(rec)
     versions = rec.get("versions", {})
     aliases = rec.get("imports_by_distribution", {})

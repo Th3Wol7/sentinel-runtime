@@ -7,7 +7,7 @@ import secrets
 import time
 
 from sentinel_agent.evidence import digest
-from . import analyze, isolated, sync
+from . import analyze, isolated, lifecycle, sync
 from .store import Store, database_path
 
 
@@ -40,7 +40,7 @@ def timeline(db, agent):
             continue
         target = data["target"]
         ctx = data.get("context") or {}
-        packages = data.get("node_packages", data.get("java_packages", []))
+        packages = data.get("node_packages", data.get("java_packages", data.get("runtime_packages", [])))
         modules = set(data.get("python_top_level", [])) | {p["name"] for p in packages}
         key = (ctx.get("deployment") or target["system"], target["process"], ctx.get("namespace"),
                ctx.get("cluster"), ctx.get("cloud_account"))
@@ -67,11 +67,10 @@ def timeline(db, agent):
 def enqueue(db, owner, agent, capture):
     job = secrets.token_hex(16)
     with db._lock, db.transaction():
-        if db.postgres:
-            db._db.execute("SELECT pg_advisory_xact_lock(42819611)")
-        else:
-            db._db.execute("BEGIN IMMEDIATE")
-        if db._db.execute("SELECT count(*) AS n FROM analysis_jobs WHERE status IN ('queued','running')").fetchone()["n"] >= 1000:
+        lifecycle.exclusive(db)
+        if not db.get_capture(agent, capture):
+            raise ValueError("Missing capture")
+        if not lifecycle.capacity(db):
             raise ValueError("Analysis queue full")
         db._db.execute("INSERT INTO analysis_jobs (id,owner,agent,capture,status,created,feed_id) "
                        "VALUES (?,?,?,?,'queued',?,?)", (job, owner, agent, capture, time.time(), sync.active(db)))
@@ -120,14 +119,48 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db")
     parser.add_argument("--once", action="store_true")
+    parser.add_argument("--retention-days", type=int, default=os.environ.get("SENTINEL_RETENTION_DAYS"))
     args = parser.parse_args()
+    if args.retention_days is not None and args.retention_days < 1:
+        parser.error("Retention requires at least one day")
     args.db = database_path(args.db)
     if not args.db or args.db == ":memory:":
         parser.error("Use a persistent database")
     db = Store(args.db)
+    worker = secrets.token_hex(8)
+    heartbeat = cleanup = 0
     while True:
+        if time.monotonic() >= heartbeat:
+            lifecycle.pulse(db, worker)
+            heartbeat = time.monotonic() + 15
+        if args.retention_days and time.monotonic() >= cleanup:
+            lifecycle.expire(db, args.retention_days)
+            cleanup = time.monotonic() + 300
         handled = work(db)
         if args.once:
             return
         if not handled:
             time.sleep(2)
+
+
+def inventory_delta(db, agent, capture, baseline=None):
+    """Compare two retained snapshots for the same collector and process lifetime."""
+    def read(key):
+        raw = db.get_capture(agent, key)
+        if not raw:
+            raise ValueError("Missing snapshot")
+        data = json.loads(raw)
+        target = data.get("target", {})
+        rows = analyze.components(data, "recovered")
+        return target, data["acquired_at"], digest(raw.encode()), {item["ref"]: item for item in rows}
+
+    target, stamp, artifact, current = read(capture)
+    prior, base = {}, None
+    if baseline is not None:
+        old, start, base, prior = read(baseline)
+        if (not target.get("instance_id") or old != target or not 0 < target.get("pid", 0) or
+                datetime.fromisoformat(start.replace("Z", "+00:00")) >= datetime.fromisoformat(stamp.replace("Z", "+00:00"))):
+            raise ValueError("Expected an earlier snapshot of this instance")
+    return dict(target=target, acquired_at=stamp, baseline=base, artifact=artifact,
+                upsert=[current[k] for k in sorted(current) if prior.get(k) != current[k]],
+                removed=sorted(prior.keys() - current.keys()), total=len(current))

@@ -14,7 +14,11 @@ Keep your static SBOM for release coverage. Use Sentinel alongside it when you n
 
 Double-click **Start Sentinel.cmd** on Windows or run `python start.py` from the repository root. The first launch needs Python 3.10 or newer with Tk, Node.js 22.14 or newer, npm and internet access. Allow several minutes for setup. Later launches reuse `.sentinel-local/`.
 
-In the tab that opens, select **This computer**. Find a running app by name or PID, review its TCP peers and capture mapped libraries for the runtime SBOM. On Windows, confirm a product identifier before checking CVEs with NVD. For installed Python and npm packages, choose **Folder or drive** and review the package list before sending a page to OSV.
+In the tab that opens, select **This computer**. Find a running app by name or PID, review its TCP peers and capture mapped libraries for the runtime SBOM. On Windows, confirm a product identifier before checking CVEs with NVD. Enable the optional network list to flag peers in listed ranges without sending their addresses off the machine.
+
+- **Installed apps** lists machine and current-user Windows registrations and current-user Appx packages.
+- **Folder or drive** reads Python, npm, Maven, NuGet, Composer and Windows executable metadata. Review each page before sending package identifiers to OSV.
+- **HTTP requests** summarizes an app-provided HAR in your browser. It flags cleartext destinations and potentially sensitive field names. It cannot decrypt other processes’ traffic or attribute a request to a PID.
 
 [Inspect a process, check a drive or troubleshoot startup](docs/user-guide.md#inspect-this-computer). Use the traced workflow below for imports and function calls.
 
@@ -71,7 +75,7 @@ Choose a trusted script that exercises a real application path and exits. Sentin
 
 Open **Runtime Graph** to explore a capture, including components without CVEs. Select a relationship to inspect the evidence behind it. In **Vulnerabilities**, use **Trace score to evidence** to follow a finding back to the same graph. For recurring snapshots, [configure a cooperating workload](docs/user-guide.md#monitor-cooperating-workloads).
 
-Use CycloneDX JSON with PyPI package URLs for `--build`. Omit the option if you have no build SBOM. To check a saved capture against OSV, run the following command. It sends PyPI package names and versions to OSV, sends matching CVE IDs to FIRST for EPSS and checks the CISA KEV catalog. Replay uses the saved matches.
+Use CycloneDX or SPDX 2.3 JSON with PyPI package URLs for `--build`. Omit the option if you have no build SBOM. To check a saved capture against OSV, run the following command. It sends PyPI package names and versions to OSV, sends matching CVE IDs to FIRST for EPSS and checks the CISA KEV catalog. Replay uses the saved matches.
 
 ```sh
 .tools/bin/sentinel analyze --online --build build.cdx.json --out osv-run release-run/capture.json
@@ -105,7 +109,9 @@ With Node.js 22 on your path, run a CommonJS application that loads packages fro
 .tools/bin/sentinel verify node-run
 ```
 
-Sentinel reads the main thread's CommonJS cache at exit and records package names, versions, file hashes and npm package URLs. The snapshot excludes ES modules, workers, evicted entries and packages that never entered the cache. This mode supports inventory and replay only. Python build comparison, advisory matching and call tracing do not apply.
+Sentinel reads the main thread's CommonJS cache at exit and records package names, versions, file hashes and npm package URLs. Use `--esm` instead of `--node` on Node 22.15+ or 24+ for ES module load events alongside the cache. Worker threads and evicted CommonJS entries can be missed. A load does not prove a particular function executed.
+
+Use `sentinel run --ruby` or `sentinel run --php` for cooperative RubyGems or Composer inventory. For npm and unambiguous Maven coordinates, [synchronize an exact-version OSV snapshot](docs/operations.md#check-runtime-packages). [Operations](docs/production.md) covers queue health, retention, upgrades and recovery. [Integrations](docs/operations.md#verify-a-cloud-resource-or-publish-an-sbom) covers EC2 resource checks and Dependency-Track submission.
 
 ## Compare deployments and monitor services
 

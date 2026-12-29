@@ -1,8 +1,8 @@
 import { readAnalysis } from "./api";
 
-type Peer = { ip: string; port: number; public: boolean; match: boolean };
+type Peer = { ip: string; port: number; public: boolean; match: boolean; listed?: string };
 export type Task = { pid: number; started: string; name: string; peers: Peer[]; listeners: number[] };
-export type Snapshot = { rows: Task[]; skipped: number; network: boolean; at: string };
+export type Snapshot = { rows: Task[]; skipped: number; network: boolean; at: string; sources: string[]; windows: boolean };
 type Package = { id: string; ecosystem: string; name: string; version: string; path: string; copies: number };
 export type Scan = { state: string; folder: string; visited: number; skipped: number; count: number; packages: Package[] };
 
@@ -13,7 +13,7 @@ function task(row: unknown): row is Task {
   return object(row) && typeof row.pid === "number" && typeof row.started === "string" && typeof row.name === "string"
     && Array.isArray(row.listeners) && row.listeners.every(Number.isInteger)
     && Array.isArray(row.peers) && row.peers.every(p => object(p) && typeof p.ip === "string"
-      && typeof p.port === "number" && typeof p.public === "boolean" && typeof p.match === "boolean");
+      && typeof p.port === "number" && typeof p.public === "boolean" && typeof p.match === "boolean" && (p.listed === undefined || typeof p.listed === "string"));
 }
 function component(p: unknown): p is Package {
   return object(p) && typeof p.copies === "number"
@@ -31,11 +31,17 @@ async function post(token: string, route: string, body: object) {
   return result;
 }
 
-export async function snapshot(token: string, watch: string): Promise<Snapshot> {
-  const { rows, skipped, network, at } = await post(token, "processes", { watch });
+export async function snapshot(token: string, watch: string, reputation: boolean): Promise<Snapshot> {
+  const { rows, skipped, network, at, sources = [], windows } = await post(token, "processes", { watch, reputation });
   if (!Array.isArray(rows) || !rows.every(task) || typeof skipped !== "number"
     || typeof network !== "boolean" || typeof at !== "string") throw new Error("Invalid process snapshot");
-  return { rows, skipped, network, at };
+  if (!Array.isArray(sources) || typeof windows !== "boolean") throw new Error("Invalid local capabilities");
+  const labels = sources.map(source => {
+    if (!object(source) || typeof source.published !== "string" || typeof source.copyright !== "string"
+      || typeof source.records !== "number") throw new Error("Invalid network source");
+    return source.records + " prefixes · " + source.published + " · " + source.copyright;
+  });
+  return { rows, skipped, network, at, sources: labels, windows };
 }
 
 export async function capture(token: string, { pid, started }: Task) {
@@ -71,4 +77,16 @@ export async function nvd(token: string, query: { name: string; version: string 
   if (!Array.isArray(items) || !items.every(v => typeof v === "string") || typeof partial !== "boolean")
     throw new Error("Invalid catalog response");
   return { items, partial };
+}
+
+type Registration = { name: string; version: string; publisher: string; source: string; key: string };
+function registration(row: unknown): row is Registration {
+  return object(row) && [row.name, row.version, row.publisher, row.source, row.key].every(v => typeof v === "string");
+}
+
+export async function installed(token: string): Promise<{ apps: Registration[]; warnings: string[] }> {
+  const { apps, warnings } = await post(token, "installed", {});
+  if (!Array.isArray(apps) || !apps.every(registration) || !Array.isArray(warnings)
+    || !warnings.every(w => typeof w === "string")) throw new Error("Invalid Windows inventory");
+  return { apps, warnings };
 }

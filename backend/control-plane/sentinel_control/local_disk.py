@@ -12,12 +12,16 @@ import subprocess
 import sys
 import threading
 import urllib.request
+import zipfile
+import zlib
 
 
 def choose_folder():
     # Tk needs its own main thread. Never take a filesystem path from HTTP.
     code = """
-import json, tkinter as tk
+import json
+import zipfile
+import zlib, tkinter as tk
 from tkinter import filedialog
 root = tk.Tk()
 root.withdraw()
@@ -27,22 +31,61 @@ print(json.dumps(filedialog.askdirectory(parent=root, mustexist=True, title="Cho
     return json.loads(subprocess.check_output([sys.executable, "-I", "-c", code], timeout=180))
 
 
-def package(path):
+def candidates(path):
+    if path.suffix.lower() == ".exe":
+        from .local import windows_product
+        product = windows_product(str(path))
+        if not product:
+            raise ValueError
+        yield "Windows", product["name"], product["version"]
+        return
+    if path.suffix.lower() == ".jar":
+        if path.stat().st_size > 64 * 1024 * 1024:
+            raise ValueError
+        with zipfile.ZipFile(path) as archive:
+            found = False
+            for entry in archive.infolist():
+                if not re.fullmatch(r"META-INF/maven/[^/]+/[^/]+/pom\.properties", entry.filename):
+                    continue
+                if (entry.file_size > 16384 or entry.compress_size > 16384 or entry.flag_bits & 1
+                        or entry.compress_type not in (zipfile.ZIP_DEFLATED, zipfile.ZIP_STORED)):
+                    raise ValueError
+                with archive.open(entry) as stream:
+                    fields = dict(re.findall(r"(?m)^(groupId|artifactId|version)=([^\r\n]+)",
+                                             stream.read(16384).decode("utf-8")))
+                yield "Maven", fields["groupId"] + ":" + fields["artifactId"], fields["version"]
+                found = True
+            if not found:
+                raise ValueError
+        return
     with path.open("rb") as f:
         raw = f.read(262145)
     if path.name == "METADATA":
         headers = BytesHeaderParser().parsebytes(raw)
-        ecosystem, name, version = "PyPI", headers.get("Name"), headers.get("Version")
+        yield "PyPI", headers.get("Name"), headers.get("Version")
     else:
         if len(raw) > 262144:
             raise ValueError
         data = json.loads(raw)
         if not isinstance(data, dict):
             raise ValueError
-        ecosystem, name, version = "npm", data.get("name"), data.get("version")
-    if (not isinstance(name, str) or not re.fullmatch(r"(?:@[\w.-]+/)?[\w.-]{1,214}", name, re.ASCII)
-            or len(name) > 214 or not isinstance(version, str)
-            or not re.fullmatch(r"[a-zA-Z0-9_.+!~-]{1,128}", version)):
+        if path.name.endswith(".deps.json"):
+            for label, info in data["libraries"].items():
+                if info.get("type") == "package":
+                    name, version = label.split("/")
+                    yield "NuGet", name, version
+        elif path.name == "installed.json":
+            for item in data["packages"]:
+                yield "Packagist", item["name"], item["version"]
+        else:
+            yield "npm", data.get("name"), data.get("version")
+
+
+def package(path, ecosystem, name, version):
+    if not isinstance(name, str) or not isinstance(version, str) or not name.strip() or not version.strip():
+        raise ValueError
+    if ecosystem != "Windows" and (not re.fullmatch(r"(?:@?[\w.-]+[/:])?[\w.-]+", name, re.ASCII)
+                                    or len(name) > 214 or not re.fullmatch(r"[a-zA-Z0-9_.+!~-]{1,128}", version)):
         raise ValueError
     identity = json.dumps([ecosystem, name, version]).encode()
     return dict(id=hashlib.sha256(identity).hexdigest(), ecosystem=ecosystem, name=name, version=version,
@@ -76,7 +119,7 @@ class DiskScan:
     def select(self, ids):
         with self.lock:
             if (self.state in ("Choosing", "Scanning") or not isinstance(ids, list) or not 1 <= len(ids) <= 100
-                    or not all(isinstance(i, str) and i in self.items for i in ids)):
+                    or not all(isinstance(i, str) and i in self.items and self.items[i]["ecosystem"] != "Windows" for i in ids)):
                 raise ValueError
             return [self.items[i] for i in ids]
 
@@ -121,18 +164,24 @@ class DiskScan:
                                 else:
                                     self.skipped += 1
                                 continue
-                            if not ((entry.name == "METADATA" and folder.name.endswith(".dist-info"))
+                            if not (entry.name.lower().endswith(".jar") or entry.name.endswith(".deps.json")
+                                    or (os.name == "nt" and entry.name.lower().endswith(".exe"))
+                                    or (entry.name == "installed.json" and folder.name == "composer")
+                                    or (entry.name == "METADATA" and folder.name.endswith(".dist-info"))
                                     or (entry.name == "package.json" and (folder.parent.name == "node_modules"
                                         or (folder.parent.name.startswith("@") and folder.parent.parent.name == "node_modules")))):
                                 continue
                             if entry.is_file(follow_symlinks=False):
-                                item = package(Path(entry.path))
-                                previous = self.items.setdefault(item["id"], item)
-                                if previous is not item:
-                                    previous["copies"] += 1
-                                if len(self.items) >= 10000:
-                                    return "Stopped at 10,000 distinct versions"
-                        except (OSError, ValueError, RecursionError):
+                                path = Path(entry.path)
+                                for candidate in candidates(path):
+                                    item = package(path, *candidate)
+                                    previous = self.items.setdefault(item["id"], item)
+                                    if previous is not item:
+                                        previous["copies"] += 1
+                                    if len(self.items) >= 10000:
+                                        return "Stopped at 10,000 distinct versions"
+                        except (OSError, ValueError, RecursionError, KeyError, TypeError, AttributeError,
+                                zipfile.BadZipFile, zlib.error, RuntimeError, EOFError, OverflowError):
                             self.skipped += 1
             except OSError:
                 self.skipped += 1

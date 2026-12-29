@@ -56,6 +56,13 @@ def export(report):
         if row.get("ecosystem") == "npm" and row["kind"] == "distribution":
             scope, _, package = name.rpartition("/")
             item["purl"] = PackageURL(type="npm", namespace=scope or None, name=package, version=row["version"]).to_string()
+        elif row.get("attribution") == "jvm_maven_metadata":
+            group, artifact = name.split(":")
+            item["purl"] = PackageURL(type="maven", namespace=group, name=artifact, version=row["version"]).to_string()
+        elif row.get("ecosystem") in ("RubyGems", "Packagist") and row["kind"] == "distribution":
+            namespace, _, package = name.rpartition("/")
+            kind = "gem" if row["ecosystem"] == "RubyGems" else "composer"
+            item["purl"] = PackageURL(type=kind, namespace=namespace or None, name=package, version=row["version"]).to_string()
         elif row.get("ecosystem") != "Java" and row["kind"] == "distribution" and re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", normalized(name)):
             item["purl"] = PackageURL(type="pypi", name=normalized(name), version=row["version"]).to_string()
         bom["components"].append(item)

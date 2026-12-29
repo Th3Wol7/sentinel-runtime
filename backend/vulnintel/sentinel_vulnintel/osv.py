@@ -55,12 +55,10 @@ def parse_response(obj: dict, ecosystem: str) -> list[dict]:
 
 
 def _severity(vuln: dict) -> str:
-    # OSV gives a CVSS vector, not a band; take database_specific severity when
-    # present, else a conservative default.
     sev = (vuln.get("database_specific") or {}).get("severity")
     if isinstance(sev, str):
         return sev.upper()
-    return "HIGH" if vuln.get("severity") else "MEDIUM"
+    return "UNKNOWN"
 
 
 def query(name: str, version: str, ecosystem: str, url: str = "https://api.osv.dev/v1/query", timeout: float = 15) -> list[dict]:
@@ -69,4 +67,11 @@ def query(name: str, version: str, ecosystem: str, url: str = "https://api.osv.d
     ).encode()
     req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 (fixed host)
-        return parse_response(json.load(resp), ecosystem)
+        data = json.load(resp)
+        if (not isinstance(data, dict) or data.get("next_page_token") or data.get("error")
+                or not isinstance(data.get("vulns", []), list)):
+            raise ValueError("Incomplete OSV response")
+        for item in data.get("vulns", []):
+            if not isinstance(item, dict) or not isinstance(item.get("id"), str) or not item["id"].strip():
+                raise ValueError("Missing OSV identifier")
+        return parse_response({"vulns": [v for v in data.get("vulns", []) if not v.get("withdrawn")]}, ecosystem)

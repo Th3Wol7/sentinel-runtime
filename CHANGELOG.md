@@ -9,6 +9,12 @@ All notable changes to this project are documented here. The format is based on
   `scripts/` with standard open-source governance files.
 
 ### Added
+- Compare retained inventories, deduplicate repeated captures, monitor workers, retry failed jobs and expire old records on an opt-in schedule.
+- Verify locally approved agent installations and rollbacks. Restrict OIDC identities by issuer, tenant and group.
+- Capture Node ES modules, RubyGems and Composer files. Synchronize npm and Maven advisories and compare SPDX 2.3 Python builds.
+- Check EC2 resource identity and submit replayed CycloneDX inventories to Dependency-Track.
+- Review Windows registrations, local network reputation and redacted HTTP archive summaries in **This computer**.
+- Discover Maven, NuGet, Composer and Windows executable metadata in folder scans.
 - Launch the local dashboard with `python start.py` or **Start Sentinel.cmd** on Windows.
 - Inspect running processes, TCP peers and mapped libraries in **This computer**.
   Review Windows product CVEs through NVD and installed Python and npm packages through OSV on request.

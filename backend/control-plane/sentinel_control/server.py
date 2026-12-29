@@ -27,7 +27,7 @@ import ssl
 from flask import Flask, jsonify, request
 
 from sentinel_agent import fleet
-from . import analyze, isolated, operations, sync, feeds, ldapauth, oidc, totp
+from . import analyze, isolated, operations, sync, feeds, ldapauth, lifecycle, oidc, totp
 from .ratelimit import LoginLimiter
 from .store import Store, rank
 
@@ -94,10 +94,7 @@ def create_app(
         if auth.get("oidc_userinfo"):
             claims = oidc.validate(tok, auth["oidc_userinfo"])
             if claims:
-                return {
-                    "username": oidc.principal(claims, auth.get("oidc_email_claim", "email")),
-                    "role": oidc.role_for(claims, auth.get("oidc_admin_group"), auth.get("oidc_groups_claim", "groups")),
-                }
+                return oidc.identity(claims, auth)
         return None
 
     def require(min_role: str) -> dict:
@@ -309,6 +306,28 @@ def create_app(
         store.audit(owner, "queue_analysis", job)
         return jsonify(id=job), 202
 
+    @app.get("/v1/agents/<id>/captures/<int:capture>/inventory")
+    def incremental_inventory(id, capture):
+        require("admin")
+        try:
+            baseline = int(request.args["from"]) if "from" in request.args else None
+            return jsonify(operations.inventory_delta(store, id, capture, baseline))
+        except (ValueError, KeyError, TypeError, AttributeError):
+            raise ApiError(400, "Invalid snapshot or incompatible baseline")
+
+    @app.get("/v1/queue")
+    def queue_metrics():
+        require("admin")
+        return jsonify(lifecycle.metrics(store))
+
+    @app.post("/v1/jobs/<job>/retry")
+    def retry_job(job):
+        owner = require("admin" if production else "viewer")["username"]
+        if not lifecycle.retry(store, owner, job):
+            raise ApiError(409, "No retryable job for this owner")
+        store.audit(owner, "retry_job", job)
+        return jsonify(id=job), 202
+
     @app.get("/v1/jobs/<job>")
     def get_job(job):
         result = operations.job_status(store, require("viewer")["username"], job)
@@ -481,10 +500,10 @@ def create_app(
                             (target.get("instance_id"), target.get("container_id"), context.get("deployment"),
                              context.get("namespace"), context.get("cluster"), context.get("cloud_account"))):
                         raise ValueError
-                    if "node_packages" in data or "java_packages" in data:
+                    if "node_packages" in data or "java_packages" in data or "runtime_packages" in data:
                         if "python_top_level" in data:
                             raise ValueError
-                        b["loaded"] = [item["name"] for item in data.get("node_packages", data.get("java_packages"))]
+                        b["loaded"] = [item["name"] for item in data.get("node_packages", data.get("java_packages", data.get("runtime_packages")))]
                         b["installed"] = None
                     else:
                         b["loaded"] = data["python_top_level"]
@@ -493,8 +512,8 @@ def create_app(
                         raise ValueError
                 except (ValueError, KeyError, TypeError, AttributeError):
                     raise ApiError(400, "invalid workload capture or digest")
-            store.add_result(id, b)
-            return jsonify({"ok": True}), 202
+            result_id = store.add_result(id, b)
+            return jsonify({"ok": True, "result_id": result_id}), 202
         if action == "upgrade":
             p = require("admin")
             request_data = body()

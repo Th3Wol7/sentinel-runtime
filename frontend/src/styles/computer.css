@@ -32,3 +32,19 @@
   .pc-stats { grid-template-columns: 1fr 1fr; }
   .pc-scroll { height: 230px; }
 }
+
+.pc-registration {
+  width: 100%;
+  display: block;
+  text-align: left;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  padding: 10px;
+  color: var(--ink);
+  font: inherit;
+  background: transparent;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.computer summary { cursor: pointer; color: var(--accent-hi); }
+.pc-switch { display: flex; flex-wrap: wrap; }

@@ -11,10 +11,29 @@ const instance = crypto.randomBytes(32).toString("hex");
 
 const period = Number(process.env.SENTINEL_SAMPLE_MS || 0);
 delete process.env.SENTINEL_SAMPLE_MS;
+const modules = new Map();
+if (process.env.SENTINEL_NODE_ESM === "1") {
+  delete process.env.SENTINEL_NODE_ESM;
+  const { registerHooks } = require("node:module");
+  const { fileURLToPath } = require("node:url");
+  if (!registerHooks) throw new Error("ES module capture requires Node 22.15+ or 24+");
+  registerHooks({
+    load(url, context, nextLoad) {
+      const result = nextLoad(url, context);
+      if (url.startsWith("file:") && result.format === "module" && result.source != null) {
+        const filename = fileURLToPath(url);
+        modules.set(filename, { filename, loaded: true,
+          sha256: crypto.createHash("sha256").update(result.source).digest("hex") });
+      }
+      return result;
+    }
+  });
+}
+
 function sample(output) {
   const packages = new Map();
   const unresolved = [];
-  for (const mod of Object.values(require.cache)) {
+  for (const mod of [...Object.values(require.cache), ...modules.values()]) {
     if (!mod.loaded) continue;
     const parts = mod.filename.split(path.sep);
     const index = parts.lastIndexOf("node_modules");
@@ -25,10 +44,10 @@ function sample(output) {
     try {
       const { name, version } = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
       if (!name || typeof name !== "string") throw new Error("Missing package name");
-      const sha256 = crypto.createHash("sha256").update(fs.readFileSync(mod.filename)).digest("hex");
+      const sha256 = mod.sha256 || crypto.createHash("sha256").update(fs.readFileSync(mod.filename)).digest("hex");
       const key = JSON.stringify([name, version]);
       if (!packages.has(key)) packages.set(key, { name, version: version || null, files: [] });
-      packages.get(key).files.push({ file: relative, sha256, hash_checked: false });
+      packages.get(key).files.push({ file: relative, sha256, hash_checked: false, loader: mod.sha256 ? "esm" : "commonjs" });
     } catch {
       unresolved.push(relative);
     }

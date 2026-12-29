@@ -13,11 +13,28 @@ Use the browser tab that opens automatically. The **This computer** view require
 3. Select **Capture libraries**. Open the runtime SBOM or save the capture. Check the file paths before sharing it. A mapped library does not prove a function ran. For imports and calls, [trace a run](../README.md#capture-your-first-run).
 4. When Windows supplies a product name and version from the executable on disk, compare them with the running app. **Find product in NVD** sends those two fields to the public catalog. Confirm the vendor, product and version before sending the selected identifier for a CVE lookup. The search considers up to 100 catalog entries and displays up to 100 CVEs. Check affected configurations with the publisher before updating or removing software.
 
+### Check a network peer
+
+Enable **Check public peers against Spamhaus DROP** to download the [IPv4 and IPv6 lists](https://www.spamhaus.org/blocklists/do-not-route-or-peer/). Review the [terms](https://www.spamhaus.org/drop/terms/) first. Check publication dates, then select **IP list matches** and inspect a peer’s prefix and listing ID. Manual IP matches are labeled separately.
+
+The launcher caches both lists together in memory for an hour. A failed download, mismatched record count or publication more than seven days old at download leaves reputation unchecked. No match only means the address did not match these lists. Verify the destination with the software publisher before taking action.
+
+### Review request data
+
+1. In your own application’s browser developer tools, open **Network**, reproduce the action and export a sanitized HAR. Protect the original even after sanitization.
+2. Open **HTTP requests** and select the HAR. The tab accepts up to 16 MiB and 10,000 entries. Processing stays in this tab.
+3. Check the destination origin, method, response status availability and reported body size. Filter for HTTP and flagged fields. Field names in headers, URLs, forms and JSON can suggest credentials, personal identifiers, payment or location data. These are hints. Missing, binary or oversized bodies may remain unclassified. Text parsing stops at 262,144 characters per body.
+4. Confirm the intended destination and data in the application. A recorded status can come from a cache. The log cannot establish delivery or prove which OS process made a request. Choose **Clear request summary** when done.
+
+### Review Windows registrations
+
+Open **Installed apps** and search by name, source or publisher. Select one entry and compare its version with the app before a lookup. **Refresh inventory** rereads machine uninstall registry views, current-user uninstall entries and current-user Appx packages, including frameworks and resources. Multiple records can belong to one app. Review warnings about unavailable sources. Other users’ private registrations, hidden entries without display names and portable tools can be absent.
+
 ### Scan a folder or drive
 
-Select **Folder or drive**, then **Choose folder or drive**. Pick a project folder or drive root in the desktop dialog. Review progress or stop early. Sentinel checks Python `.dist-info/METADATA` and installed npm `package.json` files under `node_modules`. It groups copies by ecosystem, name and version and shows the first path. The scan skips links, inaccessible entries and invalid metadata. It stops at 10,000 distinct versions.
+Select **Folder or drive**, then **Choose folder or drive**. Pick a project folder or drive root in the desktop dialog. Review progress or stop early. Sentinel checks Python `.dist-info/METADATA`, npm `package.json` under `node_modules`, embedded Maven `pom.properties` in JARs, package entries in .NET `.deps.json`, Composer 2 `composer/installed.json` and product versions in local Windows executables. The scanner limits JSON documents to 256 KiB, JARs to 64 MiB and Maven records to 16 KiB. It groups copies by ecosystem, name and version and shows the first path. The scan skips links, inaccessible entries and invalid metadata. It stops at 10,000 distinct versions.
 
-Filter the list before selecting **Check … with OSV**. This sends the visible page of up to 100 package names, ecosystems and versions to OSV, including any private names on that page. An empty result does not guarantee safety. Disk inventory cannot establish which app used a package.
+Filter the list before selecting **Check … with OSV**. Use **Review with NVD** separately for Windows files. OSV receives up to 100 non-Windows package names, ecosystems and versions, including any private names on that page. An empty result does not guarantee safety. Disk inventory cannot establish which app used a package.
 
 Local inspection runs with your account permissions. Windows and Linux support library snapshots where the OS allows access. macOS lacks this mapping view. The hosted API, production mode and headless launcher do not expose local inspection. Sentinel never kills processes or uninstalls applications.
 
@@ -120,3 +137,9 @@ From the repository root, install the chart with an ingress class available in y
 helm install sentinel ./infra/helm --set dashboard.enabled=true \
   --set ingress.enabled=true --set ingress.className=nginx --set ingress.host=sentinel.example.com
 ```
+
+## Check a service before deployment
+
+Run a representative request or test suite under the [runtime collector](operations.md#check-runtime-packages). Exercise optional features as well as startup. For Node ES modules use `sentinel run --esm --out web-node server.mjs`. For a Java service start the JVM with the [inventory agent](operations.md#collect-snapshots-from-the-target). Ruby and PHP captures currently support inventory and replay.
+
+For npm or Maven, synchronize advisories against the capture and analyze it again with the exported feed. Review unchecked packages separately. A source load or class origin alone cannot prove a vulnerable function ran. Run `sentinel verify reviewed` against your analysis directory before [publishing to Dependency-Track](operations.md#verify-a-cloud-resource-or-publish-an-sbom). Keep the capture and feed with the report so another engineer can repeat the check.

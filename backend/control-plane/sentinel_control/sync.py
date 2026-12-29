@@ -1,4 +1,4 @@
-"""Synchronize exact PyPI versions explicitly approved for external lookup."""
+"""Synchronize exact PyPI, npm and Maven versions explicitly approved for external lookup."""
 import argparse
 from datetime import datetime, timezone
 import json
@@ -6,19 +6,27 @@ import os
 from pathlib import Path
 
 from sentinel_agent import vulns
+from sentinel_vulnintel import osv
 from sentinel_agent.evidence import digest
 from . import analyze, intelligence
 from .store import Store, database_path
 
 
 def refresh(db, captures):
+    captures = list(captures)
     pairs = {(vulns.normalize(row["name"]), row["version"])
              for capture in captures for row in analyze.components(capture, "recovered")
              if row["ecosystem"] == "PyPI" and row["version"] and vulns.version_key(row["version"]) is not None}
-    if not pairs:
-        raise ValueError("No supported PyPI versions to synchronize")
+    runtime = {(row["ecosystem"], row["name"], row["version"]) for capture in captures
+               for row in analyze.components(capture, "recovered")
+               if row["kind"] == "distribution" and row["version"] and
+               (row["ecosystem"] == "npm" or row["attribution"] == "jvm_maven_metadata")}
+    if not pairs and not runtime:
+        raise ValueError("No supported versions to synchronize")
     started = datetime.now(timezone.utc)
     records = {(name, version): vulns.match_online(name, version) for name, version in sorted(pairs)}
+    for ecosystem, name, version in sorted(runtime):
+        records[(ecosystem + ":" + name, version)] = osv.query(name, version, ecosystem)
     intelligence.enrich(records)
     feed = {"PyPI": analyze.default_feed()["PyPI"], "osv_versions": {}, "synced_at": started.isoformat()}
     for (name, version), rows in records.items():

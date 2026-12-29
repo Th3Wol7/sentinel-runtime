@@ -30,15 +30,34 @@ public final class InventoryAgent {
     private static String record(Path file) throws Exception {
         String name = file.getFileName().toString();
         String version = null;
+        String coordinate = null;
         try (JarFile jar = new JarFile(file.toFile())) {
             if (jar.getManifest() != null)
                 version = jar.getManifest().getMainAttributes().getValue("Implementation-Version");
+            var metadata = jar.stream().filter(e -> e.getName().matches("META-INF/maven/[^/]+/[^/]+/pom[.]properties"))
+                    .limit(2).toList();
+            if (metadata.size() == 1 && metadata.get(0).getSize() <= 16384) {
+                var props = new java.util.Properties();
+                try (var in = jar.getInputStream(metadata.get(0))) {
+                    props.load(in);
+                }
+                String group = props.getProperty("groupId", "");
+                String artifact = props.getProperty("artifactId", "");
+                String release = props.getProperty("version", "");
+                if (group.matches("[A-Za-z0-9_.-]+") && artifact.matches("[A-Za-z0-9_.-]+")
+                        && !release.isBlank() && (version == null || version.equals(release))
+                        && metadata.get(0).getName().equals("META-INF/maven/" + group + "/" + artifact + "/pom.properties")) {
+                    coordinate = group + ":" + artifact;
+                    version = release;
+                }
+            }
         }
         MessageDigest hash = MessageDigest.getInstance("SHA-256");
         try (var stream = new DigestInputStream(Files.newInputStream(file), hash)) {
             stream.transferTo(OutputStream.nullOutputStream());
         }
         return "{\"name\":" + quote(name) + ",\"version\":" + quote(version)
+                + ",\"maven\":" + quote(coordinate)
                 + ",\"files\":[{\"file\":" + quote(name) + ",\"hash_checked\":false,\"sha256\":\""
                 + HexFormat.of().formatHex(hash.digest()) + "\"}]}";
     }

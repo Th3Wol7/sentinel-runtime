@@ -65,3 +65,11 @@ Missing threat data contributes zero points and supplies no negative evidence. A
 ## Deployment
 
 Use the [replay guide](../sentinel-validation/README.md) for local setup. Build the API with `docker build -f infra/docker/Dockerfile.control -t sentinel-control:local .` from the repository root. The image compiles the standard-library Rust parser and installs the Python analysis packages together. Serve the frontend separately with the existing Compose or Helm configuration. Protect transport, restrict access to artifacts, persist the database and test restores. Keep SQLite local. For multi-host workers use the [PostgreSQL deployment](operations.md). The same guide describes periodic collection, Java class observation and separate Neo4j publication.
+
+## Fleet evidence lifecycle
+
+The fleet agent retries full captures. The store deduplicates identical capture bytes within an agent. The inventory endpoint derives changes from two retained observations of one process instance. A client can always rebuild its view from a retained full capture. Changes describe sampled presence only.
+
+A worker claims a job under a lease and records its heartbeat. Operators can check the [queue and retry failed jobs](api-reference.md#incremental-inventory-and-queue-operations). Optional age-based cleanup runs in the worker. See [production operations](production.md) for retention boundaries and backup requirements.
+
+External checks are explicit operator actions. EC2 verification binds a resource lookup to a verified report. Workload placement remains a separate claim. Dependency-Track receives the validated CycloneDX document when the operator requests publication. Neither action modifies the original capture.

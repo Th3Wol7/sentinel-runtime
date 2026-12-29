@@ -9,10 +9,11 @@ The [desktop launcher](user-guide.md#inspect-this-computer) registers these JSON
 
 | Route | Request and result |
 |---|---|
-| `/v1/local/processes` | Send `{}` or a `watch` string with one IP per line. Returns visible processes, start times, established TCP peers, wildcard listeners and network availability. |
+| `/v1/local/processes` | Send `{}` or a `watch` string with one IP per line. Returns visible processes, start times, established TCP peers, wildcard listeners and network availability. Set `reputation` to true for local DROP checks. An empty `sources` array means unavailable. Listed peers include `listed` with the matching prefix and record ID. |
+| `/v1/local/installed` | Windows only. Send `{}` for `apps` and `warnings`. Each registration includes source, key, name, version and publisher. |
 | `/v1/local/capture` | Send the numeric `pid` and the unchanged `started` string from the snapshot. Returns a raw capture and analysis. A stale or inaccessible target returns HTTP 409. |
 | `/v1/local/scan` | Set `action` to `start`, `status` or `cancel`. Start opens a native directory picker. HTTP requests cannot select a path. |
-| `/v1/local/advisories` | Send `ids` for up to 100 packages from the current scan. Returns OSV advisory IDs by package ID. |
+| `/v1/local/advisories` | Send `ids` for up to 100 non-Windows packages from the current scan. Returns OSV advisory IDs by package ID. |
 | `/v1/local/nvd` | Send product `name` and `version` for catalog candidates or a confirmed `cpe` for CVE IDs. Check `partial` before interpreting results. |
 
 ## Auth
@@ -45,11 +46,11 @@ Check `metadata.advisory_coverage` separately from version coverage. Its values 
 
 New reports include `metadata.target.instance_id` and optional `started_at` and `container_id`. `metadata.timestamp` records acquisition. Old snapshots can lack this identity. An instance ID distinguishes process lifetimes and does not authenticate a process.
 
-For agent policy, workload history, owner-scoped comparisons and queued analysis see [runtime operations](operations.md). Java captures use `java_packages` and support offline inventory only.
+For agent policy, workload history, owner-scoped comparisons and queued analysis see [runtime operations](operations.md). Java captures use `java_packages`. A unique embedded Maven identifier allows exact-version lookup in a synchronized snapshot.
 
-CommonJS snapshots carry `observation=commonjs_cache` and a `node_packages` list of names, versions and files. Submit the unmodified capture alone. Each distribution carries `ecosystem=npm` and remains unchecked. The server rejects combinations with Python observation fields, source, online lookup or a build.
+CommonJS snapshots carry `observation=commonjs_cache` and a `node_packages` list of names, versions and files. Submit the unmodified capture alone. Each distribution carries `ecosystem=npm`. File loader metadata distinguishes CommonJS and ES modules. Ruby and PHP use `runtime_packages` with `ruby_loaded_features` and `php_included_files` respectively. The server rejects combinations with Python observation fields, source, online lookup or a build.
 
-With a build, `comparison` includes the original SHA-256, skipped names, file count and sorted components. Without one it is null. The importer checks the fields it consumes in CycloneDX 1.4 through 1.7 JSON. It walks nested components, compares normalized PyPI package names and exact version strings, and excludes file and non-PyPI rows. Conflicting package URL and component versions fail analysis. A comparison requires at least one PyPI component.
+With a build, `comparison` includes the original SHA-256, skipped names, file count and sorted components. Without one it is null. The importer checks the fields it consumes in CycloneDX 1.4 through 1.7 JSON. It also reads SPDX 2.3 package external references of type `purl`. It walks nested CycloneDX components, compares normalized PyPI package names and exact version strings, and excludes file and non-PyPI rows. Conflicting package URL and component versions fail analysis. A comparison requires at least one PyPI component.
 
 | Status | Interpretation |
 |---|---|
@@ -86,3 +87,9 @@ The comparison includes installed packages regardless of activity. A build-only 
 Error shape: `{"error": "..."}` with the appropriate status (401 unauth, 403
 forbidden, 404 not found, 503 assistant unconfigured). All CLIs (`sentinel-*`)
 wrap these endpoints.
+
+## Incremental inventory and queue operations
+
+- A repeated upload of identical capture JSON to `POST /v1/agents/<id>/results` reuses the stored result ID for that agent while the deduplication record exists. Keep the original bytes on retries. Agents still send full snapshots.
+- Administrators can read `GET /v1/agents/<id>/captures/<capture>/inventory`. Omit `from` to initialize the inventory. For subsequent reads pass `?from=<prior capture ID>`. Both captures must exist for this agent and identify the same target and process instance in increasing timestamp order. Check that `baseline` equals the previous `artifact` digest. Remove keys in `removed`, replace or add each `upsert` by `ref`, verify `total` and save the new digest. Fetch a full inventory after a mismatch or expired baseline.
+- Administrators can read `GET /v1/queue` for worker and job health. After correcting the failure, the job owner can call `POST /v1/jobs/<job>/retry` (administrator rights required in production). Expect HTTP 202 for a requeued job or 409 when no owned job qualifies. Poll the existing job ID.

@@ -24,8 +24,32 @@ const useStyles = makeStyles({
 
 type Task = { title: string; intro?: string; cli?: string; steps: string[]; outro?: string };
 const TASKS: Task[] = [
+  { title: "Inspect a running application", cli: "python start.py",
+    steps: ["Use the launched tab. Search Running apps by name or PID and check the start time.",
+      "Review TCP peers and listeners. Optionally enable DROP for local network matching or load an exact IP list.",
+      "Choose Capture libraries. Save the capture or open its runtime SBOM. Check the publisher before acting on a match."] },
+  { title: "Review HTTP requests",
+    steps: ["Export a sanitized HAR from your own network tools.",
+      "Open This computer, then HTTP requests. Select the file and review destinations, request types and reported sizes.",
+      "Filter for cleartext HTTP and field indicators. Verify sensitive fields in the app. The log cannot prove delivery or process identity.",
+      "Clear the summary and protect your original file."] },
+  { title: "Find software and review updates",
+    steps: ["On Windows, open Installed apps for current-user Appx packages and desktop registrations. Check the publisher and source.",
+      "Use Folder or drive for file metadata. Stop early if needed and check the skipped count.",
+      "Review names before submitting packages to OSV. For Windows products, find and confirm the matching NVD catalog entry.",
+      "Read the publisher’s guidance. A registration does not establish execution and an empty lookup does not establish safety."] },
+  { title: "Capture a package outside Python",
+    cli: "sentinel run --esm --out node-run server.mjs",
+    steps: ["Use Node 22.15+ or 24+ for ES module capture. Use --node for the CommonJS cache, --ruby for RubyGems or --php for Composer.",
+      "For Java, attach the JDK 17 inventory agent as described in the operations guide.",
+      "For npm or identified Maven artifacts, approve the package names and versions before running sentinel-sync. Analyze capture.json with the exported feed.",
+      "Run sentinel verify on the resulting directory. Loaded files do not establish function execution."] },
+  { title: "Check a queued analysis",
+    steps: ["Check GET /v1/queue as an administrator. Review the oldest queued job, stale worker pulses and expired leases.",
+      "For a failed job, check the original receipt, feed and worker logs. The owner can retry with POST /v1/jobs/<id>/retry. Production requires an administrator.",
+      "For an updated feed submit a new job. Check the report artifact hash before exporting."] },
   { title: "Analyze a memory capture", intro: "Turn a capture into findings without leaving the dashboard.",
-    steps: ["Sign in on the Fleet screen.", "On Runtime overview, choose Analyze a capture.", "Pick a core dump, Windows minidump, /proc maps, or a module snapshot.", "Add a CycloneDX build for comparison or source for static paths. Enable OSV for live advisories.", "Open Runtime SBOM for all components and Vulnerabilities for advisory matches."] },
+    steps: ["Sign in on the Fleet screen.", "On Runtime overview, choose Analyze a capture.", "Pick a core dump, Windows minidump, /proc maps, or a module snapshot.", "Add a CycloneDX or SPDX 2.3 Python build for comparison or source for static paths. Enable OSV for live advisories.", "Open Runtime SBOM for all components and Vulnerabilities for advisory matches."] },
   { title: "Acquire memory from a host", intro: "Acquisition runs on the host via the CLI; each command produces an artifact you then analyze.",
     cli: "sentinel-memory-parser 1234 --format json > capture.json      # live PID (Linux)\nsentinel-memory-parser --capture-dump proc.dmp                # live capture (Windows)\nsentinel-memory-parser --core core.dump --format json         # a core dump",
     steps: ["Run the right command on the target host.", "Upload the result with Analyze a capture."] },
@@ -53,8 +77,8 @@ const RISK_FACTORS: [string, string][] = [
   ["Runs as root", "+10"], ["Privileged container", "+10"], ["Business criticality", "+20 critical · +10 high · -10 low"],
 ];
 const FAQ: [string, string][] = [
-  ["Do I need API keys or env vars?", "No. sentinel-up generates and reuses local credentials and serves the dashboard same-origin. An AI key only enables the assistant."],
-  ["Does it work offline?", "Yes. Offline analysis defaults to sample rules. Live analysis sends packages and versions to OSV, sends CVE IDs to FIRST and checks CISA KEV."],
+  ["Do I need API keys or env vars?", "The launcher creates local credentials. This computer uses a temporary browser key. No API key is required for the local checks."],
+  ["Does it work offline?", "First setup needs internet access. Local inventory and HAR review work offline after setup. Network lists, NVD and OSV require connectivity. Offline analysis defaults to sample rules. Live analysis sends packages and versions to OSV, sends CVE IDs to FIRST and checks CISA KEV."],
   ["Why is a critical CVE ranked below a lesser one?", "Because the lesser one is loaded and reachable on an exposed host while the critical one is not in play. That re-ranking is the point."],
 ];
 const TERMS: [string, string][] = [
@@ -99,10 +123,8 @@ export function Help() {
           {section === "start" && (
             <Card>
               <Title3 block>Run the platform</Title3>
-              <Body1 block className={styles.p} style={{ marginTop: tokens.spacingVerticalM }}>Run these commands from the repository root. The launcher generates local credentials and opens the dashboard.</Body1>
-              <code className={styles.cli}>scripts/bundle-dashboard.sh
-python -m pip install -r requirements.txt
-sentinel-up                 # http://127.0.0.1:8787</code>
+              <Body1 block className={styles.p} style={{ marginTop: tokens.spacingVerticalM }}>Double-click Start Sentinel.cmd on Windows or run this command at the repository root. Use Python 3.10 or newer with Tk and Node.js 22.14 or newer with npm. The first setup downloads dependencies. Use the tab that opens for This computer.</Body1>
+                <code className={styles.cli}>python start.py</code>
               <Body1 block className={styles.dim}>For a cluster, deploy the Helm chart; for a quick stack, Docker Compose.</Body1>
             </Card>
           )}
@@ -111,19 +133,19 @@ sentinel-up                 # http://127.0.0.1:8787</code>
             <Card>
               <Title3 block>Sign in & credentials</Title3>
               <Body1 block className={styles.p} style={{ marginTop: tokens.spacingVerticalM }}>
-                Fleet and Administration need an operator account. You do not create one by hand - <code>sentinel-up</code> generates
-                it on first start.
+                The launcher creates an operator account for Fleet and Administration on first start.
               </Body1>
               <Subtitle2 className={styles.h} block>Your first login</Subtitle2>
               <Body1 block className={styles.p}>
-                Username <strong>admin</strong>. The password is generated once and <strong>printed in the terminal</strong> where you
-                ran <code>sentinel-up</code>, and saved to <code>sentinel-data/config.json</code> (the <code>admin_password</code> field).
-                On the Fleet screen the control plane address is already filled in - just enter admin and that password.
+                Use <strong>admin</strong> and the initial password printed in the launcher terminal.
+                The launcher stores the initial credentials in <code>~/.sentinel/local/config.json</code>.
+                Direct <code>sentinel-up</code> uses <code>sentinel-data/config.json</code> by default.
+                Check the terminal for your actual state directory. Keep this file private.
               </Body1>
               <Subtitle2 className={styles.h} block>Change or reset it</Subtitle2>
               <ol className={styles.ol}>
                 <li className={styles.li}><Body1>From the app: <strong>Administration -&gt; Operators</strong> to reset the password, add teammates (viewer or admin), or remove accounts.</Body1></li>
-                <li className={styles.li}><Body1>Fresh start: stop the server, delete <code>sentinel-data/config.json</code>, and run <code>sentinel-up</code> again to mint new credentials.</Body1></li>
+                <li className={styles.li}><Body1>If you change the password, use the updated password. Deleting the configuration file does not reset an existing database account.</Body1></li>
                 <li className={styles.li}><Body1>Docker / Compose: set <code>SENTINEL_ADMIN_PASSWORD</code> before the first start.</Body1></li>
               </ol>
               <Subtitle2 className={styles.h} block>Teammates & automation</Subtitle2>

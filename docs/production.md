@@ -4,7 +4,7 @@ Use one deployment per trust domain. Keep a static SBOM and the existing vulnera
 
 ## Synchronize vulnerability intelligence first
 
-Run `sentinel-sync` in the control environment with a persistent SQLite file or the PostgreSQL connection used by the API. Submit only Python inventories approved for disclosure. The synchronizer sends normalized package names and versions to OSV, queries FIRST for CVE scores and reads CISA KEV. It never submits the raw capture. Keep private names out of the approved set.
+Run `sentinel-sync` in the control environment with a persistent SQLite file or the PostgreSQL connection used by the API. Submit only inventories approved for disclosure. The synchronizer supports PyPI, npm and identified Maven artifacts. The synchronizer sends normalized package names and versions to OSV, queries FIRST for CVE scores and reads CISA KEV. It never submits the raw capture. Keep private names out of the approved set.
 
 ```sh
 sentinel-sync --db /var/lib/sentinel/fleet.db --export feed.json approved/*.json
@@ -12,7 +12,7 @@ sentinel analyze --feed feed.json --out reviewed approved/orders.json
 sentinel verify reviewed
 ```
 
-Each run replaces the active coverage set with the union of supported versions in its inputs. Include all deployments still in service. A failed OSV request leaves the previous complete snapshot active. Missing enrichment remains unknown. A version absent from the snapshot is unchecked. Symbol mapping still depends on available package rules. Java and CommonJS remain inventory only.
+Each run replaces the active coverage set with the union of supported versions in its inputs. Include all deployments still in service. A failed OSV request leaves the previous complete snapshot active. Missing enrichment remains unknown. A version absent from the snapshot is unchecked. Symbol mapping still depends on available package rules. JARs without unambiguous Maven coordinates remain unchecked.
 
 Schedule refresh using the operator's scheduler. For example, run the following cron entry under the service account after setting PATH and providing database credentials through a protected wrapper or environment.
 
@@ -76,3 +76,38 @@ Include urgent and non-urgent findings across the set. Label urgency before seei
 ## Restore before relying on the service
 
 Take encrypted PostgreSQL backups with `pg_dump -Fc` and protect verification keys separately. Restore with `pg_restore --exit-on-error` into a new empty database. Keep workers stopped while checking restored jobs. Point a separate API at the restored database, verify readiness, retrieve a known report with its original owner and replay it with the original capture and pinned feed. Check another owner's denial and compare queue totals before switching traffic. To roll back, restore the pre-upgrade snapshot with its matching image and reconcile writes after the backup. Rehearse this in the target environment.
+
+## Roll out the worker changes
+
+Back up the database and verification keys. Drain existing work and stop old writers before upgrading. Start one new API process to apply the schema, then start workers on the same database. PostgreSQL schema revision 3 adds capture keys and worker heartbeats. Old captures remain readable. Replay deduplication starts with newly ingested artifacts.
+
+1. Submit a canary with a verified collector receipt. Save the returned result ID and submit the identical bytes again through the same agent. Expect the same result ID.
+2. Queue analysis. As an administrator, inspect `GET /v1/queue` for queued, running, complete and failed totals, oldest wait in seconds, expired leases and recent workers. Workers pulse between jobs at roughly 15-second intervals. After 310 seconds without a pulse, check the supervisor, database connection and resource limits. No worker history after a day means visibility is unknown.
+3. Check the report and compare its artifact hash with the canary. A crashed worker’s claim expires after 300 seconds. A different worker can reclaim it. An old claim cannot publish after reassignment.
+4. For a failed job, verify the original receipt key, feed and artifact before retrying. As the submitting administrator send `POST /v1/jobs/<id>/retry`. This keeps the original feed pin. A conflict can mean the job is already running, the capture is missing, the queue is full or the owner differs. Submit a new job to change the feed.
+
+### Bound evidence retention
+
+Retention is disabled until a worker receives `--retention-days N` or `SENTINEL_RETENTION_DAYS=N`, where N is a positive integer. Start one designated worker with the policy. Confirm backup, legal hold and recovery requirements before enabling deletion. The policy applies to all owners in the database.
+
+At startup and approximately every five minutes the worker removes up to 500 expired terminal jobs, 500 unreferenced reports and 500 unreferenced workload captures with their result and deduplication rows. Age uses store timestamps. Active jobs keep their captures. A retained report keeps its job. Each nonempty pass writes an audit summary. Expired sessions and old worker heartbeats are also removed. Case records, evidence indexes, notes, advisory snapshots, exports and backups need separate policies. This is not a complete erasure mechanism.
+
+### Install an approved release
+
+Use a supervisor-owned directory with write access restricted to release operators. Follow [upgrade staging](operations.md#control-collection-and-upgrades). Keep both version digests approved through the rollback window. Run one installer at a time.
+
+```sh
+sentinel-release /srv/approved install 0.1.2
+agent_python=$(sentinel-release /srv/approved verify)
+"$agent_python" -I -m sentinel_agent.fleet --help
+```
+
+Replace the example version with your staged version. Installation uses a new virtual environment and a local wheel without network dependency resolution. The pointer changes only after package checks. Have the service supervisor use the verified interpreter with its existing fleet arguments and enrollment file. Restart and confirm the version and health on the next heartbeat. On failure, run `sentinel-release /srv/approved rollback`, verify again and restart. Rollback needs a previous verified slot. Retain the original service definition for the first migration. The supervisor must handle process restarts. Remote commands only stage releases.
+
+### Restrict external identity
+
+Configure a trusted HTTPS `SENTINEL_OIDC_USERINFO_URL`. Set `SENTINEL_OIDC_REQUIRED_GROUP` for admission and `SENTINEL_OIDC_ADMIN_GROUP` for administrative rights. Both read the configured groups claim. Optional `SENTINEL_OIDC_ISSUER` and `SENTINEL_OIDC_TENANT` require matching `iss` and `tid` from userinfo and a nonempty `sub`. Confirm your provider returns these claims. Enabling issuer or tenant changes report ownership to a scoped subject identifier. Test with a separate account before rollout. Existing email-owned history is not migrated automatically.
+
+### Exercise failure and recovery
+
+In a disposable environment run `python sentinel-validation/upgrade_drill.py` with uv and the local agent installed. It builds fixture wheels, upgrades, rolls back and rejects corrupted bytes. For database testing use [the soak procedure](benchmarks.md#operational-drills). Compare the recovered agent and report counts, inventory and hashes before changing any production connection string. If restored jobs lack their snapshots or signing keys, keep workers stopped until the corresponding backups are available.

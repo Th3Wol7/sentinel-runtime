@@ -159,3 +159,20 @@ Each fleet round starts a fresh file-backed SQLite database, enrolls 1,000 or 10
 The core benchmark expands a small CPython core by adding a sparse load segment and moving the note segment to the end. After warmup, alternating sizes recovered the same 14 library names as the original in every trial. This tests large offsets and mapping metadata. Omit `--scan` for just this check.
 
 With `--scan`, the harness also plants a distinct library path 1 MiB before the end of each file. It checks that mapping recovery alone still returns the original list, then runs `--scan-memory` and requires the original libraries and the new path. One timed scan per size took 801.24 seconds for 32 GiB and 2,160.34 seconds for 64 GiB under changing host load. These are single observations on sparse, mostly zero-filled files. They do not measure acquisition, dense production memory or sustained disk throughput.
+
+## Operational drills
+
+Use a fresh disposable PostgreSQL database. Install the control plane with PostgreSQL support. Set `SENTINEL_BENCH_DATABASE` to a protected PostgreSQL connection URL ending in `/sentinel_soak`. Never point these drills at a shared database. Run from the repository root with assertions enabled.
+
+```sh
+python sentinel-validation/postgres_soak.py --agents 1000 --clients 8 --seconds 1800 --period 20
+python sentinel-validation/service_overhead.py --seconds 180 --pairs 3
+python sentinel-validation/upgrade_drill.py
+```
+
+- The soak measures store heartbeat latency across eight clients. Every round retries one identical capture and checks one completed report. The first round forces an expired worker lease. Check that heartbeats equal agents times completed rounds. This excludes HTTP, TLS and collector overhead.
+- Exercise recovery separately. Dump the finished database with `pg_dump -Fc`, restore into an empty isolated database with `pg_restore --exit-on-error`, and reopen it with the same control plane version. Compare the agent count and the number of reports owned by `bench` with the final counters. Read every recovered report and verify the first inventory item is `demo`. Keep the original database until verification succeeds.
+- The Node service drill requires psutil and Node.js. It alternates run order, checks each HTTP response at a target of 20 requests per second and verifies the fixture package and PID in the captures. Compare process CPU seconds, median resident bytes and client p95 latency across repeated pairs. Keep the host idle for capacity planning.
+- The upgrade drill needs uv and the local agent. It checks installation, verification, rollback and rejection of corrupted content. Also exercise your supervisor restart procedure on a canary before wider rollout.
+
+These drills cover bounded workloads. Repeat for your own collection interval, application size, storage and retention settings.

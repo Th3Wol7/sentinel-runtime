@@ -95,7 +95,19 @@ def _correlate(recovered, feed, online, source_dir, *, raw=None, mode="recovered
     rows = []
     skipped = []
     for item in inventory:
-        if item["kind"] != "distribution" or item.get("ecosystem") in ("npm", "Java"):
+        if item["kind"] != "distribution":
+            continue
+        if item.get("ecosystem") != "PyPI":
+            if frozen and item["version"] and (item["ecosystem"] == "npm" or item["attribution"] == "jvm_maven_metadata"):
+                key = item["ecosystem"] + ":" + item["name"]
+                records = feed["osv_versions"].get(key, {}).get(item["version"])
+                if records is not None:
+                    matches[item["ref"]] = records
+                    item.pop("unchecked_reason", None)
+                    item["correlation"] = "matched" if records else "no_match"
+                    checked.append(item)
+                else:
+                    item["unchecked_reason"] = "version absent from OSV snapshot"
             continue
         dist, version = item["name"], item["version"]
         if vulns.version_key(version) is None:
@@ -124,9 +136,10 @@ def _correlate(recovered, feed, online, source_dir, *, raw=None, mode="recovered
         intelligence.enrich(matches)
     for item in checked:
         dist, version = item["name"], item["version"]
-        for record in matches[dist]:
+        runtime = item["ecosystem"] != "PyPI"
+        for record in matches[item["ref"] if runtime else dist]:
             functions = sorted(set(record.get("functions", [])))
-            if (online or frozen) and not functions:
+            if not runtime and (online or frozen) and not functions:
                 ids = {record["id"], *record.get("aliases", [])}
                 functions = sorted({fn for rule in vulns.match_offline(dist, version, feed)
                                     if rule["id"] in ids for fn in rule.get("functions", [])})
@@ -140,6 +153,7 @@ def _correlate(recovered, feed, online, source_dir, *, raw=None, mode="recovered
             rows.append({
                 "load_evidence": item["load_evidence"], "component_ref": item["ref"],
                 "context": context, "distribution": dist, "version": version, "cve": record["id"],
+                **({"ecosystem": item["ecosystem"]} if runtime else {}),
                 "installed": item["installed"],
                 "loaded": bool(item["loaded"]), "executed": bool(calls) or None,
                 **({} if legacy else {"intelligence": intelligence.details(record, online or frozen)}),
@@ -154,7 +168,7 @@ def _correlate(recovered, feed, online, source_dir, *, raw=None, mode="recovered
         "sample rules" if feed == default_feed() else "supplied offline rules")
     if frozen:
         settings["feed_scope"] = "OSV snapshot " + feed["synced_at"]
-    if "node_packages" in recovered or "java_packages" in recovered:
+    if not matches and ("node_packages" in recovered or "java_packages" in recovered or "runtime_packages" in recovered):
         settings["feed_scope"] = "inventory only"
     if online:
         settings["symbol_rules_hash"] = evidence.digest(feed)
@@ -271,7 +285,7 @@ def analyze_bytes(data: bytes, feed: dict, filename: str = "", online: bool = Fa
                 raise ValueError("Comparison requires a runtime capture")
             return {"mode": "report", "inventory": [], "findings": [], "imported_claims": parsed, "recovered": None,
                     "metadata": evidence.metadata(data, {"mode": "unverified import"}), "verified": False}
-        if isinstance(parsed, dict) and ("node_packages" in parsed or "java_packages" in parsed):
+        if isinstance(parsed, dict) and ("node_packages" in parsed or "java_packages" in parsed or "runtime_packages" in parsed):
             if build is not None or source is not None or online:
                 raise ValueError("Java and CommonJS snapshots support inventory only")
             rec, mode = parsed, "recovered"

@@ -32,7 +32,7 @@ jar cfm "$out/agent.jar" "$out/agent.mf" -C "$out" InventoryAgent.class
 java -Dsentinel.interval=10 -javaagent:"$out/agent.jar=/srv/captures" -jar app.jar
 ```
 
-The JVM collector maps loaded classes to readable JAR files via their code sources. It hashes the files and reads Implementation-Version when present. Bootstrap classes, class directories and the agent itself are excluded. A JAR can contain shaded dependencies that remain unidentified. Java and CommonJS support inventory, CycloneDX and replay. They do not provide advisory matching or method traces. Analyze a single file with `sentinel analyze snapshot.json --out result` or use the fleet.
+The JVM collector maps loaded classes to readable JAR files via their code sources. It hashes the files and reads Implementation-Version when present. Bootstrap classes, class directories and the agent itself are excluded. A JAR can contain shaded dependencies that remain unidentified. Java and CommonJS support inventory, CycloneDX and replay. Synchronized snapshots add advisory matching for npm and identified Maven artifacts. These collectors do not trace method calls. Analyze a single file with `sentinel analyze snapshot.json --out result` or use the fleet.
 
 ## Track changes
 
@@ -40,7 +40,7 @@ Run `sentinel-fleet run --workload-dir /srv/captures --interval 30` after enroll
 
 The first sample lists resident names. Later samples compare Python top-level modules or Node and Java package names within the same process instance and container. A missing name means it disappeared from the sampled set. It does not prove memory was freed. Short-lived loads between samples can be missed. Changes in instance or container IDs within a workload group may reflect different replicas. They cannot establish an exact restart time.
 
-For Python and CommonJS set `SENTINEL_CLOUD_PROVIDER`, `SENTINEL_CLOUD_ACCOUNT`, `SENTINEL_CLOUD_REGION`, `SENTINEL_CLOUD_INSTANCE`, `SENTINEL_CLUSTER`, `SENTINEL_NAMESPACE`, `SENTINEL_POD`, `SENTINEL_NODE` and `SENTINEL_DEPLOYMENT` where known. Supply identifiers only. The graph treats operator labels as inferred context. Sentinel does not authenticate them against cloud APIs.
+For Python and CommonJS set `SENTINEL_CLOUD_PROVIDER`, `SENTINEL_CLOUD_ACCOUNT`, `SENTINEL_CLOUD_REGION`, `SENTINEL_CLOUD_INSTANCE`, `SENTINEL_CLUSTER`, `SENTINEL_NAMESPACE`, `SENTINEL_POD`, `SENTINEL_NODE` and `SENTINEL_DEPLOYMENT` where known. Supply identifiers only. The graph treats operator labels as inferred context. A separate EC2 check can corroborate the account, region and instance. The graph retains the original evidence labels.
 
 Select a baseline in **Reports** or use `GET /v1/reports/<before>/compare/<after>` for two reports you own. Compare equivalent workload paths and capture durations. The response identifies both evidence hashes, additions, removals and changes by component reference. A changed reference appears as removal and addition. **Timeline** → **Load case history** retrieves saved case events and notes separately from the current analysis.
 
@@ -74,3 +74,33 @@ The API binds to loopback on port 8787 by default. Supply an external PostgreSQL
 Install `python -m pip install 'neo4j>=5.26,<7'`. Configure `SENTINEL_GRAPH_URI`, `SENTINEL_GRAPH_USER`, `SENTINEL_GRAPH_PASSWORD` and optionally `SENTINEL_GRAPH_DATABASE` (default `neo4j`). Use an encrypted connection and a separate database per trust domain. Before concurrent publication, create a unique constraint on `SentinelReport.digest` and an index on `SentinelNode(report,id)`.
 
 Run `sentinel-publish-graph BUNDLE_DIR` on an engine 2.4 bundle with report.json, capture.json and any original feed.json or build.cdx.json. Replay checks consistency before writing. Partial evidence remains partial. The transaction merges nodes and SENTINEL_LINK relationships by report digest. Keep the original evidence. Publication is explicit and does not synchronize report ownership, access changes or deletions. Restrict graph access and manage retention separately.
+
+## Check runtime packages
+
+Use a separate service environment with the local control package installed. Run only trusted workloads. Each command needs a new output directory.
+
+```sh
+sentinel run --esm --out web-node server.mjs
+sentinel run --ruby --out gems app.rb
+sentinel run --php --out php-app app.php
+sentinel-sync --db feeds.db --export approved.json web-node/capture.json
+sentinel analyze --feed approved.json --out reviewed web-node/capture.json
+sentinel verify reviewed
+```
+
+ES module capture uses synchronous Node loader hooks available in Node 22.15+ and 24+. It records successful file source loads under `node_modules`. Loads can precede evaluation. The CommonJS cache remains a point-in-time observation. Ruby 3.3 matches loaded features to activated gem directories at exit. PHP 8.4 checks included files against conventional Composer 2 vendor paths at shutdown. Custom loaders, relocated dependencies and code loaded after the capture hook can be missed. Ruby and PHP currently supply inventory only.
+
+For Java, include the agent’s capture JSON in the sync command. A single embedded Maven properties record must agree with the metadata path and any implementation version. Multiple coordinates or conflicting versions leave the JAR as a file observation. Synchronization discloses eligible package identifiers and versions. Missing snapshot keys stay unchecked. No non-Python collector proves advisory-specific calls.
+
+## Verify a cloud resource or publish an SBOM
+
+Both commands replay the bundle and compare its CycloneDX bytes first. Use an operator-controlled environment and review file names and package identifiers before any upload.
+
+```sh
+sentinel-integrate reviewed ec2 --account "$ACCOUNT" --region "$REGION" --instance "$INSTANCE"
+sentinel-integrate reviewed dependency-track --url "$DTRACK_URL" --project "$PROJECT_UUID"
+```
+
+For EC2 use a trusted AWS CLI v2 installation with read-only DescribeInstances access. The captured provider must be `aws`. The three independent operator arguments must match the recorded context. Sentinel checks AWS’s returned account and instance in the selected region. Keep the timestamped resource result and report hash together. This does not attest that the target process ran on that host.
+
+For Dependency-Track set `DTRACK_API_KEY` in a protected environment, use an HTTPS base URL and an existing project UUID. The command uploads the validated BOM and prints the processing token. Confirm processing in Dependency-Track before relying on the inventory. No project is created automatically.

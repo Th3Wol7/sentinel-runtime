@@ -62,6 +62,9 @@ def main(argv: list[str] | None = None) -> int:
     # Optional external auth: OIDC/OAuth (any provider incl. Entra ID / AD) and LDAP/AD.
     auth = {
         "oidc_userinfo": os.environ.get("SENTINEL_OIDC_USERINFO_URL"),
+        "oidc_required_group": os.environ.get("SENTINEL_OIDC_REQUIRED_GROUP"),
+        "oidc_issuer": os.environ.get("SENTINEL_OIDC_ISSUER"),
+        "oidc_tenant": os.environ.get("SENTINEL_OIDC_TENANT"),
         "oidc_admin_group": os.environ.get("SENTINEL_OIDC_ADMIN_GROUP"),
         "oidc_groups_claim": os.environ.get("SENTINEL_OIDC_GROUPS_CLAIM", "groups"),
         "oidc_email_claim": os.environ.get("SENTINEL_OIDC_EMAIL_CLAIM", "email"),

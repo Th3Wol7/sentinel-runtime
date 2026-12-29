@@ -87,8 +87,8 @@ def upload_scan(state: dict, artifact: Path, previous=None, node=None):
             or target["pid"] <= 0 or (local and target["pid"] == os.getpid())
             or not target.get("process") or target["process"].lower().startswith("sentinel-")):
         raise ValueError("Expected a separate local workload snapshot")
-    if "node_packages" in data or "java_packages" in data:
-        loaded = [item["name"] for item in data.get("node_packages", data.get("java_packages"))]
+    if "node_packages" in data or "java_packages" in data or "runtime_packages" in data:
+        loaded = [item["name"] for item in data.get("node_packages", data.get("java_packages", data.get("runtime_packages")))]
         installed = None
     else:
         loaded, installed = data["python_top_level"], len(data["distributions"])

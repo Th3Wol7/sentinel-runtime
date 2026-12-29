@@ -142,3 +142,69 @@ def test_catalog_matches_version_product_and_release(monkeypatch):
     assert local_nvd.vulnerabilities(cpe) == dict(items=["CVE-2020-1234"], partial=False)
     with pytest.raises(ValueError):
         local_nvd.vulnerabilities("https://example.com/")
+
+def test_multiecosystem_inventory(tmp_path):
+    import zipfile
+
+    (tmp_path / "service.deps.json").write_text(json.dumps({"libraries": {
+        "Demo/1.2": {"type": "package"}, "App/2": {"type": "project"}}}))
+    composer = tmp_path / "vendor" / "composer"
+    composer.mkdir(parents=True)
+    (composer / "installed.json").write_text('{"packages":[{"name":"org/demo","version":"1.2"}]}')
+    with zipfile.ZipFile(tmp_path / "component.jar", "w") as jar:
+        jar.writestr("META-INF/maven/org/demo/pom.properties", "groupId=org\nartifactId=demo\nversion=1.2\n")
+    (tmp_path / "invalid.jar").write_bytes(b"invalid")
+    disk = local_disk.DiskScan()
+    assert disk.walk(tmp_path) == "Finished"
+    assert disk.skipped == 1
+    assert {(item["ecosystem"], item["name"]) for item in disk.items.values()} == {
+        ("NuGet", "Demo"), ("Maven", "org:demo"), ("Packagist", "org/demo")}
+    disk.items["win"] = {"ecosystem": "Windows"}
+    with pytest.raises(ValueError):
+        disk.select(["win"])
+
+
+def test_reputation_is_local_cached_and_fails_closed(monkeypatch):
+    from sentinel_control import local_reputation as rep
+
+    clock = [1000000]
+    monkeypatch.setattr(rep.time, "time", lambda: clock[0])
+    calls = []
+
+    def feed(url, timeout):
+        calls.append(url)
+        cidr = "192.0.2.0/24" if "v4" in url else "2001:db8::/32"
+        meta = dict(timestamp=1000000, type="metadata", records=1, copyright="test")
+        return io.BytesIO((json.dumps(dict(cidr=cidr, sblid="test")) + "\n" + json.dumps(meta)).encode())
+
+    monkeypatch.setattr(rep, "urlopen", feed)
+    reputation = rep.Reputation()
+
+    def sample():
+        peers = [dict(ip=ip, public=True) for ip in ("192.0.2.4", "192.0.3.1", "2001:db8::1")]
+        reputation.apply({"rows": [{"peers": peers}]})
+        return ["listed" in p for p in peers]
+
+    assert sample() == sample() == [True, False, True]
+    assert calls == [f"https://www.spamhaus.org/drop/drop_v{v}.json" for v in (4, 6)]
+    clock[0] += 8 * 86400
+    assert not any(sample()) and not reputation.sources
+
+
+def test_partial_windows_inventory(monkeypatch):
+    from sentinel_control import local_windows
+    reg = SimpleNamespace(HKEY_LOCAL_MACHINE=1, HKEY_CURRENT_USER=2, KEY_WOW64_64KEY=64, KEY_WOW64_32KEY=32)
+    monkeypatch.setitem(sys.modules, "winreg", reg)
+
+    def entries(reg, hive, flag, source, warnings):
+        if flag == 32:
+            raise PermissionError
+        yield dict(name="App", version="1", publisher="", source=source, key="app")
+
+    def denied():
+        raise OSError
+
+    monkeypatch.setattr(local_windows, "registry_entries", entries)
+    monkeypatch.setattr(local_windows, "store_packages", denied)
+    result = local_windows.inventory()
+    assert len(result["apps"]) == 2 and len(result["warnings"]) == 2

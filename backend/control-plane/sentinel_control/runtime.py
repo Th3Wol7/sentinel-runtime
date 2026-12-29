@@ -1,4 +1,4 @@
-"""Capture a local Python or Node.js CommonJS script or analyze an existing snapshot and verify the results."""
+"""Capture a local Python, Node.js, Ruby or PHP script or analyze an existing snapshot and verify the results."""
 import argparse
 import json
 import os
@@ -47,14 +47,17 @@ def main(argv=None):
     for name in ("run", "analyze"):
         cmd = commands.add_parser(name)
         cmd.add_argument("--out", type=Path, default=Path("sentinel-run"))
-        cmd.add_argument("--build", type=Path, help="CycloneDX JSON from the build")
+        cmd.add_argument("--build", type=Path, help="CycloneDX or SPDX 2.3 JSON from the Python build")
         feeds = cmd.add_mutually_exclusive_group()
-        feeds.add_argument("--feed", type=Path, help="local PyPI rules JSON")
+        feeds.add_argument("--feed", type=Path, help="local rules or synchronized OSV snapshot")
         feeds.add_argument("--online", action="store_true", help="send package names and versions to OSV and CVE IDs to FIRST, check CISA KEV")
         if name == "run":
             interpreter = cmd.add_mutually_exclusive_group()
             interpreter.add_argument("--python", default="python", help="workload interpreter")
             interpreter.add_argument("--node", action="store_true", help="capture Node.js CommonJS cache at exit")
+            interpreter.add_argument("--esm", action="store_true", help="capture ES modules and CommonJS on Node 22.15+")
+            interpreter.add_argument("--ruby", action="store_true", help="capture RubyGems owning loaded features")
+            interpreter.add_argument("--php", action="store_true", help="capture Composer packages with included files")
             cmd.add_argument("script", type=Path)
             cmd.add_argument("args", nargs=argparse.REMAINDER)
         else:
@@ -95,11 +98,17 @@ def main(argv=None):
             with tempfile.TemporaryDirectory() as folder:
                 dest = Path(folder) / "capture.json"
                 env = {k: v for k, v in os.environ.items() if k.upper() not in {"PYTHONPATH", "PYTHONHOME"}}
-                if args.node:
-                    if args.online or args.build or args.feed:
-                        parser.error("CommonJS capture supports inventory only")
+                if args.node or args.esm or args.ruby or args.php:
+                    if args.online or args.build:
+                        parser.error("Use a synchronized feed for runtime packages")
                     env["SENTINEL_CAPTURE_PATH"] = str(dest)
-                    command = ["node", "--require", str(Path(__file__).with_name("commonjs.cjs"))]
+                    if args.ruby:
+                        command = ["ruby", "-r", str(Path(__file__).with_name("gems.rb"))]
+                    elif args.php:
+                        command = ["php", "-d", "auto_prepend_file=" + str(Path(__file__).with_name("composer.php"))]
+                    else:
+                        env["SENTINEL_NODE_ESM"] = "1" if args.esm else "0"
+                        command = ["node", "--require", str(Path(__file__).with_name("commonjs.cjs"))]
                 else:
                     command = [args.python, capture.__file__, str(dest)]
                 proc = subprocess.run([*command, str(args.script.absolute()), *args.args], env=env)

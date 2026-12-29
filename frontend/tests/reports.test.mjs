@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { summarizeHar } from "../src/har.ts";
 import { readAnalysis } from "../src/api.ts";
 import { SAMPLE, SAMPLE_INVENTORY, urgency } from "../src/data.ts";
 import { findingsCsv } from "../src/reportCsv.ts";
@@ -70,4 +71,27 @@ test("a relay edge requires its own receipt for this capture", () => {
   for (const change of [{ agent: "other" }, { artifact: "0".repeat(64) }, { binding: "different" }]) {
     assert.throws(() => readAnalysis({ ...report, metadata: { ...metadata, collector_receipt: { ...receipt, ...change } } }));
   }
+});
+
+test("HAR summary excludes credentials, paths, values and raw field names", () => {
+  const request = {
+    method: "POST", url: "https://PRIVATE@example.org/PRIVATE?token=PRIVATE",
+    headers: [{ name: "Authorization", value: "PRIVATE" }], bodySize: 73,
+    postData: { mimeType: "application/json", text: JSON.stringify({ children: [{ PRIVATE_email: "PRIVATE" }] }) },
+  };
+  const summary = summarizeHar({ log: { entries: [{ request, response: { status: 202 } }, null] } });
+  assert.equal(summary.skipped, 1);
+  assert.equal(JSON.stringify(summary).includes("PRIVATE"), false);
+  assert.deepEqual(summary.rows[0], { origin: "https://example.org", method: "POST", body: "JSON",
+    size: 73, received: true, flags: ["URL · credential", "Query · credential", "Header · credential", "JSON · personal identifier"] });
+});
+
+test("HAR missing data stays unknown and non-HTTP records are excluded", () => {
+  const request = { method: "GET", url: "http://example.org", bodySize: -1 };
+  const summary = summarizeHar({ log: { entries: [{ request }, { request: { ...request, url: "file:///example" } }] } });
+  assert.equal(summary.skipped, 1);
+  assert.equal(summary.rows[0].size, null);
+  assert.equal(summary.rows[0].received, false);
+  assert.equal(summary.rows[0].body, "Body unavailable");
+  assert.throws(() => summarizeHar({ log: { entries: Array(10001) } }));
 });

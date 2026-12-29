@@ -29,3 +29,7 @@ The local browser tab can read process names, TCP peers, file paths and package 
 The temporary key travels in a URL fragment that the dashboard removes on load. Loopback, host and origin checks limit cross-site access. They cannot protect against a compromised local account or script running in the dashboard origin.
 
 The IP list stays local. Optional OSV and NVD lookups disclose package or product identifiers to external services. Review private names before submitting. Treat executable metadata and package files as claims from the local filesystem. A matching version or IP address alone cannot establish exploitation or data theft.
+
+Local network reputation is opt-in. The provider sees requests for two static lists. Peer addresses stay on the computer. List membership is advisory. The browser processes HAR files independently of PID snapshots and retains only a summary in component state. Origins can still contain private hostnames. Protect the input file and clear summaries after review.
+
+Windows inventory reads uninstall registrations and runs a fixed, noninteractive Appx query without elevation. It never invokes installer repair or uninstall commands. A package record, executable resource or registry entry may be stale or forged. Scan trusted local storage under a regular account. Link checks do not protect against concurrent filesystem changes.

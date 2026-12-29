@@ -14,6 +14,7 @@ license = { text = "Apache-2.0" }
 dependencies = []  # stdlib only by design — the agent must run anywhere with zero install footprint
 
 [project.scripts]
+sentinel-release = "sentinel_agent.releases:main"
 sentinel-agent = "sentinel_agent.cli:main"
 sentinel-fleet = "sentinel_agent.fleet:main"
 

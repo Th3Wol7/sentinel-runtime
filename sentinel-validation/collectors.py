@@ -78,4 +78,21 @@ setTimeout(() => {}, 800);
     run("java", "-javaagent:agent.jar=java", "-cp", "sample.jar" + os.pathsep + "unused.jar", "Sample")
     assert verify(work / "java") == [{"sample.jar"}]
     assert json.loads(next((work / "java").glob("*.json")).read_bytes())["java_packages"][0]["version"] == "1.2.3"
-    print("Python and CommonJS residency transitions, JVM JAR loading, replay and CycloneDX passed")
+    (work / "esm").mkdir()
+    (module / "index.mjs").write_text("export default 1")
+    (work / "sample.mjs").write_text("await import('test-plugin/index.mjs')")
+    if subprocess.call(["node", "-e", "process.exit(require('node:module').registerHooks ? 0 : 1)"]) == 0:
+        run("node", "--require", ROOT / "backend/control-plane/sentinel_control/commonjs.cjs", "sample.mjs",
+            SENTINEL_NODE_ESM="1", SENTINEL_CAPTURE_PATH=str(work / "esm/final.json"))
+        assert verify(work / "esm") == [{"test-plugin"}]
+        print("ES module load passed")
+    else:
+        print("ES module probe skipped on older Node")
+    (work / "maven").mkdir()
+    meta = work / "META-INF/maven/org.test/sample"
+    meta.mkdir(parents=True)
+    (meta / "pom.properties").write_text("groupId=org.test\nartifactId=sample\nversion=1.2.3\n")
+    run("jar", "cfm", "identified.jar", "version.mf", "Sample.class", "META-INF/maven")
+    run("java", "-javaagent:agent.jar=maven", "-cp", "identified.jar", "Sample")
+    assert verify(work / "maven") == [{"org.test:sample"}]
+    print("Python, CommonJS, JVM JARs, Maven attribution, replay and CycloneDX passed")

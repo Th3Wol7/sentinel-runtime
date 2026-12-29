@@ -16,6 +16,7 @@ import psutil
 from sentinel_agent import evidence
 
 from . import analyze, local_nvd
+from .local_reputation import Reputation
 from .local_disk import DiskScan, check_packages
 
 
@@ -119,6 +120,7 @@ def inspector(key, port):
     api = Blueprint("local", __name__, url_prefix="/v1/local")
     host = f"127.0.0.1:{port}"
     disk = DiskScan()
+    reputation = Reputation()
     busy = threading.Lock()
 
     @api.before_request
@@ -146,7 +148,18 @@ def inspector(key, port):
         except ValueError:
             return jsonify(error="Use one IPv4 or IPv6 address per line."), 400
         with busy:
-            return jsonify(processes(watch))
+            result = processes(watch)
+        result["windows"] = os.name == "nt"
+        if request.json.get("reputation") is True:
+            reputation.apply(result)
+        return jsonify(result)
+
+    @api.post("/installed")
+    def installed():
+        if os.name != "nt":
+            return jsonify(error="Windows registrations require a Windows launcher."), 400
+        from .local_windows import inventory
+        return jsonify(inventory())
 
     @api.post("/capture")
     def collect():

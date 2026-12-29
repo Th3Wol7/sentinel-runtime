@@ -76,6 +76,13 @@ class Store:
             CREATE TABLE IF NOT EXISTS workload_captures (
               result_id INTEGER PRIMARY KEY REFERENCES results(id), raw TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS capture_keys (
+              agent TEXT, sha TEXT, result_id INTEGER NOT NULL REFERENCES results(id) ON DELETE CASCADE,
+              PRIMARY KEY(agent,sha)
+            );
+            CREATE TABLE IF NOT EXISTS workers (
+              id TEXT PRIMARY KEY, seen REAL NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS users (
               username TEXT PRIMARY KEY, salt TEXT, pw_hash TEXT, role TEXT, created_at REAL,
               mfa_secret TEXT, mfa_enabled INTEGER DEFAULT 0
@@ -337,18 +344,32 @@ class Store:
             )
             return {"config": json.loads(row["config"] or "{}"), "command": command}
 
-    def add_result(self, agent_id: str, payload: dict) -> None:
+    def add_result(self, agent_id: str, payload: dict) -> int:
         payload = dict(payload)
         raw = payload.pop("capture_json", None)
         with self._lock, self.transaction():
+            if raw is not None:
+                from sentinel_agent.evidence import digest
+                checksum = digest(raw.encode())
+                if self.postgres:
+                    self._db.execute("SELECT id FROM agents WHERE id=? FOR UPDATE", (agent_id,))
+                else:
+                    self._db.execute("BEGIN IMMEDIATE")
+                prior = self._db.execute("SELECT result_id FROM capture_keys WHERE agent=? AND sha=?",
+                                         (agent_id, checksum)).fetchone()
+                if prior:
+                    return prior["result_id"]
             row = self.insert_id(
                 "INSERT INTO results (agent_id, ts, payload) VALUES (?,?,?)",
                 (agent_id, time.time(), json.dumps(payload)),
             )
             if raw is not None:
                 self._db.execute("INSERT INTO workload_captures (result_id, raw) VALUES (?, ?)", (row, raw))
+                self._db.execute("INSERT INTO capture_keys (agent,sha,result_id) VALUES (?,?,?)",
+                                 (agent_id, checksum, row))
             for module in payload.get("loaded", []) or []:
                 self._index(agent_id, "library", str(module), {}, agent_id)
+            return row
 
     # ---- incident investigation: evidence index + notes ----
     def add_evidence(self, case_id: str, kind: str, key: str, data: dict, source: str = "") -> None:

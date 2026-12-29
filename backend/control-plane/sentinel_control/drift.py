@@ -1,4 +1,4 @@
-"""Compare a CycloneDX build inventory with captured Python distributions."""
+"""Compare a CycloneDX or SPDX build inventory with captured Python distributions."""
 import json
 from collections import defaultdict
 
@@ -10,6 +10,23 @@ from .inventory import normalized
 
 def compare(raw, inventory):
     doc = json.loads(raw)
+    if isinstance(doc, dict) and doc.get("spdxVersion") == "SPDX-2.3":
+        items = []
+        if not isinstance(doc.get("packages"), list):
+            raise ValueError("Missing SPDX packages")
+        for package in doc["packages"]:
+            if (not isinstance(package, dict) or not package.get("name")
+                    or not isinstance(package.get("externalRefs", []), list)
+                    or not all(isinstance(r, dict) and isinstance(r.get("referenceLocator"), str)
+                               for r in package.get("externalRefs", []))):
+                raise ValueError("Invalid SPDX package")
+            refs = [ref["referenceLocator"] for ref in package.get("externalRefs", [])
+                    if ref.get("referenceType") == "purl"]
+            if len(set(refs)) > 1:
+                raise ValueError("Ambiguous SPDX package URL")
+            items.append(dict(type="library", name=package["name"], purl=refs[0] if refs else "",
+                              version=package.get("versionInfo", "")))
+        doc = dict(bomFormat="CycloneDX", specVersion="1.6", components=items)
     schemas = ("1.4", "1.5", "1.6", "1.7")
     if not isinstance(doc, dict) or doc.get("bomFormat") != "CycloneDX" or doc.get("specVersion") not in schemas:
         raise ValueError("Expected a CycloneDX 1.4 to 1.7 JSON build SBOM")
