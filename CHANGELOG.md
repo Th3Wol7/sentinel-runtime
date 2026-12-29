@@ -9,6 +9,9 @@ All notable changes to this project are documented here. The format is based on
   `scripts/` with standard open-source governance files.
 
 ### Added
+- Launch the local dashboard with `python start.py` or **Start Sentinel.cmd** on Windows.
+- Inspect running processes, TCP peers and mapped libraries in **This computer**.
+  Review Windows product CVEs through NVD and installed Python and npm packages through OSV on request.
 - **Acquisition & recovery:** Rust memory-parser (streaming, multi-threaded,
   resumable), CPython `sys.modules` recovery from cores, multi-runtime discovery
   (Go/Java/.NET/Node).

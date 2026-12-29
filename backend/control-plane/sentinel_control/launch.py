@@ -24,7 +24,7 @@ from .store import Store
 
 BANNER = """
   ============================================================
-   Sentinel Runtime - incident-response platform
+   Sentinel Runtime - runtime software inventory
   ============================================================
   Dashboard + API :  {url}
   Sign in         :  {user}  /  {pw}
@@ -94,15 +94,14 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
 
     data_dir = Path(args.data_dir)
-    data_dir.mkdir(parents=True, exist_ok=True)
+    data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     cfg = _load_or_create_config(data_dir)
 
     store = Store(str(data_dir / "control.db"))
     if not store.get_user(cfg["admin_user"]):
         store.create_user(cfg["admin_user"], cfg["admin_password"], "admin")
 
-    url = f"http://{args.host}:{args.port}/"
-    origins = [url.rstrip("/"), f"http://localhost:{args.port}"]
+    origins = []
     dashboard = _find_dashboard()
     dash_note = (
         "  Serving the built dashboard."
@@ -117,17 +116,30 @@ def main(argv: list[str] | None = None) -> int:
         allowed_origins=origins, dashboard_dir=dashboard,
         limiter=LoginLimiter(),
     )
+    url = f"http://{args.host}:{httpd.server_port}/"
+    origins.extend([url.rstrip("/"), f"http://localhost:{httpd.server_port}"])
+    browser_url = url
+    if (dashboard and not args.no_browser and args.host == "127.0.0.1"
+            and os.getenv("SENTINEL_PRODUCTION") != "1"):
+        from importlib.util import find_spec
+        if find_spec("psutil"):
+            from .local import inspector
+            key = secrets.token_urlsafe(32)
+            httpd.app.register_blueprint(inspector(key, httpd.server_port))
+            browser_url += "#local=" + key
     print(BANNER.format(url=url, user=cfg["admin_user"], pw=cfg["admin_password"],
                         dir=data_dir.resolve(), dash_note=dash_note, tools_note=_preflight()), flush=True)
     if dashboard and not args.no_browser:
         try:
-            webbrowser.open(url)
+            webbrowser.open(browser_url)
         except Exception:
             pass
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
-        httpd.shutdown()
+        pass
+    finally:
+        httpd.server_close()
     return 0
 
 

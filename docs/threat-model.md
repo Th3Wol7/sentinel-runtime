@@ -21,3 +21,11 @@ and holds **secrets** (agent tokens, user passwords, LLM keys).
 - The assistant can still be wrong; answers ship with the exact evidence shown.
 - The registry supports SQLite or PostgreSQL. Database high availability and recovery remain operator responsibilities.
 - No rate/cost limiting on outbound LLM or feed calls yet.
+
+## Local inspection
+
+The local browser tab can read process names, TCP peers, file paths and package metadata with the launcher's OS permissions. Run it as a regular user. Use a trusted checkout and browser profile. Treat the launch URL, browser session storage and saved captures as sensitive. Closing the tab clears its session storage in normal browsing. Stop the launcher to invalidate the key.
+
+The temporary key travels in a URL fragment that the dashboard removes on load. Loopback, host and origin checks limit cross-site access. They cannot protect against a compromised local account or script running in the dashboard origin.
+
+The IP list stays local. Optional OSV and NVD lookups disclose package or product identifiers to external services. Review private names before submitting. Treat executable metadata and package files as claims from the local filesystem. A matching version or IP address alone cannot establish exploitation or data theft.

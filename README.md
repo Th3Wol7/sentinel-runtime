@@ -8,7 +8,15 @@ In the [web benchmark](docs/benchmarks.md#web-workloads), Syft and Sentinel agre
 
 Keep your static SBOM for release coverage. Use Sentinel alongside it when you need to decide what to patch first, investigate a deployment difference or show a reviewer what a test exercised.
 
-[Quick start](#capture-your-first-run) · [Benchmarks](#benchmark-results) · [Architecture](docs/architecture.md) · [API](docs/api-reference.md) · [Security](SECURITY.md)
+[Launch Sentinel](#inspect-this-computer) · [Trace a workload](#capture-your-first-run) · [Benchmarks](#benchmark-results) · [Architecture](docs/architecture.md) · [API](docs/api-reference.md) · [Security](SECURITY.md)
+
+## Inspect this computer
+
+Double-click **Start Sentinel.cmd** on Windows or run `python start.py` from the repository root. The first launch needs Python 3.10 or newer with Tk, Node.js 22.14 or newer, npm and internet access. Allow several minutes for setup. Later launches reuse `.sentinel-local/`.
+
+In the tab that opens, select **This computer**. Find a running app by name or PID, review its TCP peers and capture mapped libraries for the runtime SBOM. On Windows, confirm a product identifier before checking CVEs with NVD. For installed Python and npm packages, choose **Folder or drive** and review the package list before sending a page to OSV.
+
+[Inspect a process, check a drive or troubleshoot startup](docs/user-guide.md#inspect-this-computer). Use the traced workflow below for imports and function calls.
 
 ## When to use Sentinel
 
@@ -140,7 +148,7 @@ The full command includes startup, the workload, collection, hashing, offline an
 
 ## Run the dashboard
 
-After the quick start, build the dashboard with Node.js 26 and npm. Start the local server from the repository root.
+For a manual setup after tracing a workload, build the dashboard with Node.js 26 and npm. Start the local server from the repository root.
 
 ```sh
 npm --prefix frontend ci

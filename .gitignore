@@ -50,6 +50,8 @@ Thumbs.db
 /sentinel-run/
 /.benchmark/
 /.tools/
+/.sentinel-local/
+/sentinel-data/
 /.workload/
 *.snapshot.json
 snapshot*.json

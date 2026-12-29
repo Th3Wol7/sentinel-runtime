@@ -3,6 +3,18 @@
 Base: `http(s)://<host>:8787`. JSON in/out. Auth is a bearer token unless noted;
 roles: **viewer** < **admin**. CORS for the dashboard via `SENTINEL_CORS_ORIGINS`.
 
+## Local browser session
+
+The [desktop launcher](user-guide.md#inspect-this-computer) registers these JSON POST routes only for a loopback browser session with the dashboard and local dependencies installed. The hosted control plane does not serve them. Each request requires the exact launch host and origin, a loopback client and the temporary bearer key from the launched tab. Account and fleet tokens do not grant local access.
+
+| Route | Request and result |
+|---|---|
+| `/v1/local/processes` | Send `{}` or a `watch` string with one IP per line. Returns visible processes, start times, established TCP peers, wildcard listeners and network availability. |
+| `/v1/local/capture` | Send the numeric `pid` and the unchanged `started` string from the snapshot. Returns a raw capture and analysis. A stale or inaccessible target returns HTTP 409. |
+| `/v1/local/scan` | Set `action` to `start`, `status` or `cancel`. Start opens a native directory picker. HTTP requests cannot select a path. |
+| `/v1/local/advisories` | Send `ids` for up to 100 packages from the current scan. Returns OSV advisory IDs by package ID. |
+| `/v1/local/nvd` | Send product `name` and `version` for catalog candidates or a confirmed `cpe` for CVE IDs. Check `partial` before interpreting results. |
+
 ## Auth
 | Method | Path | Auth | Body / notes |
 |--------|------|------|------|

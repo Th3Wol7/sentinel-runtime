@@ -38,12 +38,26 @@ const Reachability = lazy(() => import("./components/capabilities").then((m) => 
 const ContainerAwareness = lazy(() => import("./components/capabilities").then((m) => ({ default: m.ContainerAwareness })));
 const ExploitPrediction = lazy(() => import("./components/capabilities").then((m) => ({ default: m.ExploitPrediction })));
 
+const Computer = lazy(() => import("./components/Computer"));
+function desktopSession() {
+  if (location.hostname !== "127.0.0.1") return null;
+  const key = /^#local=([a-zA-Z0-9_-]{43})$/.exec(location.hash);
+  if (key) {
+    history.replaceState(null, "", location.pathname);
+    sessionStorage.setItem("sentinel.local", key[1]);
+  }
+  return sessionStorage.getItem("sentinel.local");
+}
+const desktop = desktopSession();
+
 type View =
+  | "computer"
   | "overview" | "vulns" | "forensics" | "sbom" | "reach" | "graph" | "containers"
   | "exploit" | "timeline" | "reports" | "fleet" | "investigate" | "admin" | "help";
 
 // Breadcrumb/title per view. Section doubles as the rail group it lives under.
 const VIEW_META: Record<View, { section: string; page: string }> = {
+  computer: { section: "Local", page: "This computer" },
   overview: { section: "Overview", page: "Runtime overview" },
   vulns: { section: "Risk", page: "Vulnerabilities" },
   reach: { section: "Risk", page: "Reachability" },
@@ -61,6 +75,7 @@ const VIEW_META: Record<View, { section: string; page: string }> = {
 };
 
 const NAV_GROUPS: NavGroup[] = [
+  ...(desktop ? [{ label: "Local", items: [{ id: "computer", label: "This computer", icon: <Server20Regular /> }] }] : []),
   { label: "Overview", items: [{ id: "overview", label: "Runtime overview", icon: <GridDots20Regular /> },
     { id: "sbom", label: "Runtime SBOM", icon: <BoxMultiple20Regular /> },
     { id: "reports", label: "Reports", icon: <DocumentTable20Regular /> }] },
@@ -171,7 +186,7 @@ function Dashboard({ conn, changeSession }: { conn: Conn | null; changeSession: 
     return () => { revision.current++; historyRequest.current++; };
   }, [conn]);
 
-  const [view, setView] = useState<View>("overview");
+  const [view, setView] = useState<View>(desktop ? "computer" : "overview");
   const [analysis, setAnalysis] = useState<Analysis>({ findings: [], recovered: null, inventory: [] });
   const { findings, recovered, inventory } = analysis;
   const [active, setActive] = useState<string | null>(null);
@@ -289,6 +304,9 @@ function Dashboard({ conn, changeSession }: { conn: Conn | null; changeSession: 
 
           <main className="content">
             <Suspense key={selected} fallback={<div style={{ display: "flex", justifyContent: "center", padding: "48px" }}><Spinner label="Loading…" /></div>}>
+              {view === "computer" && desktop && <Computer token={desktop} onOpen={(report, name) => {
+                select(""); setAnalysis(report); setSource(name); setActive(null); go("sbom");
+              }} />}
               {view === "overview" && <Home comparison={analysis.comparison} scope={analysis.metadata?.feed_scope} context={recovered?.context} inventory={inventory} findings={findings} source={source} onNavigate={(v) => go(v as View)} onOpenReport={() => fileRef.current?.click()} onLoadSample={loadSample} onOpenCve={openCve} onFindings={onFindings} />}
               {view === "vulns" && <>
                 <p>Advisory coverage: {analysis.metadata?.feed_scope ?? "unknown"}</p>
@@ -332,7 +350,7 @@ function Dashboard({ conn, changeSession }: { conn: Conn | null; changeSession: 
           </main>
 
           <footer className="statusbar">
-            <span className="status-dot">{selected || inventory.length || findings.length ? `Connected to ${source}` : "No data loaded"}</span>
+            <span className="status-dot">{view === "computer" ? "Local inspection" : selected || inventory.length || findings.length ? `Connected to ${source}` : "No data loaded"}</span>
             {showCounts && (
               <span className="status-right">
                 <span><span className="num">{inventory.length}</span> components</span>

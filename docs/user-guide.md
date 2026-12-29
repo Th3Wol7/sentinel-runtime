@@ -1,6 +1,37 @@
 # User Guide
 
-## Install (from the repo)
+## Inspect this computer
+
+On Windows, double-click **Start Sentinel.cmd**. From a terminal in the repository root, run `python start.py`. Use Python 3.10 or newer with Tk and Node.js 22.14 or newer with npm. The first launch downloads dependencies and builds the dashboard in `.sentinel-local/`. Allow several minutes. Later launches reuse the environment.
+
+Use the browser tab that opens automatically. The **This computer** view requires the temporary key from that launch. Opening the address in a separate browser gives you the standard dashboard. Close the launcher with Ctrl+C to stop the service. It stores local account data under `~/.sentinel/local/` unless you set `SENTINEL_DATA_DIR`.
+
+### Inspect a running app
+
+1. In **Running apps**, enter the app name or PID. Select the process and check its start time.
+2. Review established TCP peers and ports listening on all interfaces. To flag exact address matches, load a trusted text file with one IP per line. The list stays on your machine and clears when you leave this view. Sampling can miss short connections and restricted processes. A peer address alone cannot establish data direction, content or intent.
+3. Select **Capture libraries**. Open the runtime SBOM or save the capture. Check the file paths before sharing it. A mapped library does not prove a function ran. For imports and calls, [trace a run](../README.md#capture-your-first-run).
+4. When Windows supplies a product name and version from the executable on disk, compare them with the running app. **Find product in NVD** sends those two fields to the public catalog. Confirm the vendor, product and version before sending the selected identifier for a CVE lookup. The search considers up to 100 catalog entries and displays up to 100 CVEs. Check affected configurations with the publisher before updating or removing software.
+
+### Scan a folder or drive
+
+Select **Folder or drive**, then **Choose folder or drive**. Pick a project folder or drive root in the desktop dialog. Review progress or stop early. Sentinel checks Python `.dist-info/METADATA` and installed npm `package.json` files under `node_modules`. It groups copies by ecosystem, name and version and shows the first path. The scan skips links, inaccessible entries and invalid metadata. It stops at 10,000 distinct versions.
+
+Filter the list before selecting **Check … with OSV**. This sends the visible page of up to 100 package names, ecosystems and versions to OSV, including any private names on that page. An empty result does not guarantee safety. Disk inventory cannot establish which app used a package.
+
+Local inspection runs with your account permissions. Windows and Linux support library snapshots where the OS allows access. macOS lacks this mapping view. The hosted API, production mode and headless launcher do not expose local inspection. Sentinel never kills processes or uninstalls applications.
+
+### Troubleshoot local inspection
+
+| Symptom | Action |
+|---|---|
+| **This computer** is missing | Run `python start.py` from the repository root and use the tab it opens. A hosted dashboard cannot inspect your computer. |
+| The folder picker does not appear | Check that `python -m tkinter` opens a window in your desktop session. Close it and try again. |
+| A process disappears or capture fails | Refresh the list. Confirm the PID and start time. Your account may lack access to protected processes. |
+| The scan reports skipped items | Try a narrower folder you own. A stopped or capped scan covers only the entries already visited. |
+| A lookup fails | Treat the product or package as unchecked. Retry later or consult the publisher. |
+
+## Install the analysis tools
 Run `bash scripts/install.sh` from the repository root. Build the default parser with
 `cargo build --locked --release --manifest-path backend/memory-parser/Cargo.toml`
 and put its release directory on PATH. Follow the [verified workflow](../sentinel-validation/README.md)

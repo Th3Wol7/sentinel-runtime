@@ -1,0 +1,34 @@
+.computer { max-width: 1380px; margin: auto; font-size: 14px; overflow-wrap: anywhere; }
+.computer h1, .computer h2, .computer h3 { margin: 0; line-height: 1.35; }
+.computer h1 { font-size: 24px; letter-spacing: -.5px; margin-right: auto; }
+.computer h2 { font-size: 19px; }
+.computer h3 { font-size: 15px; margin-top: 20px; }
+.computer p, .pc-bar { color: var(--muted); line-height: 1.55; }
+.computer hr { border: 0; border-top: 1px solid var(--line); margin: 22px 0; }
+.computer a, .pc-stats strong { color: var(--accent-hi); }
+.computer b, .computer [role=alert] { color: var(--sev-medium); }
+.pc-bar { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin: 8px 0 16px; }
+.pc-bar > span:first-child { margin-right: auto; }
+.pc-switch { background: var(--band); padding: 3px; border-radius: 7px; }
+.pc-switch button, button.pc-row { background: transparent; border: 0; font: inherit; color: inherit; cursor: pointer; }
+.pc-switch button { padding: 7px 14px; border-radius: 5px; }
+.computer button:hover { background-color: var(--raise); }
+.computer button[aria-pressed=true] { background: var(--sel); color: var(--accent-hi); box-shadow: inset 0 0 0 1px var(--sel-line); }
+.pc-grid, .pc-stats { display: grid; gap: 16px; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: start; }
+.pc-stats { grid-template-columns: repeat(4, 1fr); margin-bottom: 16px; align-items: stretch; color: var(--muted); }
+.pc-panel, .pc-stats > div { border: 1px solid var(--line); border-radius: 8px; background: var(--pane); padding: 18px; }
+.pc-stats strong { display: block; font-size: 26px; line-height: 1.3; margin-bottom: 5px; font-variant-numeric: tabular-nums; }
+.pc-scroll { height: clamp(280px, 44vh, 720px); overflow: auto; }
+.pc-row { display: grid; grid-template-columns: minmax(0, 1fr) 68px 98px; text-align: left; width: 100%; padding: 9px 10px; font-variant-numeric: tabular-nums; }
+.pc-row span:last-child { text-align: right; }
+.pc-heading, .computer th { color: var(--muted); background: var(--band); font-weight: 600; }
+.pc-peers { max-height: 180px; overflow: auto; line-height: 1.8; }
+.computer table { width: 100%; table-layout: fixed; text-align: left; border-collapse: collapse; }
+.computer td, .computer th { padding: 10px; vertical-align: top; border-bottom: 1px solid var(--line); }
+.computer th:last-child { width: 40%; }
+.computer input { max-width: 100%; }
+@media (max-width: 1100px) {
+  .pc-grid { grid-template-columns: 1fr; }
+  .pc-stats { grid-template-columns: 1fr 1fr; }
+  .pc-scroll { height: 230px; }
+}
