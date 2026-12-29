@@ -7,7 +7,8 @@ a restrained cyan accent, and semantic severity colors. Vite, React, TypeScript.
 ## Run
 
 ```bash
-npm install
+npm ci
+node --test tests/reports.test.mjs
 npm run dev     # http://localhost:5173
 npm run build   # type-check and production build to dist/
 ```
@@ -37,7 +38,7 @@ Route modules are code-split and load on first navigation.
   process-creation events.
 - Case and Evidence: search the evidence index, keep case notes, ask the grounded
   assistant, and export a case to Markdown.
-- Reports: executive and technical reports, exportable as text, CSV, or JSON.
+- Reports supports full inventory exports and [findings-only downloads](../docs/user-guide.md#report-compatibility).
 - Fleet: sign in to the control plane, manage enrolled agents, operators, and keys.
 
 ## Global search

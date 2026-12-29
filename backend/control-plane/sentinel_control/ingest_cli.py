@@ -1,6 +1,6 @@
 """sentinel-ingest: push pipeline outputs into a case as searchable evidence.
 
-    sentinel-orchestrate --source ./app --json > findings.json
+    sentinel-orchestrate --snapshot workload.json --source ./app --json > findings.json
     sentinel-ingest --server http://host:8787 --token "$ADMIN" --case inc1 \
       --findings findings.json --events events.json --components comps.json
 """
@@ -30,7 +30,13 @@ def main(argv: list[str] | None = None) -> int:
 
     items: list[dict] = []
     if args.findings:
-        items += ingest.from_findings(_load(args.findings))
+        findings = _load(args.findings)
+        if isinstance(findings, dict):
+            findings = findings.get("findings")
+        if not isinstance(findings, list) or not all(isinstance(f, dict) and isinstance(f.get("cve"), str)
+                                                      for f in findings):
+            p.error("Expected a findings array or a report containing findings")
+        items += ingest.from_findings(findings)
     if args.events:
         items += ingest.from_events(_load(args.events))
     if args.components:

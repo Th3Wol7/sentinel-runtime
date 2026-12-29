@@ -142,7 +142,7 @@ export function Investigate() {
         <CardHeader header={<Subtitle2>Investigation assistant</Subtitle2>}
           description={<Caption1 className={styles.dim}>Answers come only from this case's evidence, with citations - never guesses.</Caption1>} />
         <div style={{ display: "flex", gap: tokens.spacingHorizontalS, marginTop: tokens.spacingVerticalM }}>
-          <Input style={{ flex: 1 }} placeholder="Ask about this case… e.g. Why is this critical?"
+          <Input style={{ flex: 1 }} placeholder="Ask about this case… e.g. Was pyyaml loaded?"
             value={question} onChange={(_, d) => setQuestion(d.value)} onKeyDown={(e) => e.key === "Enter" && ask()} />
           <Button appearance="primary" icon={thinking ? <Spinner size="tiny" /> : <Send16Regular />} onClick={ask} disabled={thinking}>
             {thinking ? "Thinking…" : "Ask"}
@@ -150,7 +150,7 @@ export function Investigate() {
         </div>
         {answer && (
           <div className={styles.answer}>
-            <Body1>{answer.answer}</Body1>
+            <Body1 style={{ whiteSpace: "pre-wrap" }}>{answer.answer}</Body1>
             {answer.cited.length > 0 && <Caption1 className={styles.dim} style={{ display: "block", marginTop: tokens.spacingVerticalS }}>Cited {answer.cited.length} evidence item(s).</Caption1>}
           </div>
         )}

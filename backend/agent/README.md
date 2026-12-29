@@ -28,12 +28,12 @@ sentinel-agent snapshot                  # diagnostic module list only, no inven
   snapshot. Pure functions, so they're unit-tested without a live interpreter.
 - `vulns.py`, offline feed match (`data/vulns.sample.json`) or OSV.dev, plus
   `risk_score()` = severity + loaded + EPSS + KEV.
-- `cli.py`, wires the real environment in.
+- `scan` reads versions and module ownership from the target snapshot. A diagnostic module list alone cannot supply this information.
 
 ## Tests
 
 ```bash
-pytest -q   # 4 offline tests, no network
+pytest -q
 ```
 
 ## Coverage

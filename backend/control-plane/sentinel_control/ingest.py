@@ -29,6 +29,8 @@ def from_findings(findings: list[dict]) -> list[dict]:
                 "kind": "cve",
                 "key": f["cve"],
                 "data": {"package": f.get("distribution"), "version": f.get("version"),
+                         "risk_breakdown": f.get("risk_breakdown"), "loaded": f.get("loaded"),
+                         "observed_calls": f.get("observed_calls"), "kev": f.get("kev"),
                          "risk": f.get("risk"), "reachable": f.get("reachable"),
                          "finding_id": f.get("finding_id"), "states": f.get("states"),
                          "artifact": (f.get("provenance") or {}).get("evidence_hash")},

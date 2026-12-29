@@ -221,3 +221,20 @@ def test_cors_allows_the_dashboard_origin(server):
     )
     with urllib.request.urlopen(req) as r:
         assert r.headers["Access-Control-Allow-Origin"] == "http://localhost:4173"
+
+
+@pytest.mark.parametrize("wrapped", [True, False])
+def test_ingest_and_explain_report(server, monkeypatch, tmp_path, wrapped):
+    from sentinel_assistant import providers
+    from sentinel_control import ingest_cli
+
+    findings = [{"distribution": "widget", "version": "1", "cve": "CVE-2020-14343",
+                 "observed_calls": ["widget.load"], "states": {"executed": True}, "risk": 80}]
+    path = tmp_path / "input.json"
+    path.write_text(json.dumps({"findings": findings} if wrapped else findings))
+    assert ingest_cli.main(["--server", server, "--token", ADMIN, "--findings", str(path)]) == 0
+    monkeypatch.setenv("SENTINEL_AI_PROVIDER", "local")
+    monkeypatch.setattr(providers, "complete", lambda *_: "Fabricated [1]")
+    result = _admin(server + "/v1/assist", "POST", {"case": "default", "question": "CVE-2020-14343"})
+    assert result["cited"][0]["key"] == "CVE-2020-14343"
+    assert "widget.load" in result["answer"] and "Fabricated" not in result["answer"]

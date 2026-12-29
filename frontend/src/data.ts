@@ -82,12 +82,12 @@ export function unobserved(c: Component) {
 }
 
 export function preDeploy(f: Finding) {
-  return f.priority ? f.priority !== "Review applicability" : f.risk >= 70;
+  return f.priority ? f.priority !== "Review applicability" : (f.risk ?? -1) >= 70;
 }
 
 export function byPriority(a: Finding, b: Finding) {
   return Number(!!b.observed_calls?.length) - Number(!!a.observed_calls?.length)
-    || Number(preDeploy(b)) - Number(preDeploy(a)) || b.risk - a.risk;
+    || Number(preDeploy(b)) - Number(preDeploy(a)) || (b.risk ?? -1) - (a.risk ?? -1);
 }
 export type OnAnalysis = (result: Analysis & { id: string }, source: string) => void;
 
@@ -120,11 +120,11 @@ export type Finding = {
   distribution: string;
   version: string;
   cve: string;
-  loaded: boolean;
+  loaded: boolean | null;
   functions: string[];
   reachable: boolean | null;
   evidence: string[] | null;
-  risk: number;
+  risk: number | null;
   // Risk factors (surfaced by the orchestrator so we can explain the score).
   severity?: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | string;
   epss?: number; // 0..1 probability of exploitation in the wild
@@ -135,7 +135,8 @@ export type Finding = {
   maturity?: string;
 };
 
-export function urgency(risk: number): string {
+export function urgency(risk: number | null): string {
+  if (risk === null) return "Unscored";
   if (risk >= 90) return "Critical";
   if (risk >= 70) return "Severe";
   if (risk >= 40) return "Elevated";
@@ -143,7 +144,8 @@ export function urgency(risk: number): string {
 }
 
 // Depth-of-hue level (never a second colour) - pairs with the urgency word.
-export function urgencyLevel(risk: number): "critical" | "severe" | "elevated" | "low" {
+export function urgencyLevel(risk: number | null) {
+  if (risk === null) return "unknown";
   if (risk >= 90) return "critical";
   if (risk >= 70) return "severe";
   if (risk >= 40) return "elevated";

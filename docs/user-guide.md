@@ -42,14 +42,31 @@ sentinel-fleet run --interval 30
 sentinel-ingest --server http://host:8787 --token "$ADMIN" --case inc1 --findings findings.json
 ```
 
-## Dashboard
-`dashboard/dist` served behind the Helm ingress. **Analysis** (filter `/`, zoom
-the graph), **Fleet** (sign in, manage agents), **Investigate** (search evidence,
-notes, ask the AI assistant). See [the chart](../infra/helm) and
-[deployment](../docs/architecture.md).
+## Report compatibility
+
+In the dashboard, choose **Open report** to read a current `report.json` or a legacy JSON array of findings. Each finding needs a nonempty `cve`. Missing scores appear as unscored. A findings-only file cannot recover packages without findings, so use the original capture to rebuild the inventory.
+
+In **Reports**, choose the format that your downstream tool expects.
+
+| Download | Contents |
+|---|---|
+| Technical (CSV) or Raw (JSON) | `runtime.csv` or `runtime.json` with the full available inventory |
+| Findings only (JSON) | `findings.json` with a top-level array for older integrations |
+| Findings only (CSV) | `findings.csv` with the original columns in order, `cve,component,version,severity,loaded,reachable,epss,kev,risk,fixed` |
+
+CSV is for export. Use JSON to reopen a report. Keep the original bundle for replay and verification. A report import never replaces the target snapshot required for a new scan.
+
+## Investigate a finding
+
+Pass a report or findings array to `sentinel-ingest --findings` with the server, token and case options above. In **Investigate**, select that case and ask about a package or advisory ID. The [assistant](../backend/assistant/README.md) explains cited fields and suggests how to check the affected path. A static path alone cannot confirm a function call.
+
+Build the dashboard in `frontend/dist` with the [local instructions](../README.md#run-the-dashboard) or deploy it behind [Helm ingress](../infra/helm).
 
 ## Kubernetes
-```bash
-helm install sentinel ./helm --set dashboard.enabled=true \
+
+From the repository root, install the chart with an ingress class available in your cluster.
+
+```sh
+helm install sentinel ./infra/helm --set dashboard.enabled=true \
   --set ingress.enabled=true --set ingress.className=nginx --set ingress.host=sentinel.example.com
 ```

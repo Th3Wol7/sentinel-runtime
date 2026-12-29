@@ -68,7 +68,7 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="sentinel-orchestrate", description=__doc__)
     p.add_argument("--inventory", help="target distribution-to-version JSON map")
     p.add_argument("--source", help="app source tree for reachability analysis")
-    p.add_argument("--snapshot", help="JSON list of loaded modules from a target")
+    p.add_argument("--snapshot", help="workload snapshot or target module list with --inventory")
     p.add_argument("--core", help="ELF core dump (unions memory-parser + pycore)")
     p.add_argument("--mp-bin", default="sentinel-memory-parser", help="memory-parser binary")
     p.add_argument("--core-python", help="python binary that produced the core (enables pycore)")

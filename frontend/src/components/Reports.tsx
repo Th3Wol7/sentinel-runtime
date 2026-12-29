@@ -1,3 +1,4 @@
+import { cell, findingsCsv } from "../reportCsv";
 import { useState } from "react";
 import {
   makeStyles, tokens, shorthands,
@@ -29,7 +30,8 @@ function executiveText({ findings: f, inventory, metadata }: Analysis, source: s
     `Source: ${source}`,
     `Advisory coverage: ${metadata?.feed_scope ?? "unknown"}`,
     ``,
-    `${inventory.length} components, ${inventory.filter(x => x.loaded).length} loaded, ${inventory.filter(x => x.correlation === "unchecked").length} unchecked.`,
+    inventory.length ? `${inventory.length} components, ${inventory.filter(x => x.loaded).length} loaded, ${inventory.filter(x => x.correlation === "unchecked").length} unchecked.`
+      : "No runtime inventory supplied.",
     `${f.length} advisory matches, ${loaded} in loaded components, ${reach} with reachability evidence.`,
     `${kev} have a supplied known-exploitation flag.`,
     ``,
@@ -46,11 +48,6 @@ function executiveText({ findings: f, inventory, metadata }: Analysis, source: s
 
 function technicalRows(analysis: Analysis): string {
   const header = "component,version,kind,ref,installed,loaded,executed,correlation,cve,severity,reachable,epss,kev,risk,fixed,priority,reason,observed_calls,attribution,dynamic_imports,build_status,build_versions,ecosystem,unchecked_reason,instance_id,acquired_at";
-  function cell(value: unknown) {
-    const text = String(value ?? "");
-    const safe = /^\s*[=+@-]/.test(text) ? "'" + text : text;
-    return '"' + safe.replace(/"/g, '""') + '"';
-  }
   const rows = [header];
   const changes = new Map(analysis.comparison?.components.map(c => [c.component_ref, c]));
   function append(component: unknown[], f?: Finding, evidence: unknown[] = []) {
@@ -89,6 +86,8 @@ export function Reports({ analysis, source }: { analysis: Analysis; source: stri
           <Button icon={<ArrowDownload16Regular />} onClick={() => download("executive-summary.txt", executiveText(analysis, source), "text/plain")}>Executive (TXT)</Button>
           <Button icon={<ArrowDownload16Regular />} onClick={() => download("runtime.csv", technicalRows(analysis), "text/csv")}>Technical (CSV)</Button>
           <Button icon={<ArrowDownload16Regular />} onClick={() => download("runtime.json", JSON.stringify(analysis, null, 2), "application/json")}>Raw (JSON)</Button>
+          <Button onClick={() => download("findings.csv", findingsCsv(findings), "text/csv")}>Findings only (CSV)</Button>
+          <Button onClick={() => download("findings.json", JSON.stringify(findings, null, 2), "application/json")}>Findings only (JSON)</Button>
         </div>
       </div>
 
@@ -101,7 +100,8 @@ export function Reports({ analysis, source }: { analysis: Analysis; source: stri
       {tab === "executive" ? (
         <div className={styles.body}>
           <Body1 block className={styles.para}>
-            <strong>{inventory.length}</strong> components · <strong>{loaded}</strong> loaded · <strong>{findings.length}</strong> advisory matches · <strong>{reach}</strong> with reachability evidence.
+            {inventory.length ? <><strong>{inventory.length}</strong> components · <strong>{loaded}</strong> loaded · </> : "No runtime inventory supplied. "}
+            <strong>{findings.length}</strong> advisory matches · <strong>{reach}</strong> with reachability evidence.
             The {act.length} items below need review or a fix before deployment.
           </Body1>
           <Subtitle2 block>Priority items</Subtitle2>
@@ -109,7 +109,7 @@ export function Reports({ analysis, source }: { analysis: Analysis; source: stri
             act.map((x) => (
               <div key={x.cve} className={styles.line}>
                 <span><Text weight="semibold">{x.distribution}</Text> <Caption1 className={styles.dim}>{x.cve} {x.priority}</Caption1>{x.fixed_version ? <Caption1 className={styles.dim}> · upgrade to {x.fixed_version}</Caption1> : ""}</span>
-                <Badge appearance={x.risk >= 90 ? "filled" : "outline"} color={x.risk >= 90 ? "danger" : "important"}>{urgency(x.risk)} {x.risk}</Badge>
+                <Badge appearance={(x.risk ?? -1) >= 90 ? "filled" : "outline"} color={(x.risk ?? -1) >= 90 ? "danger" : "important"}>{urgency(x.risk)} {x.risk}</Badge>
               </div>
             ))}
         </div>
@@ -126,7 +126,7 @@ export function Reports({ analysis, source }: { analysis: Analysis; source: stri
           {findings.map((x) => (
             <div key={x.cve + x.distribution} className={styles.line}>
               <span><Text weight="semibold">{x.distribution} {x.version}</Text> <Caption1 className={styles.dim}>{x.cve} · {severityWord(x.severity)} · {reachLabel(x)}</Caption1></span>
-              <Caption1 className={styles.dim}>risk {x.risk}</Caption1>
+              <Caption1 className={styles.dim}>risk {x.risk ?? "unknown"}</Caption1>
             </div>
           ))}
         </div>

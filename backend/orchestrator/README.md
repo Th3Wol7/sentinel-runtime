@@ -1,42 +1,26 @@
-# orchestrator (integration layer)
+# Runtime vulnerability prioritization
 
-Ties the components into one verdict per vulnerability:
-
-```
-loaded?        agent.recover / memory-parser   (what's in memory)
-  ->
-vulnerable?    agent.vulns  (CVE feed, version match)
-  ->
-reachable?     sentinel_reach  (is the vulnerable FUNCTION actually called?)
-  ->
-runtime risk   agent.vulns.risk_score  (reachability feeds the score)
-```
-
-A critical CVE on a loaded package whose vulnerable function is **not reachable**
-scores *below* a lesser CVE that is loaded **and** reachable. That re-ranking is
-the platform's reason to exist.
+The orchestrator matches a target workload's package versions against advisory rules. It uses load evidence, optional source paths and recorded function calls to rank matches. A static path suggests reachability. Only a recorded call supports execution.
 
 ## Install
 
-Sibling packages, not on PyPI; install all three editable:
+From this directory, install the sibling packages in a tools environment.
 
-```bash
-pip install -e ../agent -e ../reachability -e .
+```sh
+pip install -e ../agent -e ../reachability -e ../vulnintel -e .
 ```
 
-## Use
+## Analyze a target
 
-```bash
-sentinel-orchestrate --source ./app                    # scan THIS interpreter
-sentinel-orchestrate --source ./app --snapshot t.json  # a captured process
-sentinel-orchestrate --source ./app --core core.1234 --core-python python3.10-dbg
-sentinel-orchestrate --source ./app --executed executed.json   # runtime evidence
-sentinel-orchestrate --source ./app --json
+Create [a workload snapshot](../../sentinel-validation/README.md) in the target process. Choose one target artifact. For a module list or core dump, supply the target's distribution-to-version JSON map with `--inventory`. Source alone cannot identify the target.
+
+```sh
+sentinel-orchestrate --snapshot workload.json --source ./app --json
+sentinel-orchestrate --snapshot modules.json --inventory versions.json --source ./app --json
+sentinel-orchestrate --core core.1234 --inventory versions.json --core-python python3.10-dbg --json
 ```
 
-`--executed` takes a `sentinel-trace` output (functions actually observed
-running). A runtime-observed vulnerable function is treated as definitively
-reachable, overriding the static verdict, which closes the dynamic-dispatch gap.
+Use `--executed executed.json` only for a list of function names traced in the same workload. It replaces the snapshot's execution list.
 
 `--source` is the app tree analyzed for reachability. For `--core`, the loaded
 module set is the **union** of two recovery sources:

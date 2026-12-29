@@ -1,13 +1,4 @@
-"""sentinel-assist: ask an evidence-grounded question about an incident.
-
-    # evidence can be a case export, orchestrator findings, or any JSON list
-    sentinel-control ... /v1/cases/inc1/export  > case.json
-    SENTINEL_AI_PROVIDER=anthropic SENTINEL_AI_API_KEY=... \
-      sentinel-assist "Why is this critical?" --evidence case.json
-
-Providers: anthropic | openai | google | openrouter | local (OpenAI-compatible,
-e.g. Ollama). Config via SENTINEL_AI_PROVIDER / _API_KEY / _MODEL / _BASE_URL.
-"""
+"""Ask about a case export, runtime report or findings array with sentinel-assist."""
 from __future__ import annotations
 
 import argparse
@@ -18,12 +9,12 @@ from . import assistant, providers
 
 
 def _evidence(obj) -> list:
-    # Accept a bare list, a case export, or orchestrator findings.
-    if isinstance(obj, list):
-        return obj
     if isinstance(obj, dict):
-        return (obj.get("evidence") or []) + (obj.get("notes") or [])
-    return [obj]
+        obj = obj.get("findings", obj.get("evidence"))
+    if not isinstance(obj, list):
+        raise ValueError("Expected a case, report or findings array")
+    return [{"kind": "cve", "key": row["cve"], "data": row}
+            if isinstance(row, dict) and "cve" in row else row for row in obj]
 
 
 def main(argv: list[str] | None = None) -> int:

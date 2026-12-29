@@ -224,6 +224,7 @@ jobs:
         with:
           node-version: "26"
       - run: npm ci
+      - run: node --test tests/reports.test.mjs
       - run: npm run build
 
   # ---- Infrastructure ----

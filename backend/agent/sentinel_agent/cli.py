@@ -1,11 +1,9 @@
 """sentinel-agent: recover runtime dependencies and correlate CVEs.
 
-    Use sentinel_agent.capture.snapshot() inside the target for versioned scans.
-    sentinel-agent scan --snapshot s.json   # scan a captured target process
-    sentinel-agent snapshot > s.json    # capture loaded modules (run inside target)
-    sentinel-agent snapshot --out s.json.gz # capture, gzip-compressed
-    sentinel-agent scan --online        # use OSV.dev instead of the offline feed
-    sentinel-agent scan --json          # machine-readable output
+    Use a workload snapshot with the target's own inventory.
+    sentinel-agent scan --snapshot workload.json --json
+    sentinel-agent scan --snapshot workload.json --online
+    sentinel-agent snapshot --out modules.json.gz  # diagnostic module names only
 """
 from __future__ import annotations
 
@@ -103,7 +101,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     scan = sub.add_parser("scan", help="recover deps and correlate CVEs")
-    scan.add_argument("--snapshot", required=True, help="JSON file of loaded module names from a target process")
+    scan.add_argument("--snapshot", required=True, help="workload snapshot with target identity and package inventory")
     scan.add_argument("--feed", default=str(_DEFAULT_FEED), help="offline vuln feed (JSON)")
     scan.add_argument("--online", action="store_true", help="query OSV.dev instead of the offline feed")
     scan.add_argument("--json", action="store_true", help="machine-readable output")

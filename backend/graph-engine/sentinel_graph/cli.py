@@ -1,6 +1,6 @@
 """sentinel-graph: turn orchestrator findings into an attack graph.
 
-    sentinel-orchestrate --source ./app --json | sentinel-graph --format cypher
+    sentinel-orchestrate --snapshot workload.json --source ./app --json | sentinel-graph --format cypher
     sentinel-graph --input findings.json --format json
     sentinel-graph --input findings.json --format cypher | cypher-shell
 

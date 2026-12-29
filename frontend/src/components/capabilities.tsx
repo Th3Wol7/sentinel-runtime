@@ -68,7 +68,7 @@ function heading(styles: ReturnType<typeof useStyles>, blurb: string) {
 
 const urgencyBadge = (f: Finding) => (
   <Badge appearance={urgencyLevel(f.risk) === "critical" ? "filled" : "outline"}
-         color={f.risk >= 90 ? "danger" : f.risk >= 70 ? "important" : f.risk >= 40 ? "warning" : "informative"}>
+         color={(f.risk ?? -1) >= 90 ? "danger" : (f.risk ?? -1) >= 70 ? "important" : (f.risk ?? -1) >= 40 ? "warning" : "informative"}>
     {urgency(f.risk)} {f.risk}
   </Badge>
 );
@@ -204,7 +204,7 @@ export function RuntimeSBOM({ analysis, onOpenCve }: { analysis: Analysis; onOpe
   const [open, setOpen] = useState<Set<string>>(new Set());
   const toggle = (pkg: string) => setOpen((s) => { const n = new Set(s); n.has(pkg) ? n.delete(pkg) : n.add(pkg); return n; });
   const rows = useMemo(() => sortRows(inventoryRows(analysis).map(row => ({
-    ...row, top: row.vulns.reduce<Finding | undefined>((best, f) => !best || best.risk < f.risk ? f : best, undefined),
+    ...row, top: row.vulns.reduce<Finding | undefined>((best, f) => !best || (best.risk ?? -1) < (f.risk ?? -1) ? f : best, undefined),
   })), sort, (r, c) => c === "kind" ? Number(r.kind === "distribution") :
     c === "component" ? r.name.toLowerCase() : c === "status" ? Number(r.loaded) :
     c === "count" ? r.vulns.length : r.top?.risk ?? -1), [analysis, sort]);
@@ -378,7 +378,7 @@ export function ExploitPrediction({ findings, onOpenCve }: { findings: Finding[]
       : c === "kev" ? Number(f.kev) * 1000 + (f.epss ?? 0) // KEV first, then EPSS
       : c === "epss" ? (f.epss ?? 0)
       : c === "severity" ? (SEV_RANK[(f.severity || "").toUpperCase()] ?? 0)
-      : f.risk), [findings, sort]);
+      : f.risk ?? -1), [findings, sort]);
   return (
     <div>
       {heading(styles, "EPSS and CISA KEV values appear only when supplied by the feed.")}

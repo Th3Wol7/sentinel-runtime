@@ -211,8 +211,27 @@ function isComparison(value: unknown): value is Comparison {
 export function readAnalysis(value: unknown, id?: string): Analysis {
   const data = Array.isArray(value) ? { findings: value } : value;
   if (!data || typeof data !== "object" || (id && (!("id" in data) || data.id !== id))
-    || !("findings" in data) || !Array.isArray(data.findings)
-    || !data.findings.every(f => f && typeof f.cve === "string" && typeof f.distribution === "string"
+    || !("findings" in data) || !Array.isArray(data.findings)) throw new Error("Invalid report");
+  const legacy = !("inventory" in data) && !id;
+  const findings = legacy ? data.findings.map(f => ({
+    ...f,
+    distribution: f?.distribution ?? f?.component ?? f?.package ?? "Unknown component",
+    version: f?.version ?? "unknown",
+    functions: f?.functions ?? [],
+    risk: f?.risk ?? null,
+    loaded: f?.loaded ?? null,
+    reachable: f?.reachable ?? null,
+    evidence: f?.evidence ?? null,
+  })) : data.findings;
+  if (!findings.every(f => f && typeof f.cve === "string" && f.cve.trim() && typeof f.distribution === "string"
+      && (f.epss == null || (Number.isFinite(f.epss) && f.epss >= 0 && f.epss <= 1))
+      && (f.risk == null || (Number.isFinite(f.risk) && f.risk >= 0 && f.risk <= 100))
+      && [f.loaded, f.executed, f.reachable, f.kev].every(v => v == null || typeof v === "boolean")
+      && (f.evidence == null || strings(f.evidence))
+      && [f.severity, f.fixed_version, f.ecosystem, f.maturity, f.finding_id, f.recommendation, f.assessment,
+        f.detection_method, f.states?.reachable, f.provenance?.timestamp, f.provenance?.ruleset_version].every(v => v == null || typeof v === "string")
+      && (f.risk_breakdown == null || (f.risk_breakdown.points && typeof f.risk_breakdown.points === "object"
+        && Object.values(f.risk_breakdown.points).every(Number.isFinite)))
       && typeof f.version === "string" && strings(f.functions) && (f.observed_calls === undefined || strings(f.observed_calls))
       && [f.priority, f.priority_reason, f.attribution_method].every(v => v === undefined || typeof v === "string"))) throw new Error("Invalid findings");
   const inventory = "inventory" in data ? data.inventory : [];
@@ -243,7 +262,7 @@ export function readAnalysis(value: unknown, id?: string): Analysis {
     || ("target" in metadata && (!metadata.target || typeof metadata.target !== "object"
       || Object.entries(metadata.target).some(([key, v]) => ["instance_id", "started_at", "container_id"].includes(key)
         && v != null && typeof v !== "string"))))) throw new Error("Invalid metadata");
-  return { ...data, findings: data.findings, recovered, inventory, comparison, metadata };
+  return { ...data, findings, recovered, inventory, comparison, metadata };
 }
 
 export type AnalyzeResult = Analysis & { id: string; mode: string; reachability?: boolean; online?: boolean };

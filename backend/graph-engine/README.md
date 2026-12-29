@@ -20,7 +20,7 @@ data is supplied, never faked.
 ## Use
 
 ```bash
-sentinel-orchestrate --source ./app --json | sentinel-graph --format cypher | cypher-shell
+sentinel-orchestrate --snapshot workload.json --source ./app --json | sentinel-graph --format cypher | cypher-shell
 sentinel-graph --input findings.json --format json       # for the dashboard
 ```
 

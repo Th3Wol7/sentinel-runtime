@@ -1,42 +1,15 @@
-# assistant: evidence-grounded AI investigation assistant
+# Investigation assistant
 
-Answers incident questions **only from the evidence you give it**, with
-citations, not a chatbot. It retrieves the most relevant evidence, puts just
-that in front of the model, and instructs it to cite item numbers and say
-"Insufficient evidence" rather than hallucinate.
+Ask about a package, process or advisory in a Sentinel case export, a runtime report or a findings array. Include the package name or advisory ID in your question so the retriever can match it.
 
-Works with **the major hosted LLM APIs and any local OpenAI-compatible
-server** (Ollama, llama.cpp, vLLM), selected via `SENTINEL_AI_PROVIDER`. Stdlib only.
-
-## Use
-
-```bash
-# evidence: a control-plane case export, orchestrator findings, or any JSON list
-SENTINEL_AI_PROVIDER=anthropic SENTINEL_AI_API_KEY=sk-... \
-  sentinel-assist "Why is this critical?" --evidence case.json
+```sh
+sentinel-assist "What evidence supports CVE-2020-14343?" --evidence report.json --json
 ```
 
-| Env | Purpose |
-|-----|---------|
-| `SENTINEL_AI_PROVIDER` | `anthropic` \| `openai` \| `google` \| `openrouter` \| `local` |
-| `SENTINEL_AI_API_KEY` | provider key (not needed for `local`) |
-| `SENTINEL_AI_MODEL` | override the default model |
-| `SENTINEL_AI_BASE_URL` | for `local`/self-hosted (e.g. `http://localhost:11434/v1`) |
+Install this package in the environment that runs the CLI or control plane. Set `SENTINEL_AI_PROVIDER`, `SENTINEL_AI_MODEL` and the provider's connection settings. For a local server, use `local` and set `SENTINEL_AI_BASE_URL` to its API base. Keep any required `SENTINEL_AI_API_KEY` on the server.
 
-In the platform it runs **server-side** in the control plane (`/v1/assist`), so
-the key stays on the server and the dashboard never sees it.
+The provider receives the question and ranked records. Use a provider authorized to process that data. The provider selects references. Sentinel writes the explanation from the selected fields and suggests checks based on whether a call was recorded or a path was inferred. Notes and provider prose cannot supply facts.
 
-## Tests
+The dashboard uses `POST /v1/assist`. Citation numbers refer to the returned `evidence` list, starting at 1. The `cited` list contains only the selected records. Invalid references or a lack of relevant records yield `Insufficient evidence.` An explanation describes the supplied records. It cannot authenticate the capture or prove exploitability.
 
-```bash
-pytest -q   # 9: retrieval ranking, grounded prompt + citation parsing,
-            # insufficient-evidence handling, request-building for all 5
-            # providers, and a live round-trip against a mock OpenAI server
-```
-
-## Known limits
-
-- Retrieval is term-overlap (lexical), not embeddings, fine for the structured
-  evidence here; swap in a vector index for prose corpora.
-- Grounding + citations constrain hallucination but don't eliminate it; the
-  answer always ships with the exact evidence it was shown.
+Run `pytest -q` in this directory to check retrieval, citations and provider adapters.

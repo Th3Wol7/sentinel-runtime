@@ -120,7 +120,7 @@ export function Home({ comparison, scope, context, inventory, findings, source, 
                     <Text weight="semibold">{f.distribution}</Text> <Caption1 className={styles.dim}>{f.cve}</Caption1>
                     <div><Caption1 className={styles.dim}>{f.priority ?? (f.loaded ? "loaded" : "load unknown")}{f.kev ? " · known exploited" : ""}</Caption1></div>
                   </div>
-                  <Badge appearance={f.risk >= 90 ? "filled" : "outline"} color={f.risk >= 90 ? "danger" : f.risk >= 70 ? "important" : f.risk >= 40 ? "warning" : "informative"}>
+                  <Badge appearance={(f.risk ?? -1) >= 90 ? "filled" : "outline"} color={(f.risk ?? -1) >= 90 ? "danger" : (f.risk ?? -1) >= 70 ? "important" : (f.risk ?? -1) >= 40 ? "warning" : "informative"}>
                     {urgency(f.risk)} {f.risk}
                   </Badge>
                 </div>

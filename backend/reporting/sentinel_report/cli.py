@@ -1,6 +1,6 @@
 """sentinel-report: produce reports from orchestrator findings.
 
-    sentinel-orchestrate --source ./app --json > findings.json
+    sentinel-orchestrate --snapshot workload.json --source ./app --json > findings.json
     sentinel-report -i findings.json --type executive --format md
     sentinel-report -i findings.json --type technical --format pdf -o report.pdf
     sentinel-report -i findings.json --format csv -o findings.csv

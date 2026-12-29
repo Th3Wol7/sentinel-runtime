@@ -18,7 +18,7 @@ function build(findings: Finding[]) {
     const key = ctx.container || ctx.host || "workload";
     const g = groups.get(key) || { ctx, comps: new Map<string, Finding>() };
     const prev = g.comps.get(f.distribution);
-    if (!prev || f.risk > prev.risk) g.comps.set(f.distribution, f);
+    if (!prev || (f.risk ?? -1) > (prev.risk ?? -1)) g.comps.set(f.distribution, f);
     groups.set(key, g);
   }
 
@@ -38,7 +38,7 @@ function build(findings: Finding[]) {
     chain.forEach((n, i) => { add(n); if (i > 0) link(chain[i - 1].id, n.id, c.internet_exposed); });
     for (const [dist, f] of g.comps) {
       const id = `comp:${key}:${dist}`;
-      add({ id, kind: "comp", title: dist, sub: f.cve, risk: f.risk, cve: f.cve });
+      add({ id, kind: "comp", title: dist, sub: f.cve, risk: f.risk ?? undefined, cve: f.cve });
       link(`app:${key}`, id);
     }
   }

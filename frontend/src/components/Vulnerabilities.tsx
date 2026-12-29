@@ -7,7 +7,7 @@ import {
 import { ShieldTask20Regular, Open16Regular } from "@fluentui/react-icons";
 import {
   Finding, byPriority, urgency, urgencyLevel, activityLabel, reachLabel, reachSentence,
-  affectedArea, componentOf, riskFactors,
+  affectedArea, componentOf, riskFactors, SAMPLE,
 } from "../data";
 
 const LEVEL_COLOR: Record<string, string> = {
@@ -96,7 +96,7 @@ export function Vulnerabilities({ findings, active, onActivate }: {
             <button key={f.cve + f.distribution} role="option" aria-selected={selected?.cve === f.cve}
                     className={mergeClasses(styles.row, selected?.cve === f.cve && styles.rowSel)}
                     onClick={() => select(f.cve)}>
-              <span className={styles.rowRisk} style={{ color: LEVEL_COLOR[urgencyLevel(f.risk)] }}>{f.risk}</span>
+              <span className={styles.rowRisk} style={{ color: LEVEL_COLOR[urgencyLevel(f.risk)] }}>{f.risk ?? "?"}</span>
               <div className={styles.rowGrow}>
                 <Text weight="semibold" className={styles.truncate} style={{ display: "block" }}>{f.distribution} <Caption1 className={styles.dim}>{f.version}</Caption1></Text>
                 <Caption1 className={styles.dim}>{f.priority ?? activityLabel(f)} / {reachLabel(f)}</Caption1>
@@ -116,7 +116,7 @@ export function Vulnerabilities({ findings, active, onActivate }: {
 }
 
 function detail(f: Finding, styles: ReturnType<typeof useStyles>) {
-  const factors = riskFactors(f);
+  const factors = f.risk_breakdown || SAMPLE.includes(f) ? riskFactors(f) : [];
   return (
     <>
       <div style={{ display: "flex", alignItems: "center", gap: tokens.spacingHorizontalM, flexWrap: "wrap" }}>
@@ -139,11 +139,11 @@ function detail(f: Finding, styles: ReturnType<typeof useStyles>) {
         {f.observed_calls?.map(fn => <div className={styles.evidence} key={fn}>{fn}</div>)}
         <Caption1 block>Package attribution: {f.attribution_method?.replaceAll("_", " ") ?? "unknown"}</Caption1>
       </div>}
-      <Field className={styles.section} label={<InfoLabel info="0-100. The sum of the factors below, clamped to the range.">Runtime risk</InfoLabel>} hint={`${urgency(f.risk)} - ${f.risk} of 100`}>
+      {f.risk != null && <Field className={styles.section} label={<InfoLabel info="0-100. The sum of the factors below, clamped to the range.">Runtime risk</InfoLabel>} hint={`${urgency(f.risk)} - ${f.risk} of 100`}>
         <ProgressBar value={f.risk / 100} thickness="large" color={f.risk >= 70 ? "error" : f.risk >= 40 ? "warning" : "success"} />
-      </Field>
+      </Field>}
 
-      <div className={styles.section}>
+      {factors.length > 0 ? <div className={styles.section}>
         <Subtitle2 block>Why this score</Subtitle2>
         {factors.map((fac, i) => (
           <div key={i} className={styles.factor}>
@@ -151,8 +151,8 @@ function detail(f: Finding, styles: ReturnType<typeof useStyles>) {
             <span className={mergeClasses(styles.factorPts, fac.points < 0 ? styles.neg : styles.pos)}>{fac.points > 0 ? "+" : ""}{fac.points}</span>
           </div>
         ))}
-        <div className={styles.total}><span>Total (clamped 0-100)</span><span className={styles.factorPts}>{f.risk}</span></div>
-      </div>
+        <div className={styles.total}><span>Total (clamped 0-100)</span><span className={styles.factorPts}>{f.risk ?? "?"}</span></div>
+      </div> : <Body1 block>No score breakdown supplied.</Body1>}
 
       <div className={styles.section}>
         <Subtitle2 block>Reachability</Subtitle2>

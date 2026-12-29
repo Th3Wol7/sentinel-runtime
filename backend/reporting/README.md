@@ -7,7 +7,7 @@ no dependency**.
 ## Use
 
 ```bash
-sentinel-orchestrate --source ./app --json > findings.json
+sentinel-orchestrate --snapshot workload.json --source ./app --json > findings.json
 
 sentinel-report -i findings.json --type executive --format md
 sentinel-report -i findings.json --type technical --format pdf -o report.pdf

@@ -319,7 +319,7 @@ def create_app(
         question = b.get("question", "")
         if b.get("case"):
             bundle = store.export_case(b["case"])
-            evidence = bundle["evidence"] + bundle["notes"]
+            evidence = bundle["evidence"]
         else:
             evidence = store.search_evidence(question, limit=50)
         try:
