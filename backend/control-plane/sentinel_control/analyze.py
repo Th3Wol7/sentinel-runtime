@@ -26,6 +26,7 @@ import tarfile
 import tempfile
 import zipfile
 
+from datetime import datetime
 from enum import Enum
 from pathlib import Path
 
@@ -46,19 +47,30 @@ def findings_from_recovered(recovered, feed, online=False, source_dir=None, **op
 
 def _correlate(recovered, feed, online, source_dir, *, raw=None, mode="recovered",
                source_hash=None, snapshot=None):
-    if not online and not feed.get("PyPI"):
+    if not online and not isinstance(feed.get("PyPI"), dict):
         raise ValueError("Missing vulnerability feed")
     inventory = components(recovered, mode)
     executed = set(recovered.get("executed", []))
+    acquired = None
     if "acquired_at" in recovered:
-        from datetime import datetime
-        acquired = recovered["acquired_at"]
-        if not isinstance(acquired, str) or datetime.fromisoformat(acquired.replace("Z", "+00:00")).tzinfo is None:
+        stamp = recovered["acquired_at"]
+        if isinstance(stamp, str):
+            acquired = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+        if not acquired or acquired.tzinfo is None:
             raise ValueError("Expected a timestamp with time zone")
     target = recovered.get("target")
     if target is not None:
         if not isinstance(target, dict) or not all(isinstance(target.get(k), str) and target[k] for k in ("system", "process")):
             raise ValueError("Invalid target identity")
+        if "instance_id" in target and (not isinstance(target["instance_id"], str)
+                                        or not re.fullmatch(r"[a-f0-9]{64}", target["instance_id"])):
+            raise ValueError("Invalid workload instance")
+        if any(target.get(key) is not None and not isinstance(target[key], str) for key in ("container_id", "started_at")):
+            raise ValueError("Invalid workload metadata")
+        if target.get("started_at"):
+            start = datetime.fromisoformat(target["started_at"].replace("Z", "+00:00"))
+            if start.tzinfo is None or acquired is None or start > acquired:
+                raise ValueError("Invalid process start time")
         if type(target.get("pid")) is not int or target["pid"] <= 0 or target["process"].lower().startswith("sentinel-"):
             raise ValueError("Invalid or collector target")
     context = recovered.get("context") or {}
@@ -79,11 +91,12 @@ def _correlate(recovered, feed, online, source_dir, *, raw=None, mode="recovered
     rows = []
     skipped = []
     for item in inventory:
-        if item["kind"] != "distribution":
+        if item["kind"] != "distribution" or item.get("ecosystem") == "npm":
             continue
         dist, version = item["name"], item["version"]
-        if not version or (not online and not re.fullmatch(r"[0-9]+(?:\.[0-9]+)*", version)) or version == "unknown":
+        if vulns.version_key(version) is None:
             skipped.append(dist)
+            item["unchecked_reason"] = "missing version" if not version else "vendor or unsupported version"
             continue
         if online:
             try:
@@ -91,7 +104,10 @@ def _correlate(recovered, feed, online, source_dir, *, raw=None, mode="recovered
             except OSError as exc:
                 raise ValueError("OSV unavailable. Analysis incomplete.") from exc
         else:
-            records = vulns.match_offline(dist, version, feed)
+            records, reason = vulns.assess_offline(dist, version, feed)
+            if reason:
+                item["unchecked_reason"] = reason
+                continue
         matches[dist] = records
         item["correlation"] = "matched" if records else "no_match"
         for record in records:
@@ -121,6 +137,8 @@ def _correlate(recovered, feed, online, source_dir, *, raw=None, mode="recovered
                 "source_hash": source_hash, "recovery_hash": evidence.digest(recovered)}
     settings["feed_scope"] = "recorded OSV matches" if online else (
         "sample rules" if feed == default_feed() else "supplied offline rules")
+    if "node_packages" in recovered:
+        settings["feed_scope"] = "inventory only"
     if online:
         settings["symbol_rules_hash"] = evidence.digest(feed)
     meta = evidence.metadata(raw if raw is not None else recovered, settings, target,
@@ -138,7 +156,10 @@ def _correlate(recovered, feed, online, source_dir, *, raw=None, mode="recovered
             reason = "No observed advisory call and score below 70"
         finding.update(priority=priority, priority_reason=reason)
     findings.sort(key=lambda f: (not f["executed"], f["priority"] == "Review applicability", -f["risk"]))
+    unchecked = {item["ref"]: item["unchecked_reason"] for item in inventory if item.get("unchecked_reason")}
     return inventory, findings, {
+        "unchecked_packages": unchecked,
+        "advisory_coverage": "none" if not matches else "partial" if unchecked else "submitted versions only",
         **meta, "skipped_versions": skipped, "matched_rules": matches,
         "feed_scope": settings["feed_scope"],
         "attribution": "supplied" if target and meta["timestamp"] else "missing",
@@ -220,7 +241,11 @@ def analyze_bytes(data: bytes, feed: dict, filename: str = "", online: bool = Fa
                 raise ValueError("Comparison requires a runtime capture")
             return {"mode": "report", "inventory": [], "findings": [], "imported_claims": parsed, "recovered": None,
                     "metadata": evidence.metadata(data, {"mode": "unverified import"}), "verified": False}
-        if isinstance(parsed, dict) and parsed.keys() & {"distributions", "python_top_level", "shared_objects", "versions"}:
+        if isinstance(parsed, dict) and "node_packages" in parsed:
+            if build is not None or source is not None or online:
+                raise ValueError("CommonJS snapshots support inventory only")
+            rec, mode = parsed, "recovered"
+        elif isinstance(parsed, dict) and parsed.keys() & {"distributions", "python_top_level", "shared_objects", "versions"}:
             rec = parsed
             mode = "recovered"
         elif isinstance(parsed, list):

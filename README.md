@@ -39,9 +39,30 @@ On Windows use `.tools\Scripts\python.exe`, `.workload\Scripts\python.exe` and `
 - **Outputs** include `capture.json`, `report.json`, schema-validated `runtime.cdx.json` and the applicable build and offline rules. Run `sentinel analyze --out run-2 run-1/capture.json` to reassess a capture offline. Verification replays the report and compares the exported SBOM byte for byte. Retain independent hashes of trusted inputs to detect substitution of an entire bundle.
 - **Dashboard** accepts `report.json` locally. For saved history, sign in and submit `capture.json` with the same optional build and feed mode. Expand **Runtime SBOM** rows for ownership and call evidence. **Reports** exports CSV, JSON and CycloneDX for saved inventories.
 
+### Check workload identity and freshness
+
+Each new capture records an instance ID and acquisition time. Python records process start time on Windows and Linux when available. Set `SENTINEL_CONTAINER_ID` to the actual instance ID if the runtime hides it. Use a different value after container replacement. Fleet shows capture age separately from the upload and heartbeat.
+
+~~~sh
+.tools/bin/sentinel verify --max-age 3600 run-1
+~~~
+
+This example rejects captures older than one hour or dated in the future. Omit the flag for historical replay. Use the engine version recorded in the bundle for exact replay.
+
+### Capture a Node.js CommonJS script
+
+Use Node.js 22 on PATH. The collector reads loaded entries under `node_modules` from the main thread's CommonJS cache at exit. It reads package names and versions from the installed package metadata. The output includes file digests and npm package URLs.
+
+~~~sh
+.tools/bin/sentinel run --node --out node-run app.cjs
+.tools/bin/sentinel verify node-run
+~~~
+
+This mode provides inventory only. ES modules, evicted entries, workers, unrequired dependencies and function calls are outside its coverage. Node snapshots do not support advisory matching, build comparison or static paths. See the [comparison corpus](docs/benchmarks.md#offline-runtime-comparison) for the tested workloads and overhead.
+
 ### How to interpret a run
 
-The collector profiles the invoking thread until the script returns. A loaded module was present at snapshot time. A trace can also record code that ran and left the module cache. Dynamic imports cover successful `importlib.import_module` calls, including cached modules. A package without observed activity may still be used in a worker or an untested path. Exercise representative requests before making removal decisions.
+The Python collector profiles the invoking thread until the script returns. A loaded module was present at snapshot time. A trace can also record code that ran and left the module cache. Dynamic imports cover successful `importlib.import_module` calls, including cached modules. A package without observed activity may still be used in a worker or an untested path. Exercise representative requests before making removal decisions.
 
 **Fix before deployment** means an exact advisory-listed symbol appeared in the package trace. **Review before deployment** flags a score of at least 70 or a supplied known-exploitation flag. Remaining matches need applicability review. A call does not establish exploitability. See [attribution and scoring](docs/architecture.md), [benchmark results](docs/benchmarks.md) and the [verification guide](sentinel-validation/README.md).
 

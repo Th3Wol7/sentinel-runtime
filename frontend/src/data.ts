@@ -39,6 +39,8 @@ export type Recovered = {
 export type Component = {
   ref: string;
   attribution?: string;
+  unchecked_reason?: string;
+  ecosystem?: string | null;
   files?: Record<string, { file: string; sha256: string; hash_checked: boolean }[]>;
   dynamic_imports?: string[];
   kind: "distribution" | "module" | "shared_object";
@@ -68,7 +70,11 @@ export type Analysis = {
   findings: Finding[];
   recovered: Recovered;
   comparison?: Comparison | null;
-  metadata?: { feed_scope?: string; coverage?: string; attribution?: string };
+  metadata?: {
+    feed_scope?: string; advisory_coverage?: string; coverage?: string; attribution?: string;
+    timestamp?: string | null;
+    target?: { instance_id?: string; started_at?: string | null; container_id?: string | null };
+  };
 };
 
 export function unobserved(c: Component) {

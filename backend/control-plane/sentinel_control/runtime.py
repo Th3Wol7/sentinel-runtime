@@ -1,10 +1,11 @@
-"""Capture a local Python script or analyze an existing snapshot and verify the results."""
+"""Capture a local Python or Node.js CommonJS script or analyze an existing snapshot and verify the results."""
 import argparse
 import json
 import os
 import subprocess
 import sys
 import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 
 from sentinel_agent import capture
@@ -14,13 +15,14 @@ from . import analyze, replay, sbom
 def describe(report):
     dist = [c for c in report["inventory"] if c["kind"] == "distribution"]
     print(f"{len(dist)} distributions | {len(report['findings'])} advisory matches | {report['metadata']['feed_scope']}")
+    print("Advisory coverage", report["metadata"]["advisory_coverage"])
     for c in dist:
         state = [k for k in ("loaded", "executed") if c[k]]
         if c["dynamic_imports"]:
             state.append("dynamic " + ", ".join(c["dynamic_imports"]))
         if not state:
             state.append("installed, no activity observed" if c["installed"] else "activity unknown")
-        print(f"  {c['name']} {c['version'] or '?'}  {' / '.join(state)}  {c['correlation']}")
+        print(f"  {c['name']} {c['version'] or '?'}  {' / '.join(state)}  {c['correlation']}", c.get("unchecked_reason", ""))
     if report["comparison"]:
         print("Build SHA-256", report["comparison"]["build_hash"])
         for row in report["comparison"]["components"]:
@@ -43,12 +45,16 @@ def main(argv=None):
         feeds.add_argument("--feed", type=Path, help="local PyPI rules JSON")
         feeds.add_argument("--online", action="store_true", help="send package names and versions to OSV")
         if name == "run":
-            cmd.add_argument("--python", default="python", help="workload interpreter")
+            interpreter = cmd.add_mutually_exclusive_group()
+            interpreter.add_argument("--python", default="python", help="workload interpreter")
+            interpreter.add_argument("--node", action="store_true", help="capture Node.js CommonJS cache at exit")
             cmd.add_argument("script", type=Path)
             cmd.add_argument("args", nargs=argparse.REMAINDER)
         else:
             cmd.add_argument("snapshot", type=Path)
-    commands.add_parser("verify").add_argument("directory", type=Path)
+    verify = commands.add_parser("verify")
+    verify.add_argument("directory", type=Path)
+    verify.add_argument("--max-age", type=int, metavar="SECONDS", help="reject stale or future captures")
     args = parser.parse_args(argv)
     try:
         if args.command == "verify":
@@ -63,7 +69,13 @@ def main(argv=None):
                                 allow_partial=True)
             if sbom.export(report).encode() != (root / "runtime.cdx.json").read_bytes():
                 raise ValueError("CycloneDX differs from replay")
-            print("Replay matched", sha, "| coverage", report["metadata"]["coverage"])
+            meta = report["metadata"]
+            if args.max_age is not None:
+                acquired = datetime.fromisoformat(meta["timestamp"].replace("Z", "+00:00"))
+                age = (datetime.now(timezone.utc) - acquired).total_seconds()
+                if not 0 <= age <= args.max_age:
+                    parser.error("Capture outside the permitted age window")
+            print("Replay matched", sha, "| captured", meta["timestamp"], "| advisory coverage", meta["advisory_coverage"])
             return 0
         out = args.out.absolute()
         if out.exists():
@@ -76,7 +88,14 @@ def main(argv=None):
             with tempfile.TemporaryDirectory() as folder:
                 dest = Path(folder) / "capture.json"
                 env = {k: v for k, v in os.environ.items() if k.upper() not in {"PYTHONPATH", "PYTHONHOME"}}
-                proc = subprocess.run([args.python, capture.__file__, str(dest), str(args.script), *args.args], env=env)
+                if args.node:
+                    if args.online or args.build or args.feed:
+                        parser.error("CommonJS capture supports inventory only")
+                    env["SENTINEL_CAPTURE_PATH"] = str(dest)
+                    command = ["node", "--require", str(Path(__file__).with_name("commonjs.cjs"))]
+                else:
+                    command = [args.python, capture.__file__, str(dest)]
+                proc = subprocess.run([*command, str(args.script.absolute()), *args.args], env=env)
                 if proc.returncode:
                     return proc.returncode
                 raw = dest.read_bytes()

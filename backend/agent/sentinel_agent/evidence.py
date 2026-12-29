@@ -6,7 +6,7 @@ import json
 
 from . import __version__, vulns
 
-ENGINE = "2.2"
+ENGINE = "2.3"
 RULES = "runtime-2"
 
 

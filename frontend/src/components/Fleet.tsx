@@ -109,6 +109,9 @@ export function Fleet({ conn, setConn }: { conn: Conn | null; setConn: (value: C
 
   const isAdmin = conn.role === "admin";
   const latest = detail?.results[0]?.payload;
+  const acquired = latest?.acquired_at ?? latest?.snapshot?.acquired_at;
+  const captured = typeof acquired === "string" ? Date.parse(acquired) : NaN;
+  const instance = latest?.target?.instance_id;
 
   return (
     <div className={styles.cols}>
@@ -187,8 +190,14 @@ export function Fleet({ conn, setConn }: { conn: Conn | null; setConn: (value: C
               <dt className={styles.dim}>Condition</dt><dd><Badge appearance="filled" color={healthColor(detail.agent.health)}>{healthWord(detail.agent.health)}</Badge></dd>
               <dt className={styles.dim}>Reported version</dt><dd className={styles.mono}>{detail.agent.version}</dd>
               <dt className={styles.dim}>Last seen</dt><dd>{timeAgo(detail.agent.last_seen)}</dd>
+              <dt className={styles.dim}>Last upload</dt><dd>{timeAgo(detail.results[0]?.ts ?? null)}</dd>
+              <dt className={styles.dim}>Capture age</dt>
+              <dd>{Number.isFinite(captured) ? (captured > Date.now() ? "Future timestamp" : timeAgo(captured / 1000)) : "Unknown"}</dd>
+              <dt className={styles.dim}>Workload instance</dt>
+              <dd style={{ overflowWrap: "anywhere" }}>{typeof instance === "string" ? instance : "Unknown"}</dd>
+              {detail.agent.status === "capture_error" && <><dt>Capture status</dt><dd>Read or upload failed</dd></>}
               <dt className={styles.dim}>Last report</dt>
-              <dd>{latest ? `${latest.loaded?.length ?? 0} components active of ${latest.installed ?? 0} installed` : "none yet"}</dd>
+              <dd>{latest ? `${latest.loaded?.length ?? 0} module names / ${latest.installed ?? 0} installed packages` : "none yet"}</dd>
               <dt className={styles.dim}>Configuration</dt>
               <dd>{Object.keys(detail.agent.config).length
                 ? Object.entries(detail.agent.config).map(([k, v]) => <Badge key={k} appearance="outline" style={{ marginRight: 4 }}>{k}: {String(v)}</Badge>)

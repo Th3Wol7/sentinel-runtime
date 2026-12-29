@@ -67,7 +67,8 @@ def upload_scan(state: dict, artifact: Path) -> None:
             or not target.get("process") or target["process"].lower().startswith("sentinel-")):
         raise ValueError("Expected a separate local workload snapshot")
     payload = {"loaded": data["python_top_level"], "installed": len(data["distributions"]),
-               "version": __version__, "target": target, "evidence_hash": digest(raw), "snapshot": data}
+               "version": __version__, "target": target, "acquired_at": data.get("acquired_at"),
+               "evidence_hash": digest(raw), "snapshot": data}
     _request("POST", f"{state['server']}/v1/agents/{state['agent_id']}/results", _auth(state), payload)
 
 
@@ -75,9 +76,10 @@ def run(state: dict, interval: float, state_path: Path, scan_every: int = 10, ar
     """Heartbeat loop. Survives control-plane outages (retries); exits only when
     the control plane removes this agent. Honors 'upgrade' by logging it."""
     beat = 0
+    capture_error = False
     while True:
         try:
-            resp = heartbeat(state)
+            resp = heartbeat(state, "capture_error") if capture_error else heartbeat(state)
         except urllib.error.HTTPError as exc:
             if exc.code == 401:
                 Path(state_path).unlink(missing_ok=True)
@@ -101,8 +103,10 @@ def run(state: dict, interval: float, state_path: Path, scan_every: int = 10, ar
         if artifact and beat % scan_every == 0:
             try:
                 upload_scan(state, artifact)
-            except urllib.error.URLError:
-                pass  # transient; next cycle retries
+                capture_error = False
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                capture_error = True
+                print("Capture read or upload failed. Retrying on the next scan.")
         beat += 1
         time.sleep(interval)
 

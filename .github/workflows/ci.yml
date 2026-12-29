@@ -54,6 +54,9 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -e ./backend/agent -e ./backend/reachability -e ./backend/graph-engine -e ./backend/assistant -e "./backend/control-plane[dev]"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
       - run: pytest -q backend/control-plane
       - run: python sentinel-validation/evaluate.py
 

@@ -36,9 +36,8 @@ sentinel-agent snapshot                  # diagnostic module list only, no inven
 pytest -q   # 4 offline tests, no network
 ```
 
-## Known limits (shortcuts)
+## Coverage
 
-- Version matching is numeric-dotted only (`vulns._version_tuple`); swap in
-  `packaging` when the feed needs epochs/pre-releases.
-- Classification is Loaded vs Not-Loaded. Executed / Never-Executed / Injected
-  need the memory parser + reachability engine (not built yet).
+The control plane installs `packaging` for PEP 440 comparisons. The standalone agent uses it when available and otherwise accepts numeric releases only. A package missing rules, a missing version, a local vendor build or an unsupported version remains unchecked. The agent records this in `unchecked_reason`.
+
+The cooperative Python collector records module residency and, when passed a callable, profiles its execution on the current thread. The fleet relay keeps the original acquisition time and workload instance on re-upload. Heartbeat time only describes agent connectivity.

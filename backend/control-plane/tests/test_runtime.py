@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import shutil
 from pathlib import Path
 import venv
 
@@ -101,3 +102,95 @@ def test_online_requires_advisory_identity_for_symbols(monkeypatch):
     assert [f["observed_calls"] for f in report["findings"]] == [["yaml.load"], []]
     monkeypatch.setattr(analyze.vulns, "match_online", lambda *args: pytest.fail("live query"))
     assert replay.verify(report, raw)
+
+
+def test_process_lifetime_and_container(monkeypatch):
+    from sentinel_agent import capture
+
+    monkeypatch.setenv("SENTINEL_CONTAINER_ID", "before")
+    initial = capture._target()
+    assert initial == capture._target()
+    if os.name == "nt" or Path("/proc/self/stat").exists():
+        assert initial["started_at"]
+    monkeypatch.setenv("SENTINEL_CONTAINER_ID", "after")
+    assert capture._target()["instance_id"] != initial["instance_id"]
+    monkeypatch.setenv("SENTINEL_CONTAINER_ID", "before")
+    monkeypatch.setattr(capture, "_PROCESS_TOKEN", "new interpreter at reused PID")
+    restarted = capture._target()
+    assert restarted["pid"] == initial["pid"] and restarted["instance_id"] != initial["instance_id"]
+    raw = {"versions": {"example": "2"}, "target": initial, "acquired_at": "2001-01-01T00:00:00Z"}
+    if initial["started_at"]:
+        with pytest.raises(ValueError, match="start time"):
+            analyze.analyze_bytes(json.dumps(raw).encode(), analyze.default_feed())
+
+
+def test_advisory_coverage_and_pep440():
+    rule = {"id": "DEMO", "introduced": "1.1.dev1", "fixed": "1.1", "severity": "HIGH"}
+    feed = {"PyPI": {"Test__Package": [rule], "test.package": [rule]}}
+    for version, expected in [("1.0", "no_match"), ("1.1.dev1", "matched"), ("1.1rc1", "matched"),
+                              ("1.1.0", "no_match"), ("1.1.post1", "no_match"),
+                              ("1.1rc1+vendor", "unchecked"), ("1.0-1ubuntu2", "unchecked"), ("", "unchecked")]:
+        raw = json.dumps({"versions": {"test-package": version}}).encode()
+        report = analyze.analyze_bytes(raw, feed)
+        assert report["inventory"][0]["correlation"] == expected
+        assert len(report["findings"]) == int(expected == "matched")
+    empty = analyze.analyze_bytes(b'{"versions":{"test-package":"1.1rc1"}}', {"PyPI": {}})
+    assert empty["inventory"][0]["unchecked_reason"] == "no package rules"
+    assert empty["metadata"]["advisory_coverage"] == "none"
+    assert "no package rules" in sbom.export(empty)
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Node.js required")
+def test_commonjs_late_load(tmp_path):
+    for name in ("@team/late", "idle"):
+        package = tmp_path / "node_modules" / name
+        package.mkdir(parents=True)
+        (package / "package.json").write_text(json.dumps({"name": name, "version": "1.0.1"}))
+        (package / "index.js").write_text("module.exports = 42;")
+    script = tmp_path / "app.cjs"
+    script.write_text("if(require.cache[require.resolve('@team/late')]) throw Error();"
+                      "setImmediate(() => { if(require('@team/late') !== 42) throw Error(); });")
+    out = tmp_path / "run"
+    assert runtime.main(["run", "--node", "--out", str(out), str(script)]) == 0
+    assert runtime.main(["verify", str(out)]) == 0
+    row, = json.loads((out / "report.json").read_bytes())["inventory"]
+    assert row["name"] == "@team/late" and row["loaded"] and not row["executed"]
+    assert row["correlation"] == "unchecked" and row["files"]["@team/late"][0]["sha256"]
+    component, = json.loads((out / "runtime.cdx.json").read_bytes())["components"]
+    assert component["purl"] == "pkg:npm/%40team/late@1.0.1"
+    raw = (out / "capture.json").read_bytes()
+    client = create_app(Store(), "test", "enroll").test_client()
+    headers = {"Authorization": "Bearer test"}
+    response = client.post("/v1/analyze", headers=headers, data={"file": (io.BytesIO(raw), "capture.json")})
+    assert response.status_code == 200
+    url = "/v1/reports/" + response.get_json()["id"]
+    assert client.get(url, headers=headers).get_json()["inventory"] == [row]
+    assert json.loads(client.get(url + "/cyclonedx", headers=headers).data)["components"] == [component]
+    with pytest.raises(ValueError, match="inventory only"):
+        analyze.analyze_bytes(raw, analyze.default_feed(), online=True)
+
+
+def test_expired_bundle_preserves_evidence(tmp_path):
+    raw = tmp_path / "old.json"
+    raw.write_text(json.dumps({"target": {"pid": 7, "system": "test", "process": "worker"},
+                               "versions": {"requests": "2.32.0"}, "acquired_at": "2000-01-01T00:00:00Z"}))
+    out = tmp_path / "output"
+    assert runtime.main(["analyze", "--out", str(out), str(raw)]) == 0
+    assert runtime.main(["verify", str(out)]) == 0
+    with pytest.raises(SystemExit):
+        runtime.main(["verify", "--max-age", "60", str(out)])
+
+
+def test_fleet_retry_does_not_refresh_capture_time(tmp_path, monkeypatch):
+    import socket
+    from sentinel_agent import fleet
+
+    stamp = "2000-01-01T00:00:00Z"
+    raw = tmp_path / "relay.json"
+    raw.write_text(json.dumps({"target": {"pid": os.getpid() + 1, "process": "app", "system": socket.gethostname()},
+                               "distributions": [], "python_top_level": [], "acquired_at": stamp}))
+    sent = []
+    monkeypatch.setattr(fleet, "_request", lambda *args: sent.append(args[-1]))
+    for _ in range(2):
+        fleet.upload_scan({"token": "test", "agent_id": "1", "server": "test"}, raw)
+    assert sent[0] == sent[1] and sent[0]["acquired_at"] == stamp

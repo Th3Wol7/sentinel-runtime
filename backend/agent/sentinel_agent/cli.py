@@ -91,7 +91,9 @@ def _cmd_scan(args) -> int:
     print(f"Installed: {len(report)}   Loaded (runtime surface): {loaded_n}   Vulnerable: {vuln_n}\n")
     print(f"{'RISK':>5}  {'STATUS':<10} {'PACKAGE':<28} {'VERSION':<12} VULNS")
     for r in report:
-        ids = ", ".join(v["id"] for v in r["vulnerabilities"]) or "-"
+        ids = ", ".join(v["id"] for v in r["vulnerabilities"]) or "No match"
+        if r.get("unchecked_reason"):
+            ids = "Unchecked / " + r["unchecked_reason"]
         print(f"{r['max_risk']:>5}  {r['status']:<10} {r['distribution']:<28} {r['version']:<12} {ids}")
     return 0
 

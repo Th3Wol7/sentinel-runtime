@@ -23,8 +23,9 @@ def export(report):
            "metadata": {"properties": properties({
                "evidence_hash": meta["evidence_hash"], "configuration_hash": meta["configuration_hash"],
                "engine_version": meta["engine_version"], "acquired_at": meta["timestamp"],
+               "advisory_coverage": meta.get("advisory_coverage"),
                "feed_scope": meta.get("feed_scope"), "feed_hash": meta["configuration"]["feed_hash"],
-               **{key: meta["target"][key] for key in ("system", "process", "pid")}})},
+               **{key: meta["target"].get(key) for key in ("system", "process", "pid", "started_at", "instance_id", "container_id")}})},
            "components": []}
     changes = {}
     if report.get("comparison"):
@@ -40,7 +41,10 @@ def export(report):
         name = row["name"]
         item = {"type": "library", "bom-ref": ref, "name": name,
                 "properties": properties({k: row[k] for k in ("kind", "correlation", "installed", "loaded", "executed")})}
-        item["properties"].extend(properties({"attribution": row.get("attribution"), "comparison": changes.get(ref)}))
+        item["properties"].extend(properties({
+            "unchecked_reason": row.get("unchecked_reason"), "attribution": row.get("attribution"),
+            "comparison": changes.get(ref),
+        }))
         for module in row.get("dynamic_imports", []):
             item["properties"].extend(properties({"dynamic_import": module}))
         for module in row["load_evidence"]:
@@ -49,7 +53,10 @@ def export(report):
             item["properties"].extend(properties({"traced_module": module}))
         if row["version"]:
             item["version"] = row["version"]
-        if row["kind"] == "distribution" and re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", normalized(name)):
+        if row.get("ecosystem") == "npm" and row["kind"] == "distribution":
+            scope, _, package = name.rpartition("/")
+            item["purl"] = PackageURL(type="npm", namespace=scope or None, name=package, version=row["version"]).to_string()
+        elif row["kind"] == "distribution" and re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", normalized(name)):
             item["purl"] = PackageURL(type="pypi", name=normalized(name), version=row["version"]).to_string()
         bom["components"].append(item)
     affected = {}

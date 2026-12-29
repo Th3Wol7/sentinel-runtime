@@ -3,13 +3,58 @@ import re
 from collections import defaultdict
 
 from sentinel_agent.evidence import digest
+from sentinel_agent.vulns import normalize as normalized
 
 
-def normalized(name):
-    return re.sub(r"[-_.]+", "-", name).lower()
+def validate_files(files):
+    for records in files.values():
+        if not isinstance(records, list) or not records or not all(
+            isinstance(r, dict) and isinstance(r.get("file"), str) and r["file"]
+            and isinstance(r.get("sha256"), str) and re.fullmatch("[0-9a-f]{64}", r["sha256"])
+            and type(r.get("hash_checked")) is bool for r in records
+        ):
+            raise ValueError("Invalid module file evidence")
+
+
+def commonjs(rec):
+    packages = rec["node_packages"]
+    unknown = rec.get("unresolved", [])
+    if (rec.get("observation") != "commonjs_cache" or not isinstance(packages, list)
+            or not isinstance(unknown, list) or not all(isinstance(f, str) and f for f in unknown)
+            or not rec.get("target") or not rec.get("acquired_at")
+            or rec.keys() & {"distributions", "versions", "python_top_level", "shared_objects", "executed", "dynamic_imports"}):
+        raise ValueError("Invalid CommonJS snapshot")
+    rows = []
+    seen = set()
+    for package in packages:
+        if not isinstance(package, dict):
+            raise ValueError("Invalid npm record")
+        name, version = package.get("name"), package.get("version")
+        if (not isinstance(name, str) or not re.fullmatch(r"(?:@[\w.-]+/)?[\w.-]+", name, re.ASCII)
+                or (version is not None and (not isinstance(version, str) or not version))
+                or (name, version) in seen):
+            raise ValueError("Invalid or duplicate npm identity")
+        seen.add((name, version))
+        files = {name: package.get("files")}
+        validate_files(files)
+        if any(f["hash_checked"] for f in files[name]):
+            raise ValueError("CommonJS file hashes have no RECORD check")
+        rows.append({"ref": digest(["npm", name, version]), "name": name, "version": version,
+                     "kind": "distribution", "ecosystem": "npm", "attribution": "commonjs_cache",
+                     "files": files, "installed": None, "loaded": True, "executed": None,
+                     "load_evidence": [name], "trace_evidence": [], "dynamic_imports": [],
+                     "correlation": "unchecked", "unchecked_reason": "inventory only"})
+    for path in sorted(set(unknown)):
+        rows.append({"ref": digest(["commonjs", path]), "name": path, "version": None, "kind": "module",
+                     "ecosystem": "npm", "attribution": "unresolved", "files": {}, "installed": None,
+                     "loaded": True, "executed": None, "load_evidence": [path], "trace_evidence": [],
+                     "dynamic_imports": [], "correlation": "unchecked", "unchecked_reason": "unresolved module"})
+    return sorted(rows, key=lambda row: (row["name"], row["ref"]))
 
 
 def components(rec, mode):
+    if "node_packages" in rec:
+        return commonjs(rec)
     versions = rec.get("versions", {})
     aliases = rec.get("imports_by_distribution", {})
     if not isinstance(versions, dict) or not all(isinstance(v, str) for v in versions.values()):
@@ -25,13 +70,7 @@ def components(rec, mode):
     strict = "module_files" in rec
     if not isinstance(files, dict):
         raise ValueError("Invalid module file evidence")
-    for records in files.values():
-        if not isinstance(records, list) or not records or not all(
-            isinstance(r, dict) and isinstance(r.get("file"), str) and r["file"]
-            and isinstance(r.get("sha256"), str) and re.fullmatch("[0-9a-f]{64}", r["sha256"])
-            and type(r.get("hash_checked")) is bool for r in records
-        ):
-            raise ValueError("Invalid module file evidence")
+    validate_files(files)
     for values in (names, imports, executed, native, dynamic, list(versions), list(aliases), *aliases.values()):
         if not isinstance(values, list) or not all(isinstance(x, str) and x.strip() for x in values):
             raise ValueError("Expected a list of non-empty names")
@@ -55,7 +94,7 @@ def components(rec, mode):
             method = "metadata"
             if modules:
                 method = "file_record" if strict else "supplied_alias" if normalized(name) in mapping else "name_inference"
-        rows.append({"attribution": method, "files": evidence,
+        rows.append({"attribution": method, "files": evidence, "ecosystem": "PyPI" if kind == "distribution" else None,
                      "dynamic_imports": sorted(n for m in modules for n in dynamic_by_top[m]),
                      "ref": digest([kind, name, version]), "kind": kind, "name": name, "version": version,
                      "installed": True if kind == "distribution" and rec.get("inventory") is True else None,

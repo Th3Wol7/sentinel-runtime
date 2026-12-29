@@ -17,7 +17,8 @@ def test_inventory_without_advisories():
     assert not doc["findings"] and len(doc["inventory"]) == 5
     assert rows["Demo-Pkg"]["load_evidence"] == ["demo"]
     assert rows["idle"]["installed"] and rows["idle"]["loaded"] is None
-    assert rows["idle"]["correlation"] == "no_match"
+    assert rows["idle"]["correlation"] == "unchecked"
+    assert rows["idle"]["unchecked_reason"] == "no package rules"
     assert rows["unknown"]["correlation"] == "unchecked" and rows["unknown"]["version"] is None
     assert rows["loose"]["kind"] == "module" and rows["libdemo.so"]["loaded"]
     data = sbom.export(doc)

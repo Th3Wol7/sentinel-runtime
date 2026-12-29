@@ -10,6 +10,14 @@ For each top-level import the collector resolves observed paths against distribu
 
 Deployment priority is separate from the score. Exact calls to advisory-listed functions take precedence, then known exploitation or a score of 70 or more, then other version matches. OSV correlation uses advisory IDs and aliases to join affected versions to known symbol rules. Unknown severity gets the fallback weight. Missing EPSS and KEV remain unknown. Changing the build changes the comparison and report digest without creating a vulnerability.
 
+### Workload instances
+
+The Python collector combines a random interpreter token, host, PID, start time and available container identity into `instance_id`. A fork changes the PID. A new interpreter generates a fresh token even when the PID is reused. Linux combines boot time with process start ticks. Windows reads process creation time. A Linux cgroup may expose a container ID. An explicit `SENTINEL_CONTAINER_ID` takes precedence. A collector reload can produce a new token within the same process.
+
+The CommonJS preload generates a random per-launch ID and estimates process start from uptime. At exit it groups loaded cache entries by the nearest node_modules package directory, retaining scoped names, distinct versions and SHA-256 hashes. Unreadable entries stay unresolved. This is a cache snapshot. An observed module does not establish that a particular function ran.
+
+A recorded start after capture is invalid. Capture time and instance identity enter the evidence digest. Replaying a bundle does not change its age. The optional age check runs after replay, so the report stays deterministic. Identity and time are supplied by the workload, which can falsify them. Preserve trusted copies separately.
+
 ## Analysis and storage
 
 1. The application calls `sentinel_agent.capture.snapshot` in its own process. It records host, PID, process name, UTC acquisition time, inventory, imported names, mappings and context. An optional callable runs once under the Python profiler on the invoking thread. The collector does not run uploaded code.

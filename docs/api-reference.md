@@ -25,6 +25,12 @@ The returned report has an `id`. List your history via `GET /v1/reports`, fetch 
 
 Join `inventory[].ref` to `findings[].component_ref`. Check `metadata.feed_scope`, `coverage` and `skipped_versions` before interpreting zero matches. Each new inventory row records `attribution`, `files` and `dynamic_imports`. Findings provide `observed_calls`, `priority`, `priority_reason` and `risk_breakdown`.
 
+Check `metadata.advisory_coverage` separately from version coverage. Its values are `none`, `partial` and `submitted versions only`. The map `metadata.unchecked_packages` links component references to reasons. A rule was checked and did not apply for `no_match`. An absent rule leaves the package `unchecked`. An unavailable OSV service fails analysis. The offline matcher accepts a PEP 440 `introduced` lower bound (inclusive) and requires a `fixed` upper bound (exclusive). Local versions with a plus suffix and unsupported vendor strings remain unchecked.
+
+New reports include `metadata.target.instance_id` and optional `started_at` and `container_id`. `metadata.timestamp` records acquisition. Old snapshots can lack this identity. An instance ID distinguishes process lifetimes and does not authenticate a process.
+
+CommonJS snapshots carry `observation=commonjs_cache` and a `node_packages` list of names, versions and files. Submit the unmodified capture alone. Each distribution carries `ecosystem=npm` and remains unchecked. The server rejects combinations with Python observation fields, source, online lookup or a build.
+
 With a build, `comparison` includes the original SHA-256, skipped names, file count and sorted components. Without one it is null. The importer checks the fields it consumes in CycloneDX 1.4 through 1.7 JSON. It walks nested components, compares normalized PyPI package names and exact version strings, and excludes file and non-PyPI rows. Conflicting package URL and component versions fail analysis. A comparison requires at least one PyPI component.
 
 | Status | Interpretation |

@@ -1,0 +1,41 @@
+// Loaded only inside the selected local Node.js process.
+const fs = require("node:fs");
+const path = require("node:path");
+const crypto = require("node:crypto");
+const os = require("node:os");
+const destination = process.env.SENTINEL_CAPTURE_PATH;
+delete process.env.SENTINEL_CAPTURE_PATH;
+if (!destination || !require("node:worker_threads").isMainThread) return;
+const started = new Date(Date.now() - process.uptime() * 1000).toISOString();
+const instance = crypto.randomBytes(32).toString("hex");
+
+process.on("exit", code => {
+  if (code !== 0) return;
+  const packages = new Map();
+  const unresolved = [];
+  for (const mod of Object.values(require.cache)) {
+    if (!mod.loaded) continue;
+    const parts = mod.filename.split(path.sep);
+    const index = parts.lastIndexOf("node_modules");
+    if (index < 0) continue;
+    const end = index + (parts[index + 1].startsWith("@") ? 3 : 2);
+    const root = parts.slice(0, end).join(path.sep);
+    const relative = parts.slice(index + 1).join("/");
+    try {
+      const { name, version } = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
+      if (!name || typeof name !== "string") throw new Error("Missing package name");
+      const sha256 = crypto.createHash("sha256").update(fs.readFileSync(mod.filename)).digest("hex");
+      const key = JSON.stringify([name, version]);
+      if (!packages.has(key)) packages.set(key, { name, version: version || null, files: [] });
+      packages.get(key).files.push({ file: relative, sha256, hash_checked: false });
+    } catch {
+      unresolved.push(relative);
+    }
+  }
+  fs.writeFileSync(destination, JSON.stringify({
+    observation: "commonjs_cache", acquired_at: new Date().toISOString(), node_version: process.version,
+    target: { system: os.hostname(), process: path.basename(process.argv[1]), pid: process.pid,
+      started_at: started, instance_id: instance, container_id: process.env.SENTINEL_CONTAINER_ID || null },
+    node_packages: [...packages.values()], unresolved: unresolved.sort(),
+  }), { flag: "wx", mode: 0o600 });
+});

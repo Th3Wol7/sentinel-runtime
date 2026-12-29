@@ -17,7 +17,10 @@ export type Agent = {
 
 export type AgentReport = {
   ts: number;
-  payload: { loaded?: string[]; installed?: number; version?: string };
+  payload: {
+    loaded?: string[]; installed?: number; version?: string; acquired_at?: string;
+    snapshot?: { acquired_at?: string }; target?: { instance_id?: string };
+  };
 };
 
 export type Conn = { server: string; token: string; username: string; role: Role };
@@ -218,7 +221,7 @@ export function readAnalysis(value: unknown, id?: string): Analysis {
     && (c.version === null || typeof c.version === "string") && ["module", "distribution", "shared_object"].includes(c.kind)
     && ["unchecked", "no_match", "matched"].includes(c.correlation)
     && (c.dynamic_imports === undefined || strings(c.dynamic_imports))
-    && (c.attribution === undefined || typeof c.attribution === "string")
+    && [c.attribution, c.unchecked_reason, c.ecosystem].every(v => v == null || typeof v === "string")
     && (c.files === undefined || (c.files && typeof c.files === "object" && Object.values(c.files).every(records =>
       Array.isArray(records) && records.every(r => r && typeof r.file === "string" && typeof r.sha256 === "string"
         && typeof r.hash_checked === "boolean"))))
@@ -234,7 +237,12 @@ export function readAnalysis(value: unknown, id?: string): Analysis {
     throw new Error("Invalid build comparison");
   const metadata = "metadata" in data ? data.metadata : undefined;
   if (metadata !== undefined && (!metadata || typeof metadata !== "object"
-    || ("feed_scope" in metadata && typeof metadata.feed_scope !== "string"))) throw new Error("Invalid metadata");
+    || ("feed_scope" in metadata && typeof metadata.feed_scope !== "string")
+    || ("advisory_coverage" in metadata && typeof metadata.advisory_coverage !== "string")
+    || ("timestamp" in metadata && metadata.timestamp != null && typeof metadata.timestamp !== "string")
+    || ("target" in metadata && (!metadata.target || typeof metadata.target !== "object"
+      || Object.entries(metadata.target).some(([key, v]) => ["instance_id", "started_at", "container_id"].includes(key)
+        && v != null && typeof v !== "string"))))) throw new Error("Invalid metadata");
   return { ...data, findings: data.findings, recovered, inventory, comparison, metadata };
 }
 

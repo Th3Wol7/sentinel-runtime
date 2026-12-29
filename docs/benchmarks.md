@@ -2,6 +2,52 @@
 
 Measured on the project's own CI/dev machines. Reproduce with the commands shown.
 
+## Offline runtime comparison
+
+Engine 2.3, Linux on WSL, eight logical CPUs, CPython 3.12.16 and Node.js 22.24.0. Each script ran once per process. The Python static baseline was the 16 pinned distributions below. The CommonJS baseline was a three-package npm lock. The collector ran without live advisory calls.
+
+| Workload | Static packages | Loaded TP / FP / FN | Precision | Recall | Unresolved resident rows |
+|---|---:|---:|---:|---:|---:|
+| Flask | 16 | 12 / 0 / 0 | 100% | 100% | 148/160 (92.5%) |
+| Django | 16 | 10 / 0 / 0 | 100% | 100% | 161/171 (94.2%) |
+| CommonJS | 3 | 2 / 0 / 0 | 100% | 100% | 0/2 (0%) |
+
+Precision and recall describe package residency on these paths only. The Python reference intersects unprofiled module files with distribution records. CommonJS explicitly requires `ms`, loads `picocolors` inside a later event-loop callback and asserts `is-number` stays out of the cache. Every measured run checked the loaded set and package versions, then replayed the bundle separately.
+
+The last column counts loaded module rows without distribution ownership divided by all loaded inventory rows. The Python snapshot retains interpreter, standard library and application modules. CommonJS inspects only cached files under node_modules. The two fractions have different scopes. A high Python fraction does not mean that most pinned packages were missed.
+
+### Cost of an offline run
+
+Each cell gives the median [minimum, maximum] over five alternating pairs after one warm-up pair. The full command includes startup, the workload, collection, metadata, hashing, offline analysis, CycloneDX validation and writes. Plain runs only launch the workload. Verification runs outside the timed interval.
+
+| Workload | Mode | Wall ms | CPU ms | Peak tree RSS MiB |
+|---|---|---:|---:|---:|
+| Flask | Plain | 406 [377, 423] | 404 [377, 421] | 42.6 [42.6, 42.6] |
+| Flask | Full | 3742 [3612, 4563] | 3736 [3605, 4554] | 97.1 [97.0, 97.2] |
+| Django | Plain | 670 [582, 840] | 668 [580, 834] | 53.8 [53.7, 53.8] |
+| Django | Full | 5503 [4784, 6041] | 5497 [4780, 6029] | 108.4 [108.3, 108.4] |
+| CommonJS | Plain | 86 [71, 99] | 71 [67, 95] | 43.9 [43.7, 44.6] |
+| CommonJS | Full | 3076 [2795, 3730] | 3062 [2792, 3724] | 96.8 [96.6, 96.9] |
+
+Median full minus plain CPU time was 3332, 4829 and 2991 ms respectively. Peak RSS increased by 54.5, 54.6 and 52.9 MiB. Linux child resource accounting supplies user and system CPU for completed process trees. The harness samples summed resident memory every 5 ms. Shared pages can count twice and brief peaks can escape sampling.
+
+The host was also installing frontend dependencies. Starting Linux load averages were 0.78, 0.55 and 0.88. An earlier development run recorded median full wall times of 1431, 2062 and 1434 ms. These measurements vary with host load and build revision. A separate Flask profile showed that importing the SBOM exporter took more time than the workload subprocess. These measurements describe short CLI runs and cannot predict continuous service overhead.
+
+### Reproduce on Linux
+
+From the repository root, use a clean environment with Node.js 22, npm and uv. Install the measurement library only in the tools environment.
+
+~~~sh
+uv venv --python 3.12 .tools
+uv pip install --python .tools/bin/python -r requirements.txt psutil==7.2.2
+uv venv --python 3.12 .benchmark
+uv pip install --python .benchmark/bin/python -r sentinel-validation/web_requirements.txt
+npm install --prefix .benchmark/js --ignore-scripts --save-exact ms@2.1.3 picocolors@1.1.1 is-number@7.0.0
+PATH="$PWD/.tools/bin:$PATH" .tools/bin/python sentinel-validation/corpus.py --python .benchmark/bin/python --node-root .benchmark/js
+~~~
+
+Output arrays list wall time, CPU time and peak RSS in that order. Each triple contains the median, minimum and maximum. A failed process, unstable inventory, failed replay or mismatched reference stops the run.
+
 ## Web workloads
 
 On 2026-12-28 the installed CLI ran one in-process HTTP request each through Flask and Django on Windows with CPython 3.12.0. Each handler called `importlib.import_module("requests")` and prepared a request without sending it. Both captures attributed Requests to its distribution and recorded the dynamic import. Offline replay matched both reports and both validated CycloneDX exports.

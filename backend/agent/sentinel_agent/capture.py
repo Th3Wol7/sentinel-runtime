@@ -1,5 +1,51 @@
 """Standard-library collector. Freeze workload evidence before inspecting installation metadata."""
+import os
 import sys
+
+# Distinguish restarts even with a reused PID, coarse clock or hidden host metadata.
+_PROCESS_TOKEN = os.urandom(16).hex()
+
+
+def _started_at():
+    from datetime import datetime, timezone
+    from pathlib import Path
+
+    try:
+        if sys.platform.startswith("linux"):
+            boot = next(line for line in Path("/proc/stat").read_text().splitlines() if line.startswith("btime "))
+            ticks = int(Path("/proc/self/stat").read_text().rsplit(")", 1)[1].split()[19])
+            epoch = int(boot.split()[1]) + ticks / os.sysconf("SC_CLK_TCK")
+        elif sys.platform == "win32":
+            import ctypes
+            times = [ctypes.c_ulonglong() for _ in range(4)]
+            if not ctypes.windll.kernel32.GetProcessTimes(ctypes.c_void_p(-1), *(ctypes.byref(t) for t in times)):
+                return None
+            epoch = times[0].value / 10_000_000 - 11644473600
+        else:
+            return None
+        return datetime.fromtimestamp(epoch, timezone.utc).isoformat()
+    except (OSError, ValueError, StopIteration, IndexError, OverflowError):
+        return None
+
+
+def _target():
+    import hashlib
+    import re
+    import socket
+    from pathlib import Path
+
+    container = os.environ.get("SENTINEL_CONTAINER_ID")
+    if not container and sys.platform.startswith("linux"):
+        try:
+            match = re.search(r"\b[0-9a-f]{64}\b", Path("/proc/self/cgroup").read_text())
+            container = match.group() if match else None
+        except OSError:
+            pass
+    system, pid, started = socket.gethostname(), os.getpid(), _started_at()
+    identity = repr((_PROCESS_TOKEN, system, pid, started, container)).encode()
+    return {"system": system, "process": Path(sys.argv[0]).name or "python", "pid": pid,
+            "started_at": started, "container_id": container or None,
+            "instance_id": hashlib.sha256(identity).hexdigest()}
 
 
 def _observe(workload, origins):
@@ -106,10 +152,7 @@ def snapshot(workload=None):
         if isinstance(path, str) and path and not path.startswith("<"):
             origins.setdefault(top, set()).add(path)
 
-    import os
-    import socket
     from datetime import datetime, timezone
-    from pathlib import Path
     if __package__:
         from . import hostcontext
     else:
@@ -121,14 +164,13 @@ def snapshot(workload=None):
     versions, aliases, files = _ownership(origins)
     return {"observation": "current_thread_profile" if workload is not None else "snapshot",
             "executed": executed, "dynamic_imports": dynamic, "context": hostcontext.collect(),
-            "target": {"system": socket.gethostname(), "process": Path(sys.argv[0]).name or "python", "pid": os.getpid()},
+            "target": _target(),
             "acquired_at": acquired, "inventory": True, "python_version": sys.version.split()[0],
             "distributions": sorted(versions), "versions": versions, "module_files": files,
             "imports_by_distribution": aliases, "python_top_level": sorted(modules)}
 
 
 if __name__ == "__main__":
-    import os
     import hostcontext as _context
     del sys.modules["hostcontext"]
 

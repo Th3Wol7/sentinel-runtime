@@ -8,47 +8,68 @@ package scores far lower than the same CVE on a LOADED, internet-facing one.
 from __future__ import annotations
 
 import json
+import re
 import urllib.request
 from pathlib import Path
+
+try:
+    from packaging.version import InvalidVersion, Version
+except ImportError:
+    Version = None
 
 _SEVERITY_BASE = {"CRITICAL": 40, "HIGH": 30, "MEDIUM": 15, "LOW": 5}
 
 
-def _version_tuple(v: str) -> tuple[int, ...]:
-    # shortcut: numeric dotted versions only (1.2.3); upgrade to `packaging`
-    # if the feed ever needs epochs, pre-releases or local versions.
-    parts = []
-    for piece in v.split("."):
-        num = "".join(c for c in piece if c.isdigit())
-        parts.append(int(num) if num else 0)
-    return tuple(parts)
-
-
-def _version_in_range(version: str, upper_exclusive: str) -> bool:
-    if not all(x.isascii() and x.isdigit() for value in (version, upper_exclusive) for x in value.split(".")):
-        return False
-    left, right = _version_tuple(version), _version_tuple(upper_exclusive)
-    width = max(len(left), len(right))
-    return left + (0,) * (width - len(left)) < right + (0,) * (width - len(right))
+def version_key(raw):
+    """Use PEP 440 when available. Standalone collectors accept numeric releases."""
+    if not isinstance(raw, str) or not raw.strip() or "+" in raw:
+        return None
+    if Version is None:
+        if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)*", raw):
+            return None
+        release = list(map(int, raw.split(".")))
+        while len(release) > 1 and release[-1] == 0:
+            release.pop()
+        return tuple(release)
+    try:
+        return Version(raw)
+    except InvalidVersion:
+        return None
 
 
 def load_feed(path: str | Path) -> dict:
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
-def _normalize(name: str) -> str:
-    # PEP 503 name normalization, so installed "PyYAML" matches feed "pyyaml".
-    return name.lower().replace("_", "-").replace(".", "-")
+def normalize(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def assess_offline(distribution: str, version: str, feed: dict):
+    current = version_key(version)
+    if current is None:
+        return [], "missing version" if not version else "vendor or unsupported version"
+    key = normalize(distribution)
+    rules = [rule for name, records in feed.get("PyPI", {}).items()
+             if normalize(name) == key for rule in records]
+    if not rules:
+        return [], "no package rules"
+    matches = {}
+    for rule in rules:
+        if not isinstance(rule, dict) or not rule.get("id"):
+            raise ValueError("Invalid package advisory")
+        fixed = version_key(rule.get("fixed"))
+        introduced = version_key(rule["introduced"]) if "introduced" in rule else None
+        if fixed is None or ("introduced" in rule and (introduced is None or introduced >= fixed)):
+            raise ValueError("Invalid advisory range")
+        if current < fixed and (introduced is None or current >= introduced):
+            if matches.setdefault(rule["id"], rule) != rule:
+                raise ValueError("Conflicting package advisory")
+    return list(matches.values()), None
 
 
 def match_offline(distribution: str, version: str, feed: dict) -> list[dict]:
-    """Return vuln records from the offline feed affecting this version."""
-    table = feed.get("PyPI", {})
-    recs = table.get(distribution)
-    if recs is None:
-        nd = _normalize(distribution)
-        recs = next((v for k, v in table.items() if _normalize(k) == nd), [])
-    return [rec for rec in recs if _version_in_range(version, rec["fixed"])]
+    return assess_offline(distribution, version, feed)[0]
 
 
 def match_online(distribution: str, version: str) -> list[dict]:
@@ -111,10 +132,14 @@ def correlate(classified: list[dict], feed: dict | None, online: bool = False) -
     enriched = []
     for item in classified:
         loaded = item["status"] == "LOADED"
+        reason = None
         if online:
-            vulns = match_online(item["distribution"], item["version"])
+            if version_key(item["version"]) is None:
+                vulns, reason = [], "missing or unsupported version"
+            else:
+                vulns = match_online(item["distribution"], item["version"])
         else:
-            vulns = match_offline(item["distribution"], item["version"], feed or {})
+            vulns, reason = assess_offline(item["distribution"], item["version"], feed or {})
         scored = [
             {
                 **v,
@@ -123,7 +148,7 @@ def correlate(classified: list[dict], feed: dict | None, online: bool = False) -
             for v in vulns
         ]
         enriched.append(
-            {**item, "vulnerabilities": scored, "max_risk": max((v["risk"] for v in scored), default=0.0)}
+            {**item, "unchecked_reason": reason, "vulnerabilities": scored, "max_risk": max((v["risk"] for v in scored), default=0.0)}
         )
     enriched.sort(key=lambda x: x["max_risk"], reverse=True)
     return enriched

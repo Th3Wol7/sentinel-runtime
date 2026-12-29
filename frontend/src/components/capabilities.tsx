@@ -218,13 +218,20 @@ export function RuntimeSBOM({ analysis, onOpenCve }: { analysis: Analysis; onOpe
     Unresolved: rows.filter(c => c.attribution === "unresolved"),
   };
   const build = analysis.comparison;
+  const target = analysis.metadata?.target;
   const changes = build?.components.filter(c => c.status !== "matched") ?? [];
   if (!rows.length && !build) return <Body1>No inventory available. Analyze the original capture to recover components.</Body1>;
   return (
     <div>
       <Card className={styles.head}>
         <Subtitle2>{rows.length} components / {analysis.findings.length} advisory matches</Subtitle2>
-        <Body1>Coverage: {analysis.metadata?.feed_scope ?? "unknown"}. Missing activity in this run cannot prove a package is unused.</Body1>
+        <Body1>Coverage: {analysis.metadata?.feed_scope ?? "unknown"} ({analysis.metadata?.advisory_coverage ?? "coverage unknown"}). Missing activity in this run cannot prove a package is unused.</Body1>
+        {analysis.metadata?.timestamp && <Caption1>Captured {analysis.metadata.timestamp}</Caption1>}
+        {target?.instance_id && <details style={{ overflowWrap: "anywhere" }}>
+          <summary>Workload instance {target.instance_id.slice(0, 12)}</summary>
+          <Caption1 block>{target.instance_id}</Caption1>
+          <Caption1 block>Started {target.started_at ?? "unknown"} / Container {target.container_id ?? "unknown"}</Caption1>
+        </details>}
         {build ? <details open={changes.length > 0}>
           <summary style={{ cursor: "pointer" }}>Build comparison / {build.components.length - changes.length} matching PyPI packages / {changes.length} to review</summary>
           <Caption1 block style={{ overflowWrap: "anywhere" }}>Build SHA-256 {build.build_hash}</Caption1>
@@ -237,7 +244,7 @@ export function RuntimeSBOM({ analysis, onOpenCve }: { analysis: Analysis; onOpe
               <TableCell>{c.runtime_version ?? "Unknown"}</TableCell><TableCell>{c.status.replace("_", " ")}</TableCell>
             </TableRow>)}</TableBody>
           </Table>}
-        </details> : <Caption1>No build comparison. Include CycloneDX JSON when analyzing a capture.</Caption1>}
+        </details> : analysis.metadata?.feed_scope === "inventory only" ? <Caption1>CommonJS cache at exit. Advisory matching and build comparison unavailable.</Caption1> : <Caption1>No build comparison. Include CycloneDX JSON when analyzing a capture.</Caption1>}
         <div className={styles.chips}>{Object.entries(groups).map(([name, items]) =>
           <Button size="small" key={name} aria-pressed={filter === name} appearance={filter === name ? "primary" : "secondary"}
             onClick={() => setFilter(name)}>{name} ({items.length})</Button>)}</div>
@@ -259,7 +266,7 @@ export function RuntimeSBOM({ analysis, onOpenCve }: { analysis: Analysis; onOpe
                   <div className={styles.pkgToggle} role="button" tabIndex={0} aria-expanded={isOpen}
                        onClick={() => toggle(e.ref)} onKeyDown={(ev) => ev.key === "Enter" && toggle(e.ref)}>
                     {isOpen ? <ChevronDown16Regular /> : <ChevronRight16Regular />}
-                    <Text weight="semibold">{e.name}</Text> <Caption1 className={styles.dim}>{e.version ?? "Version unknown"} · {e.kind.replace("_", " ")}</Caption1>
+                    <Text weight="semibold">{e.name}</Text> <Caption1 className={styles.dim}>{e.version ?? "Version unknown"} · {e.ecosystem === "npm" ? "npm " + e.kind : e.kind.replace("_", " ")}</Caption1>
                   </div>
                   {isOpen && (
                     <div className={styles.sub} style={{ overflowWrap: "anywhere" }}>
@@ -282,7 +289,7 @@ export function RuntimeSBOM({ analysis, onOpenCve }: { analysis: Analysis; onOpe
                   )}
                 </TableCell>
                 <TableCell><Badge appearance="tint" color={e.loaded ? "success" : "informative"}>{e.executed ? (e.loaded ? "Loaded + executed" : "Executed") : e.loaded ? "Loaded" : e.installed ? "Installed" : "Load unconfirmed"}</Badge>{!!e.dynamic_imports?.length && <Badge appearance="outline">Dynamic</Badge>}</TableCell>
-                <TableCell>{e.correlation === "unchecked" ? "Unchecked" : e.vulns.length || "No match"}</TableCell>
+                <TableCell>{e.correlation === "unchecked" ? (e.unchecked_reason ? "Unchecked / " + e.unchecked_reason : "Unchecked") : e.vulns.length || "No match"}</TableCell>
                 <TableCell>{e.top ? urgencyBadge(e.top) : "—"}</TableCell>
               </TableRow>
             );
