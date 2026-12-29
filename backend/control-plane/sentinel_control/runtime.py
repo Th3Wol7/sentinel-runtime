@@ -15,6 +15,9 @@ from . import analyze, replay, sbom
 def describe(report):
     dist = [c for c in report["inventory"] if c["kind"] == "distribution"]
     print(f"{len(dist)} distributions | {len(report['findings'])} advisory matches | {report['metadata']['feed_scope']}")
+    coverage = (report.get("recovered") or {}).get("execution_coverage")
+    if isinstance(coverage, dict):
+        print("Execution scope", coverage.get("scope"), "| threads", coverage.get("threads_observed", 0))
     print("Advisory coverage", report["metadata"]["advisory_coverage"])
     for c in dist:
         state = [k for k in ("loaded", "executed") if c[k]]

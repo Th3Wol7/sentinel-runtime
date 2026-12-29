@@ -20,7 +20,20 @@ function download(name: string, text: string, mime: string) {
   const a = document.createElement("a"); a.href = url; a.download = name; a.click(); URL.revokeObjectURL(url);
 }
 
-function executiveText({ findings: f, inventory, metadata }: Analysis, source: string): string {
+function observationScope({ recovered, metadata }: Analysis): string {
+  const coverage = recovered && "execution_coverage" in recovered && recovered.execution_coverage;
+  const scope = coverage && typeof coverage === "object" && "scope" in coverage && typeof coverage.scope === "string"
+    ? coverage.scope : "unknown";
+  const receipt = metadata && "collector_receipt" in metadata && metadata.collector_receipt;
+  const relay = receipt && typeof receipt === "object" && "agent" in receipt && typeof receipt.agent === "string"
+    && "binding" in receipt && typeof receipt.binding === "string"
+    ? `Receipt from ${receipt.agent} (${receipt.binding}). Verify by replay before relying on an imported receipt.`
+    : "No collector receipt.";
+  return `Execution coverage: ${scope}. Missing calls cannot rule out execution. ${relay}`;
+}
+
+function executiveText(analysis: Analysis, source: string): string {
+  const { findings: f, inventory, metadata } = analysis;
   const loaded = f.filter((x) => x.loaded).length;
   const reach = f.filter((x) => x.reachable === true).length;
   const act = f.filter(preDeploy);
@@ -29,6 +42,7 @@ function executiveText({ findings: f, inventory, metadata }: Analysis, source: s
     `Sentinel Runtime - Executive Summary`,
     `Source: ${source}`,
     `Advisory coverage: ${metadata?.feed_scope ?? "unknown"}`,
+    observationScope(analysis),
     ``,
     inventory.length ? `${inventory.length} components, ${inventory.filter(x => x.loaded).length} loaded, ${inventory.filter(x => x.correlation === "unchecked").length} unchecked.`
       : "No runtime inventory supplied.",
@@ -92,6 +106,7 @@ export function Reports({ analysis, source }: { analysis: Analysis; source: stri
       </div>
 
       <Caption1>Advisory coverage: {analysis.metadata?.feed_scope ?? "unknown"}</Caption1>
+      <Caption1>{observationScope(analysis)}</Caption1>
       <TabList selectedValue={tab} onTabSelect={(_, d) => setTab(d.value as string)} style={{ marginTop: tokens.spacingVerticalL }}>
         <Tab value="executive">Executive</Tab>
         <Tab value="technical">Technical</Tab>

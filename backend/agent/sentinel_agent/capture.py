@@ -6,14 +6,14 @@ import sys
 _PROCESS_TOKEN = os.urandom(16).hex()
 
 
-def _started_at():
+def _started_at(pid="self"):
     from datetime import datetime, timezone
     from pathlib import Path
 
     try:
         if sys.platform.startswith("linux"):
             boot = next(line for line in Path("/proc/stat").read_text().splitlines() if line.startswith("btime "))
-            ticks = int(Path("/proc/self/stat").read_text().rsplit(")", 1)[1].split()[19])
+            ticks = int(Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[19])
             epoch = int(boot.split()[1]) + ticks / os.sysconf("SC_CLK_TCK")
         elif sys.platform == "win32":
             import ctypes
@@ -48,13 +48,28 @@ def _target():
             "instance_id": hashlib.sha256(identity).hexdigest()}
 
 
-def _observe(workload, origins):
+def _observe(workload, origins, coverage):
     import importlib
+    import threading
+    from datetime import datetime, timezone
+
+    pid = os.getpid()
+    threads = set()
+    active = True
+    supports_threads = hasattr(threading, "getprofile")
+    previous_thread = threading.getprofile() if supports_threads else None
+    coverage.update(scope="calling and newly started Python threads" if supports_threads else "calling thread",
+                    excluded=["pre-existing worker threads", "other processes", "unobserved native calls"],
+                    started_at=datetime.now(timezone.utc).isoformat())
 
     executed, dynamic = set(), set()
     import_code = importlib.import_module.__code__
 
     def profile(frame, event, arg):
+        if not active or os.getpid() != pid:
+            sys.setprofile(previous_thread)
+            return
+        threads.add(threading.get_ident())
         if event == "return" and frame.f_code is import_code and isinstance(arg, type(sys)):
             dynamic.add(arg.__name__)
         if event == "call":
@@ -70,13 +85,19 @@ def _observe(workload, origins):
                 executed.add(f"{module}.{arg.__qualname__}")
 
     previous = sys.getprofile()
+    if supports_threads:
+        threading.setprofile(profile)
     sys.setprofile(profile)
     try:
         workload()
         if sys.getprofile() is not profile:
             raise RuntimeError("Workload replaced the capture profiler")
     finally:
+        active = False
         sys.setprofile(previous)
+        if supports_threads:
+            threading.setprofile(previous_thread)
+    coverage.update(threads_observed=len(threads), ended_at=datetime.now(timezone.utc).isoformat())
     return sorted(n for n in executed if not n.startswith(("__main__.", "sentinel_agent.capture."))), sorted(dynamic)
 
 
@@ -136,7 +157,8 @@ def snapshot(workload=None):
                                              "sentinel_orchestrator.cli")):
         raise ValueError("Collector processes are not workload targets")
     origins = {}
-    executed, dynamic = _observe(workload, origins) if workload is not None else ([], [])
+    coverage = {"scope": "inventory only"}
+    executed, dynamic = _observe(workload, origins, coverage) if workload is not None else ([], [])
     modules = set()
     for name, module in list(sys.modules.items()):
         if not name or module is None or name in (
@@ -162,7 +184,7 @@ def snapshot(workload=None):
     for module in set(origins) - modules - {fn.split(".")[0] for fn in executed}:
         del origins[module]
     versions, aliases, files = _ownership(origins)
-    return {"observation": "current_thread_profile" if workload is not None else "snapshot",
+    return {"execution_coverage": coverage, "observation": "python_profile" if workload is not None else "snapshot",
             "executed": executed, "dynamic_imports": dynamic, "context": hostcontext.collect(),
             "target": _target(),
             "acquired_at": acquired, "inventory": True, "python_version": sys.version.split()[0],

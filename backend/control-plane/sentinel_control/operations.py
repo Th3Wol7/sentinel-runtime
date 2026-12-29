@@ -2,11 +2,12 @@
 import argparse
 from datetime import datetime
 import json
+import os
 import secrets
 import time
 
 from sentinel_agent.evidence import digest
-from . import analyze
+from . import analyze, isolated, sync
 from .store import Store, database_path
 
 
@@ -66,8 +67,14 @@ def timeline(db, agent):
 def enqueue(db, owner, agent, capture):
     job = secrets.token_hex(16)
     with db._lock, db.transaction():
-        db._db.execute("INSERT INTO analysis_jobs (id,owner,agent,capture,status,created) "
-                       "VALUES (?,?,?,?,'queued',?)", (job, owner, agent, capture, time.time()))
+        if db.postgres:
+            db._db.execute("SELECT pg_advisory_xact_lock(42819611)")
+        else:
+            db._db.execute("BEGIN IMMEDIATE")
+        if db._db.execute("SELECT count(*) AS n FROM analysis_jobs WHERE status IN ('queued','running')").fetchone()["n"] >= 1000:
+            raise ValueError("Analysis queue full")
+        db._db.execute("INSERT INTO analysis_jobs (id,owner,agent,capture,status,created,feed_id) "
+                       "VALUES (?,?,?,?,'queued',?,?)", (job, owner, agent, capture, time.time(), sync.active(db)))
     return job
 
 
@@ -95,9 +102,15 @@ def work(db):
         raw = db.get_capture(row["agent"], row["capture"])
         if not raw:
             raise ValueError("Missing capture")
-        result = analyze.analyze_bytes(raw.encode(), analyze.default_feed())
+        receipt = db.capture_receipt(row["agent"], row["capture"])
+        production = os.getenv("SENTINEL_PRODUCTION") == "1"
+        if production or receipt:
+            from sentinel_agent.receipt import verify
+            verify(receipt, raw.encode(), row["agent"])
+        execute = isolated.execute if production else analyze.analyze_bytes
+        result = execute(raw.encode(), sync.pinned(db, row["feed_id"]), receipt=receipt)
         db.save_report(row["owner"], f"capture-{row['capture']}.json", result, claim=claim)
-    except (ValueError, KeyError, TypeError, RuntimeError):
+    except (ValueError, KeyError, TypeError, RuntimeError, OSError):
         with db._lock, db.transaction():
             db._db.execute("UPDATE analysis_jobs SET status='failed' WHERE claim=? AND status='running'", (claim,))
     return True

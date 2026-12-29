@@ -157,10 +157,11 @@ jobs:
           sudo sysctl -w kernel.core_pattern='/tmp/core.%p'
           PYDBG=$(command -v python3-dbg)
           ( cd /tmp && ulimit -c unlimited && "$PYDBG" -c \
-            "import json,urllib.request,ssl,email,http.client,sys,os; open('/tmp/truth.json','w').write(json.dumps(sorted({m.split('.')[0] for m in sys.modules}))); os.abort()" ) || true
+            "import json,urllib.request,ssl,email,http.client,sys,os; f=open('/tmp/truth.json','w'); f.write(json.dumps(sorted({m.split('.')[0] for m in sys.modules}))); f.close(); os.abort()" ) || true
           CORE=$(ls -t /tmp/core.* | head -1)
           echo "core: $CORE  python: $PYDBG"
-          python3 backend/pycore/cli.py --core "$CORE" --python "$PYDBG" --validate /tmp/truth.json
+          python3 backend/pycore/cli.py --core "$CORE" --python "$PYDBG" --validate /tmp/truth.json | tee /tmp/recovery.log
+          grep -q 'missing=0 extra=0$' /tmp/recovery.log
 
   memory-parser:
     name: memory-parser (rust)

@@ -105,6 +105,21 @@
         "no:cacheprovider",
         "backend/control-plane/tests/test_operations.py"
       ]
+    },
+    {
+      "id": "production-controls",
+      "area": "operations",
+      "expect": "Pin synchronized rules across worker and API, reject invalid evidence, bound requests and validate priorities and thread coverage.",
+      "argv": [
+        "python",
+        "-B",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider",
+        "backend/control-plane/tests/test_production.py"
+      ]
     }
   ]
 }

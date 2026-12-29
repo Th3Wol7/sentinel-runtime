@@ -22,6 +22,10 @@ def runtime_graph(inventory, findings, metadata, context):
         subject = node("process", "Process", f"{target['process']} ({target['pid']})",
                        pid=target["pid"], instance_id=target.get("instance_id"))
         link(app, subject, "RUNS_AS", "/metadata/target")
+        if "collector_receipt" in metadata:
+            receipt = metadata["collector_receipt"]
+            link(node("agent", "Collector", receipt["agent"]), subject, "RELAYED_CAPTURE",
+                 "/metadata/collector_receipt", binding=receipt["binding"])
         host = node("host", "Host", target["system"])
         link(subject, host, "ON_HOST", "/metadata/target/system")
         parent = context.get("ppid")

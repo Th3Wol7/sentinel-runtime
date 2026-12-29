@@ -20,12 +20,14 @@ from __future__ import annotations
 import hmac
 import json
 import logging
+import os
+import threading
 import ssl
 
 from flask import Flask, jsonify, request
 
 from sentinel_agent import fleet
-from . import analyze, operations, feeds, ldapauth, oidc, totp
+from . import analyze, isolated, operations, sync, feeds, ldapauth, oidc, totp
 from .ratelimit import LoginLimiter
 from .store import Store, rank
 
@@ -52,6 +54,13 @@ def create_app(
     auth = auth or {}
     limiter = limiter or LoginLimiter()
     app = Flask(__name__)
+    production = os.getenv("SENTINEL_PRODUCTION") == "1"
+    app.config["MAX_CONTENT_LENGTH"] = isolated.MAX_UPLOAD
+    slots = threading.BoundedSemaphore(2)
+
+    @app.errorhandler(413)
+    def too_large(error):
+        return jsonify(error="Request exceeds upload limit"), 413
 
     # ---- helpers ----
     def body() -> dict:
@@ -59,9 +68,12 @@ def create_app(
         if not data:
             return {}
         try:
-            return json.loads(data)
+            value = json.loads(data)
         except ValueError:
             return {}
+        if not isinstance(value, dict):
+            raise ApiError(400, "Expected a JSON object")
+        return value
 
     def bearer() -> str | None:
         a = request.headers.get("Authorization", "")
@@ -92,6 +104,9 @@ def create_app(
         p = principal()
         if not p:
             raise ApiError(401, "authentication required")
+        if production and request.url_rule and request.url_rule.rule.startswith(
+                ("/v1/agents", "/v1/search", "/v1/notes", "/v1/cases", "/v1/assist")):
+            min_role = "admin"
         if rank(p["role"]) < rank(min_role):
             raise ApiError(403, f"{min_role} role required")
         return p
@@ -200,37 +215,65 @@ def create_app(
     def healthz():
         return jsonify({"ok": True})
 
-    _feed_cache: dict = {}
+    @app.get("/readyz")
+    def readyz():
+        try:
+            sync.current(store)
+        except ValueError as exc:
+            raise ApiError(503, str(exc))
+        return jsonify(ok=True)
 
     @app.get("/v1/feeds")
     def feeds_status():
+        if production:
+            require("admin")
+            try:
+                return jsonify(snapshot=sync.active(store))
+            except ValueError as exc:
+                raise ApiError(503, str(exc))
         return jsonify(feeds.probe())
 
     # ---- analysis: turn a submitted capture into findings ----
     @app.post("/v1/analyze")
     def analyze_route():
         p = require("viewer")
+        if not slots.acquire(blocking=False):
+            raise ApiError(503, "All analysis slots busy", headers={"Retry-After": "5"})
+        try:
+            return submit(p)
+        finally:
+            slots.release()
+
+    def submit(p):
         f = request.files.get("file")
         if f is None:
             raise ApiError(400, "no capture uploaded (send a file field named 'file')")
-        data = f.read()
-        if not data:
+        data = None if production else f.read()
+        if not production and not data:
             raise ApiError(400, "the uploaded capture is empty")
         online = request.form.get("online", "").lower() in ("1", "true", "yes")
         build = request.files.get("build")
         src = request.files.get("source")  # optional app source archive -> reachability
-        src_bytes = src.read() if src else None
-        if not _feed_cache:
-            _feed_cache.update(analyze.default_feed())
+        if production and online:
+            raise ApiError(400, "Production uses synchronized intelligence")
         try:
-            result = analyze.analyze_bytes(
-                data, _feed_cache, filename=f.filename or "", online=online,
-                build=build.read() if build is not None else None,
-                source=src_bytes, source_name=(src.filename if src else "") or "",
-            )
+            feed = analyze.default_feed() if online else sync.current(store)
+        except ValueError as exc:
+            raise ApiError(503, str(exc))
+        try:
+            if production:
+                result = isolated.execute(f, feed, source=src, build=build)
+            else:
+                result = analyze.analyze_bytes(
+                    data, feed, filename=f.filename or "", online=online,
+                    build=build.read() if build is not None else None,
+                    source=src.read() if src else None, source_name=(src.filename if src else "") or "",
+                )
         except ValueError as e:
             raise ApiError(400, str(e))
         except RuntimeError as e:
+            if production:
+                raise ApiError(503, "Analysis process unavailable")
             raise ApiError(501, f"cannot analyze this capture on the server: {e}")
         result["id"] = store.save_report(p["username"], f.filename or "capture", result)  # per-user history
         store.audit(p["username"], "analyze",
@@ -259,7 +302,10 @@ def create_app(
         owner = require("viewer")["username"]
         if not store.get_capture(id, capture):
             raise ApiError(404, "unknown capture")
-        job = operations.enqueue(store, owner, id, capture)
+        try:
+            job = operations.enqueue(store, owner, id, capture)
+        except ValueError as exc:
+            raise ApiError(503, str(exc))
         store.audit(owner, "queue_analysis", job)
         return jsonify(id=job), 202
 
@@ -344,8 +390,6 @@ def create_app(
 
     @app.post("/v1/assist")
     def assist_route():
-        import os
-
         p = require("viewer")
         if not os.environ.get("SENTINEL_AI_API_KEY") and os.environ.get("SENTINEL_AI_PROVIDER") != "local":
             raise ApiError(503, "AI assistant is not configured on the server")
@@ -409,12 +453,19 @@ def create_app(
             b = body()
             if action == "heartbeat":
                 return jsonify(store.heartbeat(id, b.get("version", "unknown"), b.get("status", "ok")))
+            if production and "capture_json" not in b:
+                raise ApiError(400, "Signed workload capture required")
             if "capture_json" in b:
                 from sentinel_agent.evidence import digest
+                from sentinel_agent.receipt import verify
                 raw = b["capture_json"]
                 try:
                     if not isinstance(raw, str) or len(raw.encode()) > 16 * 1024 * 1024 or digest(raw.encode()) != b.get("evidence_hash"):
                         raise ValueError
+                    if production or "collector_receipt" in b:
+                        verify(b.get("collector_receipt"), raw.encode(), id)
+                        b = {key: b.get(key) for key in ("capture_json", "collector_receipt", "target",
+                                                         "acquired_at", "evidence_hash", "version")}
                     data = json.loads(raw)
                     target = data["target"]
                     if (not isinstance(target, dict) or not isinstance(target.get("system"), str)
@@ -544,7 +595,6 @@ def create_app(
 
     # ---- optional: serve the dashboard same-origin (no CORS, no address to type) ----
     if dashboard_dir:
-        import os
         from flask import send_from_directory
 
         @app.get("/")

@@ -48,7 +48,7 @@ def findings_from_recovered(recovered, feed, online=False, source_dir=None, **op
 
 
 def _correlate(recovered, feed, online, source_dir, *, raw=None, mode="recovered",
-               source_hash=None, snapshot=None, legacy=False):
+               source_hash=None, snapshot=None, legacy=False, receipt=None):
     if not online and not isinstance(feed.get("PyPI"), dict):
         raise ValueError("Missing vulnerability feed")
     inventory = components(recovered, mode)
@@ -89,6 +89,7 @@ def _correlate(recovered, feed, online, source_dir, *, raw=None, mode="recovered
         if not graph.module_nodes or graph.skipped:
             raise ValueError("No complete Python source graph available")
         index = reach.reachable(graph)
+    frozen = not online and "osv_versions" in feed
     matches = {}
     checked = []
     rows = []
@@ -106,6 +107,11 @@ def _correlate(recovered, feed, online, source_dir, *, raw=None, mode="recovered
                 records = snapshot[dist] if snapshot is not None else vulns.match_online(dist, version)
             except OSError as exc:
                 raise ValueError("OSV unavailable. Analysis incomplete.") from exc
+        elif frozen:
+            records = feed["osv_versions"].get(vulns.normalize(dist), {}).get(version)
+            if records is None:
+                item["unchecked_reason"] = "version absent from OSV snapshot"
+                continue
         else:
             records, reason = vulns.assess_offline(dist, version, feed)
             if reason:
@@ -120,7 +126,7 @@ def _correlate(recovered, feed, online, source_dir, *, raw=None, mode="recovered
         dist, version = item["name"], item["version"]
         for record in matches[dist]:
             functions = sorted(set(record.get("functions", [])))
-            if online and not functions:
+            if (online or frozen) and not functions:
                 ids = {record["id"], *record.get("aliases", [])}
                 functions = sorted({fn for rule in vulns.match_offline(dist, version, feed)
                                     if rule["id"] in ids for fn in rule.get("functions", [])})
@@ -136,7 +142,7 @@ def _correlate(recovered, feed, online, source_dir, *, raw=None, mode="recovered
                 "context": context, "distribution": dist, "version": version, "cve": record["id"],
                 "installed": item["installed"],
                 "loaded": bool(item["loaded"]), "executed": bool(calls) or None,
-                **({} if legacy else {"intelligence": intelligence.details(record, online)}),
+                **({} if legacy else {"intelligence": intelligence.details(record, online or frozen)}),
                 "aliases": record.get("aliases", []), "observed_calls": calls, "attribution_method": item["attribution"],
                 "functions": functions, "reachable": True if path else False if index and functions else None,
                 "evidence": path, "severity": record.get("severity", "MEDIUM"),
@@ -146,12 +152,18 @@ def _correlate(recovered, feed, online, source_dir, *, raw=None, mode="recovered
                 "source_hash": source_hash, "recovery_hash": evidence.digest(recovered)}
     settings["feed_scope"] = "recorded OSV matches" if online else (
         "sample rules" if feed == default_feed() else "supplied offline rules")
+    if frozen:
+        settings["feed_scope"] = "OSV snapshot " + feed["synced_at"]
     if "node_packages" in recovered or "java_packages" in recovered:
         settings["feed_scope"] = "inventory only"
     if online:
         settings["symbol_rules_hash"] = evidence.digest(feed)
     meta = evidence.metadata(raw if raw is not None else recovered, settings, target,
                              recovered.get("acquired_at"), mode == "capture")
+    if receipt is not None:
+        from sentinel_agent.receipt import verify
+        verify(receipt, raw)
+        meta["collector_receipt"] = receipt
     if legacy:
         meta["engine_version"] = "2.3"
     findings = evidence.finalize(rows, meta)
@@ -222,11 +234,18 @@ def extract_source(data: bytes, filename: str) -> str:
             bio.seek(0)
             if zipfile.is_zipfile(bio):
                 with zipfile.ZipFile(bio) as z:
+                    if len(z.filelist) > 4096 or sum(m.file_size for m in z.filelist) > 64 * 1024**2:
+                        raise ValueError("Source archive exceeds limits")
                     z.extractall(tmp)
             else:
                 bio.seek(0)
                 with tarfile.open(fileobj=bio) as t:
-                    t.extractall(tmp, filter="data")
+                    total = 0
+                    for i, member in enumerate(t):
+                        total += member.size
+                        if i >= 4096 or total > 64 * 1024**2 or not (member.isfile() or member.isdir()):
+                            raise ValueError("Invalid source archive member")
+                        t.extract(member, tmp, filter="data")
         return tmp
     except Exception as exc:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -234,7 +253,7 @@ def extract_source(data: bytes, filename: str) -> str:
 
 
 def analyze_bytes(data: bytes, feed: dict, filename: str = "", online: bool = False,
-                  source: bytes | None = None, source_name: str = "", runner=run_parser, *, snapshot=None, build=None, legacy=False) -> dict:
+                  source: bytes | None = None, source_name: str = "", runner=run_parser, *, snapshot=None, build=None, legacy=False, receipt=None) -> dict:
     """Return inventory, findings and evidence for an uploaded artifact (+ optional source)."""
     src_dir = None
     try:
@@ -278,7 +297,7 @@ def analyze_bytes(data: bytes, feed: dict, filename: str = "", online: bool = Fa
 
         inventory, findings, meta = _correlate(
             rec, feed, online, src_dir, raw=data, mode=mode,
-            source_hash=evidence.digest(source) if source else None, snapshot=snapshot, legacy=legacy,
+            source_hash=evidence.digest(source) if source else None, snapshot=snapshot, legacy=legacy, receipt=receipt,
         )
         target = meta["target"]
         subject = f"{target['system']}/{target['process']}@{target['pid']}" if target["pid"] else "unattributed"

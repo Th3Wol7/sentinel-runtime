@@ -20,6 +20,8 @@ DEFAULT_STATE = Path.home() / ".sentinel" / "agent.json"
 
 
 def _request(method: str, url: str, headers: dict, body: dict | None = None) -> dict:
+    if os.getenv("SENTINEL_PRODUCTION") == "1" and not url.startswith("https://"):
+        raise ValueError("Production agents require HTTPS")
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(url, data=data, method=method, headers={"Content-Type": "application/json", **headers})
     with urllib.request.urlopen(req, timeout=15) as resp:  # noqa: S310 (operator-supplied URL)
@@ -33,7 +35,10 @@ def load_state(path: Path) -> dict:
 def save_state(path: Path, state: dict) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(state), encoding="utf-8")
+    import tempfile
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False, encoding="utf-8") as out:
+        json.dump(state, out)
+    os.replace(out.name, path)
 
 
 def enroll(server: str, enroll_token: str, name: str) -> dict:
@@ -90,6 +95,10 @@ def upload_scan(state: dict, artifact: Path, previous=None, node=None):
     payload = {"loaded": loaded, "installed": installed,
                "version": __version__, "target": target, "acquired_at": data.get("acquired_at"),
                "evidence_hash": checksum, "capture_json": raw.decode("utf-8")}
+    from .receipt import issue
+    signed = issue(state["agent_id"], checksum, target)
+    if signed:
+        payload["collector_receipt"] = signed
     _request("POST", f"{state['server']}/v1/agents/{state['agent_id']}/results", _auth(state), payload)
     return checksum
 

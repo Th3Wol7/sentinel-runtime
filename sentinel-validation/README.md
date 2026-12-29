@@ -81,8 +81,22 @@ Use a fresh checkout, an active Python 3.12 virtual environment and Node.js 22.1
 | feed-loss | Simulated outages leave missing inputs unknown. Replay uses recorded matches. |
 | fleet-retry | Directory polling skips self and foreign targets and retries failed uploads without refreshing capture time. |
 | report-import | Older report shapes import. Invalid graph references fail. |
+| production-controls | Compare API and worker results across refresh and restart. Test thread observation, missing and changed receipts, age limits, oversized requests, queues and replayed priority controls. |
 | runtime-operations | Check ordered observations across process instances, owner isolation and worker claims, inventory changes, policy validation and release staging. |
 
 The operations check extends the local contract because durable jobs and fleet policy cross process boundaries. Run `python sentinel-validation/collectors.py` with a JDK, Node and the Python packages installed to check actual runtimes. With local Docker and the [optional database drivers](../docs/operations.md), run `python sentinel-validation/storage.py` to check four workers, immutable private reports, replay and repeated graph publication. It starts disposable PostgreSQL and Neo4j instances on loopback and removes their containers and volumes on exit. Exercise supervisor installation and container routing separately. See the [load and large-file methods](../docs/benchmarks.md).
 
 These checks cover the local CLI, control plane and report reader. Test the deployed dashboard and routing separately. The fixtures use synthetic workloads and simulated feed responses. They cannot establish production capacity, independent publisher identity, external TLS termination or availability of third-party services.
+
+### Protected release scope
+
+The original seven local checks remain in the contract. The eighth covers the new feed, worker, collector and serving boundaries introduced after a61a150. Use the [production guide](../docs/production.md) for TLS, database recovery and independent risk evaluation. The target for the frozen checks is an isolated local installation.
+
+| Consumer and producer | Counterexample and expected outcome | Impact | Additional proof |
+|---|---|---|---|
+| API and worker read synchronized OSV matches | A second refresh removes a match. The already queued job retains its first digest, and a subsequent outage does not replace the second snapshot. | High | Monitor real refresh age and coverage. |
+| Fleet and graph read agent evidence | Alter the binding or omit the receipt. Production rejects the request before recording results. Replay checks the original bytes. | High | Protect keys and verify namespace assumptions on each host. |
+| Python report reads profile output | A call runs in a new thread. Its name appears while a plain snapshot reports inventory only. | High | Test target-specific thread pools and subprocess workloads. |
+| Private report and shared fleet access | A viewer can analyze personal evidence but cannot list the fleet in production. | High | Verify identity provider policy separately. |
+| API and worker save results | Oversized input fails before processing. An expired feed blocks new submissions but preserves saved results. | High | Rehearse proxy limits and backup restores. |
+| Reviewer compares priorities | Known synthetic misses and unnecessary escalations remain visible. A changed capture invalidates the review. | High | Obtain independent labels before treating scores as calibrated. |

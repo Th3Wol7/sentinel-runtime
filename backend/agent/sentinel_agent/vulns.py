@@ -80,10 +80,23 @@ def match_online(distribution: str, version: str) -> list[dict]:
     req = urllib.request.Request(
         "https://api.osv.dev/v1/query", data=body, headers={"Content-Type": "application/json"}
     )
-    with urllib.request.urlopen(req, timeout=15) as resp:  # noqa: S310 (fixed host)
-        data = json.load(resp)
+    pages = set()
+    rows = []
+    while True:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            data = json.load(resp)
+        if not isinstance(data, dict) or "error" in data or not isinstance(data.get("vulns", []), list):
+            raise ValueError("Invalid OSV response")
+        rows.extend(data.get("vulns", []))
+        token = data.get("next_page_token")
+        if not token:
+            break
+        if not isinstance(token, str) or token in pages or len(pages) >= 100:
+            raise ValueError("Incomplete OSV pagination")
+        pages.add(token)
+        req.data = json.dumps(dict(json.loads(body), page_token=token)).encode()
     out = []
-    for vuln in data.get("vulns", []):
+    for vuln in rows:
         if vuln.get("withdrawn"):
             continue
         if not vuln.get("id"):

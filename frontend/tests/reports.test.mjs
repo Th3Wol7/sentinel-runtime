@@ -56,3 +56,18 @@ test("malformed fields, broken references and wrong saved report IDs fail valida
   assert.throws(() => readAnalysis({ id: "other", findings: [] }, "mine"));
   assert.throws(() => readAnalysis({ inventory: [], findings: [{ cve: "A" }] }));
 });
+
+
+test("a relay edge requires its own receipt for this capture", () => {
+  const artifact = "a".repeat(64);
+  const receipt = { artifact, agent: "host", binding: "self-reported target", mac: "b".repeat(64) };
+  const graph = { nodes: [{ id: "a", label: "Collector", name: "host" }, { id: "b", label: "Process", name: "orders" }],
+    edges: [{ source: "a", target: "b", type: "RELAYED_CAPTURE", evidence_source: "/metadata/collector_receipt",
+      observed: true, artifact, binding: receipt.binding, confidence: 90 }] };
+  const metadata = { engine_version: "2.4", evidence_hash: artifact, collector_receipt: receipt };
+  const report = { metadata, inventory: [], findings: [], graph };
+  assert.deepEqual(readAnalysis(report).graph, graph);
+  for (const change of [{ agent: "other" }, { artifact: "0".repeat(64) }, { binding: "different" }]) {
+    assert.throws(() => readAnalysis({ ...report, metadata: { ...metadata, collector_receipt: { ...receipt, ...change } } }));
+  }
+});

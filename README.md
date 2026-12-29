@@ -152,6 +152,10 @@ In [the local dashboard](http://127.0.0.1:8787), choose **Open report** and load
 
 `sentinel-up` generates local credentials on first launch and reuses them. Keep `sentinel-data/`, captures and report bundles out of source control.
 
+## Protected deployments
+
+Read the [production pilot guide](docs/production.md) before connecting real workloads. It covers the TLS proxy, persistent database, agent receipts, isolated jobs, snapshot freshness, restore procedure and risk evaluation. The standard quick start uses sample rules. Use `sentinel-sync` for an approved set of exact Python package versions. Missing observations and unchecked versions cannot establish safety.
+
 ## Development and deployment
 
 The [CLI](backend/control-plane/sentinel_control/runtime.py) runs without a server or a Rust build. The [user guide](docs/user-guide.md) covers separate fleet and memory acquisition workflows. Raw core and minidump analysis requires the [Rust parser](backend/memory-parser).

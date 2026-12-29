@@ -1,0 +1,78 @@
+# Operate a protected Sentinel pilot
+
+Use one deployment per trust domain. Keep a static SBOM and the existing vulnerability scanner. Use runtime priority for analyst review. The local demo, default Helm chart and ordinary worker example remain development configurations. They do not apply the controls below.
+
+## Synchronize vulnerability intelligence first
+
+Run `sentinel-sync` in the control environment with a persistent SQLite file or the PostgreSQL connection used by the API. Submit only Python inventories approved for disclosure. The synchronizer sends normalized package names and versions to OSV, queries FIRST for CVE scores and reads CISA KEV. It never submits the raw capture. Keep private names out of the approved set.
+
+```sh
+sentinel-sync --db /var/lib/sentinel/fleet.db --export feed.json approved/*.json
+sentinel analyze --feed feed.json --out reviewed approved/orders.json
+sentinel verify reviewed
+```
+
+Each run replaces the active coverage set with the union of supported versions in its inputs. Include all deployments still in service. A failed OSV request leaves the previous complete snapshot active. Missing enrichment remains unknown. A version absent from the snapshot is unchecked. Symbol mapping still depends on available package rules. Java and CommonJS remain inventory only.
+
+Schedule refresh using the operator's scheduler. For example, run the following cron entry under the service account after setting PATH and providing database credentials through a protected wrapper or environment.
+
+```cron
+17 */6 * * * /opt/sentinel/bin/sentinel-sync --db /var/lib/sentinel/fleet.db /srv/approved/*.json
+```
+
+Monitor the exit code and `GET /readyz`. The default maximum age is 86400 seconds from the start of synchronization. Set `SENTINEL_FEED_MAX_AGE` on the API to change it. A missing production snapshot or expired active snapshot blocks new work. A queued job uses the digest pinned at admission even if the active feed changes. The production API rejects ad hoc online requests. Development stores without snapshots still use the small sample feed by default.
+
+The digest appears in `metadata.configuration.feed_hash`. To recover the exact rules for replay, use `sentinel-sync --db PATH --snapshot DIGEST --export feed.json` with a new output file. Restrict feed access because it reveals software inventory. Keep historic snapshots with their reports and monitor database storage.
+
+## Deploy the API with TLS and PostgreSQL
+
+Use the image build commands in [runtime operations](operations.md). Provide a reachable PostgreSQL database, enable certificate verification on the connection (`sslmode=verify-full`) and mount the trusted CA where the clients can read it. Use a dedicated schema and role. Back up existing data before upgrading. The migration adds the advisory table and a nullable job digest. Drain legacy jobs before enabling production mode. Unpinned jobs cannot run in this mode.
+
+Set these variables through the deployment environment. Do not commit secret files.
+
+| Variable | Required value |
+|---|---|
+| SENTINEL_IMAGE | The PostgreSQL-enabled control image |
+| SENTINEL_DATABASE_URL | The protected database URL for the API, sync command and workers |
+| SENTINEL_ADMIN_TOKEN and SENTINEL_ENROLL_TOKEN | Distinct high-entropy secrets, at least 32 characters each |
+| SENTINEL_KEYS_DIR | Absolute path to a dedicated private directory containing agents.json, initially `{}` |
+| SENTINEL_CERT_DIR | Absolute path to a directory containing fullchain.pem and key.pem for the API hostname |
+| SENTINEL_BIND | Optional host interface for HTTPS, default 127.0.0.1 |
+
+Make the mounted files readable by the corresponding container account. Keep host access restricted. The chart and this Compose configuration do not manage secret rotation. Replace the keyring atomically and preserve historic verification material outside the service.
+
+```sh
+docker compose -f infra/docker/compose.production.yaml up -d --scale worker=2
+docker compose -f infra/docker/compose.production.yaml cp approved/orders.json control:/tmp/orders.json
+docker compose -f infra/docker/compose.production.yaml exec -T control sentinel-sync /tmp/orders.json
+curl --fail https://YOUR_HOST:8443/readyz
+```
+
+The example syncs one input. Schedule refresh with the complete approved set. Use `/healthz` for liveness and `/readyz` for snapshot readiness. Monitor worker completions separately. The API uses Waitress on loopback behind the TLS proxy. `SENTINEL_PRODUCTION=1` and `SENTINEL_TLS_PROXY=1` are set by Compose. The second flag declares the operator's TLS boundary. It cannot verify the upstream configuration. Do not expose the internal listener.
+
+The production profile restricts fleet data, case data, search, assistance and queue submission to administrators. Viewers can analyze their own uploads and read their personal reports. Direct uploads remain self-reported. File analysis uses two admission slots per API process. HTTP requests have a 32 MiB total limit. Use the offline parser for larger artifacts. The queue admits at most 1,000 queued or running jobs. Retry busy requests with backoff. Disposable analysis processes have a 150-second deadline and Linux resource limits. They share the service account and are not an independent security sandbox.
+
+## Enroll a collector
+
+1. Set `SENTINEL_PRODUCTION=1` on the agent and enroll over HTTPS using a trusted CA.
+2. Generate a separate 32-byte random key for that agent, for example with `openssl rand -hex 32` under a private umask. Give only the trusted relay read access on the host. Set `SENTINEL_SIGNING_KEY` to the agent's private file path.
+3. Map that enrollment ID to the same hex key in the server's agents.json. The API and workers read it from `SENTINEL_AGENT_KEYS`. Never include a signing key in an application image or capture directory.
+4. Send a workload capture and queue analysis through `POST /v1/agents/<id>/captures/<capture>/jobs`. Retrieve the completed report as the submitting administrator. For replay retain the receipt in report.json, the original capture.json and the exported feed.json. Provide the correct keyring to the replay process.
+
+The HMAC binds the enrolled ID, capture digest and process check. On a matching Linux host, the agent checks a supplied start time against the live PID in its own process namespace. A conflicting start time blocks upload. Short-lived processes, inaccessible /proc entries and other namespaces can leave only self-reported identity. A PID match cannot verify the module list. Anyone holding the shared key can create a receipt. The graph records the relay and the evidence remains separate from direct uploads. An imported receipt needs replay verification. Use a new enrollment and key on rotation.
+
+## Interpret execution and risk
+
+Python profiling covers the calling thread and Python threads started during the observation window on interpreters with thread profile hooks. Other processes, existing worker threads and unobserved native calls remain outside that window. Run one observation at a time in a dedicated target process. A periodic snapshot records residency only. Inspect `recovered.execution_coverage` and the Reports view before treating an absent call as meaningful.
+
+Evaluate decisions against independently reviewed bundles with `python sentinel-validation/risk_validation.py reviews.json`. Supply a JSON array. Each entry names a relative bundle directory, a reviewer and one label per finding ID. Use the same deployment question and observation period for every review.
+
+```json
+[{"bundle":"orders","reviewer":"reviewer-id","labels":{"FINDING_ID":{"urgent":true,"supported":true,"reason":"Document the independent evidence here"}}}]
+```
+
+Include urgent and non-urgent findings across the set. Label urgency before seeing Sentinel scores. Label support separately by checking the evidence behind the claim. The evaluator replays every bundle, compares pre-deployment action with a high-or-critical severity baseline, and reports error rates and support by confidence tier. The synthetic controls test the arithmetic. They do not establish calibration, exploit probability or approval to block deployment.
+
+## Restore before relying on the service
+
+Take encrypted PostgreSQL backups with `pg_dump -Fc` and protect verification keys separately. Restore with `pg_restore --exit-on-error` into a new empty database. Keep workers stopped while checking restored jobs. Point a separate API at the restored database, verify readiness, retrieve a known report with its original owner and replay it with the original capture and pinned feed. Check another owner's denial and compare queue totals before switching traffic. To roll back, restore the pre-upgrade snapshot with its matching image and reconcile writes after the backup. Rehearse this in the target environment.

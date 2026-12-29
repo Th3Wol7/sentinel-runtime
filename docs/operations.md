@@ -1,5 +1,7 @@
 # Runtime operations
 
+For production controls, use the [protected pilot guide](production.md). The examples below describe development defaults.
+
 ## Collect snapshots from the target
 
 Create a private directory per workload. Give the target write access and the enrolled agent read access. Keep the directory outside the application tree. Apply disk quotas and a retention schedule. Each sample adds a file and uploading it leaves the original in place.

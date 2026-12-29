@@ -232,7 +232,7 @@ function isComparison(value: unknown): value is Comparison {
 }
 
 export function evidenceRecord(report: unknown, path: string) {
-  if (!/^\/(inventory\/\d+|findings\/\d+|metadata\/target|recovered\/context)(\/\w+)*$/.test(path)) return;
+  if (!/^\/(inventory\/\d+|findings\/\d+|metadata\/target|metadata\/collector_receipt|recovered\/context)(\/\w+)*$/.test(path)) return;
   let current = report;
   let record;
   for (const [i, key] of path.slice(1).split("/").entries()) {
@@ -318,6 +318,15 @@ export function readAnalysis(value: unknown, id?: string): Analysis {
         || e.artifact !== metadata.evidence_hash) return false;
       const record = evidenceRecord(data, e.evidence_source);
       if (!record || typeof record !== "object") return false;
+      if (e.type === "RELAYED_CAPTURE" || e.evidence_source.startsWith("/metadata/collector_receipt")) {
+        const relay = nodes.get(e.source);
+        return e.type === "RELAYED_CAPTURE" && e.evidence_source === "/metadata/collector_receipt"
+          && e.observed && relay?.label === "Collector" && nodes.get(e.target)?.label === "Process"
+          && "artifact" in record && record.artifact === metadata.evidence_hash
+          && "agent" in record && record.agent === relay.name
+          && "binding" in record && typeof record.binding === "string" && record.binding === e.binding
+          && "mac" in record && typeof record.mac === "string" && /^[a-f0-9]{64}$/.test(record.mac);
+      }
       if ("ref" in record) return record.ref === nodes.get(e.target).component_ref;
       if ("finding_id" in record) return record.finding_id === e.finding_id;
       return e.finding_id == null;

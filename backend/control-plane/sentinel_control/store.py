@@ -105,6 +105,10 @@ class Store:
               ts REAL, findings INTEGER, payload TEXT
             );
             CREATE INDEX IF NOT EXISTS reports_owner_ts ON reports(owner, ts DESC);
+            CREATE TABLE IF NOT EXISTS advisory_snapshots (
+              id TEXT PRIMARY KEY, started REAL NOT NULL, payload TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS snapshot_time ON advisory_snapshots(started,id);
             CREATE TABLE IF NOT EXISTS analysis_jobs (
               id TEXT PRIMARY KEY, owner TEXT NOT NULL, agent TEXT NOT NULL, capture INTEGER NOT NULL,
               status TEXT NOT NULL, created REAL NOT NULL, lease REAL, claim TEXT, report_id TEXT
@@ -120,6 +124,7 @@ class Store:
         """)
         # Older reports stay immutable. A missing count distinguishes them from empty inventories.
         for ddl in (
+            "ALTER TABLE analysis_jobs ADD COLUMN feed_id TEXT",
             "ALTER TABLE reports ADD COLUMN components INTEGER",
             "ALTER TABLE users ADD COLUMN mfa_secret TEXT",
             "ALTER TABLE users ADD COLUMN mfa_enabled INTEGER DEFAULT 0",
@@ -486,6 +491,12 @@ class Store:
                 payload["snapshot"] = json.loads(row["raw"])
             results.append({"ts": row["ts"], "payload": payload, "capture_id": row["result_id"]})
         return results
+
+    def capture_receipt(self, agent_id, result_id):
+        with self._lock:
+            row = self._db.execute("SELECT payload FROM results WHERE agent_id=? AND id=?",
+                                   (agent_id, result_id)).fetchone()
+        return json.loads(row["payload"]).get("collector_receipt") if row else None
 
     def get_capture(self, agent_id, result_id):
         with self._lock:
