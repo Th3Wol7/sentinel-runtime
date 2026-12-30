@@ -1,24 +1,30 @@
-# helm
+# Deploy Sentinel with Helm
 
-Deploys the **control plane** (Deployment + Service + Secret, optional PVC) and
-the **agent fleet** (DaemonSet that enrolls with the in-cluster control plane).
+**What does a successful installation give me?** By default the chart creates a control plane and an agent DaemonSet. The dashboard is optional. Agents can enroll and send heartbeats before a workload publishes anything. The default registry is temporary.
 
-```bash
-# build + load the images your cluster can pull (example with kind):
-docker build -f docker/Dockerfile.control -t sentinel-control:0.1.0 .
-docker build -f docker/Dockerfile.agent   -t sentinel-agent:0.1.0   .
+## Test on a local kind cluster
 
-helm install sentinel ./helm \
-  --set controlPlane.corsOrigins=https://dashboard.example.com
+Use a disposable cluster named `sentinel`, Docker, kind, kubectl and Helm. Verify the current context before installing. Run from the repository root. For a remote cluster, publish the images to a registry the nodes can reach and set the corresponding image repositories and tags in [values.yaml](values.yaml).
+
+```sh
+kind create cluster --name sentinel --config .github/kind-multinode.yaml
+kubectl config current-context
+docker build -f infra/docker/Dockerfile.control -t sentinel-control:0.1.0 .
+docker build -f infra/docker/Dockerfile.agent -t sentinel-agent:0.1.0 .
+kind load docker-image sentinel-control:0.1.0 sentinel-agent:0.1.0 --name sentinel
+helm lint infra/helm
+helm install sentinel ./infra/helm --set controlPlane.persistence.enabled=true --wait --timeout 180s
+kubectl get pods,pvc
+kubectl rollout status daemonset/sentinel-agent
 ```
 
-Tokens are generated and stored in a Secret on first install and **preserved
-across `helm upgrade`** (the template reads the existing Secret). Read the admin
-token:
+Check that the context is `kind-sentinel`, the control pod is ready and the claim is `Bound`. The example enables SQLite persistence. A pending claim needs a working storage class. If a pod shows `ImagePullBackOff`, compare the image name and tag with the images on the node.
 
-```bash
-kubectl get secret sentinel-control -o jsonpath='{.data.admin-token}' | base64 -d
-```
+## Connect the dashboard
+
+Keep `kubectl port-forward svc/sentinel-control 8787:8787` running in a terminal. In another, run `curl --fail http://127.0.0.1:8787/healthz`. For a separate dashboard origin, set `controlPlane.corsOrigins` to that exact origin when installing or upgrading. Sign in with the configured account. The installation notes show how to retrieve the generated password in a private terminal.
+
+The chart reuses its generated Secret on upgrade. If you provide `controlPlane.existingSecret`, supply `admin-token` and `enroll-token`. Supply `admin-user` and `admin-password` for a local account. Do not paste generated values into tickets.
 
 ## Key values
 
@@ -27,7 +33,7 @@ kubectl get secret sentinel-control -o jsonpath='{.data.admin-token}' | base64 -
 | `controlPlane.enabled` | `true` | deploy the server |
 | `controlPlane.corsOrigins` | `""` | origins allowed to call the API (the dashboard) |
 | `controlPlane.existingSecret` | `""` | use your own Secret (`admin-token`, `enroll-token`) instead of generated |
-| `controlPlane.persistence.enabled` | `false` | PVC for the SQLite registry (else `emptyDir`, non-durable) |
+| `controlPlane.persistence.enabled` | `false` | Retain SQLite data when the control pod is replaced. The default uses `emptyDir`. |
 | `controlPlane.service.type` | `ClusterIP` | set `LoadBalancer`/`NodePort` to expose |
 | `agent.enabled` | `true` | run the per-node DaemonSet |
 | `agent.heartbeatSeconds` | `30` | heartbeat interval |
@@ -40,36 +46,19 @@ For [cooperative capture](../../docs/user-guide.md#monitor-cooperating-workloads
 
 ## Dashboard behind an Ingress
 
-```bash
-docker build -f docker/Dockerfile.dashboard -t sentinel-dashboard:0.1.0 .
-helm install sentinel ./helm \
-  --set dashboard.enabled=true \
-  --set ingress.enabled=true --set ingress.className=nginx \
-  --set ingress.host=sentinel.example.com
+This example assumes the cluster already has an nginx ingress controller. Use the class installed in your cluster. Make the dashboard image available to every node. For the kind example, upgrade the same release so the existing settings remain in place.
+
+```sh
+docker build -f infra/docker/Dockerfile.dashboard -t sentinel-dashboard:0.1.0 .
+kind load docker-image sentinel-dashboard:0.1.0 --name sentinel
+helm upgrade sentinel ./infra/helm --reuse-values --set dashboard.enabled=true --set ingress.enabled=true --set ingress.className=nginx --set ingress.host=sentinel.example.com --wait
 ```
 
-The Ingress serves the dashboard at `/` and routes `/v1` + `/healthz` to the
-control plane, so the Fleet view calls the API **same-origin**, enter the
-ingress URL as the control-plane address, no CORS needed. (Both are verified on
-a real kind cluster in CI: PVC durability across a pod restart, token
-preservation across `helm upgrade`, and ingress routing to both services.)
-
-## Connect the dashboard
-
-```bash
-kubectl port-forward svc/sentinel-control 8787:8787
-```
-
-Then open the dashboard Fleet view → `http://localhost:8787` + the admin token.
+Point the chosen host at the ingress address. Check `/` for the dashboard and `/healthz` for the API. Requests to `/v1` use the same origin. If the page opens but login fails, inspect the API route and the control service separately. Configure TLS before exposing bearer credentials beyond a local test.
 
 ## Known limits
 
-- Agents re-enroll on pod restart (ephemeral `/tmp` state), so restarts create
-  new fleet entries. Durable per-node identity is future work.
-- `emptyDir` by default, enable persistence for a registry that survives a
-  control-plane restart.
-- Tokens are bearer secrets: expose the service over TLS (ingress/termination)
-  before leaving the cluster, and scope `corsOrigins` (never `*`).
+An agent pod can lose its temporary identity and enroll again after replacement. Compare the node and enrollment time before counting hosts. A persistent control database preserves server records. It cannot preserve client state. Keep backups independent of the cluster.
 
 ## Optional analysis workers
 

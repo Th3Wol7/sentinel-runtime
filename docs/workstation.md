@@ -1,5 +1,25 @@
 # Scan this computer
 
+## Which scan answers my question?
+
+| | Scan this computer | Scan all |
+| --- | --- | --- |
+| Where | **This computer → Running apps** | **This computer → Installed apps** on Windows |
+| Question | Which processes and TCP connections appeared during my test? | Which registered product versions need attention, including closed apps? |
+| Time | Five-minute sampling window | One fresh inventory. Optional lookups continue after collection. |
+| Network | Checks supported products and downloads reputation lists | Local by default. Live NVD checks require a separate selection. |
+| Evidence to keep | Save the JSON before starting another review | Expand the version, record its reason and CVE IDs, and check the publisher’s guidance |
+
+A browser can have several processes and one registered version. These scans count different things. For example, three PIDs with the same product identity can contribute three process observations and one version check. An app with no confirmed PID can still need a patch.
+
+## Follow a connection back to an application
+
+1. Start **Scan this computer** before using the feature you want to check. Record when you performed the action.
+2. Select **Public TCP peers**. Expand the process and compare its start time with the observed peer times. A PID can be reused after a process exits.
+3. Check the reputation source and how many samples included network data. A public address alone says nothing about reputation. A DROP match is a reason to investigate the endpoint.
+4. If you need request details, [review a sanitized HAR](user-guide.md#review-request-data) from the application. Sentinel cannot link an arbitrary HAR entry to a PID or infer payload contents from a TCP connection.
+5. Use [Scan all](user-guide.md#review-windows-registrations) for registered versions. Verify the publisher and running build before applying any update.
+
 ## Release checks
 
 | Operation | Expected evidence | Failure behavior |

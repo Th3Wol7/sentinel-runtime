@@ -1,43 +1,37 @@
-# agent: Runtime Dependency Recovery (Python)
+# Capture and inspect a Python workload
 
-Recovers what a Python process **actually
-loaded** (not just what `pip` installed) and correlates it against a CVE feed
-with a runtime-aware risk score.
+**Which distributions belong to the target, and which of their modules did this run load?** A tool running in its own interpreter sees its own packages. To answer the question for a service, collect inside that service or launch its script with the service’s interpreter.
 
-## Install
+## Choose where to collect
 
-```bash
-pip install -e ".[dev]"   # or just run with `python -m sentinel_agent.cli`
+| Situation | Use | Evidence |
+| --- | --- | --- |
+| A script or test can run to completion | [`sentinel run --python`](../../README.md#capture-your-first-run) | A replayable bundle with a target capture, analysis and CycloneDX file |
+| A running service can publish snapshots | [`publish` and the fleet relay](../../docs/user-guide.md#monitor-cooperating-workloads) | Target identity, acquisition time, inventory and module residency |
+| You already have a Python workload snapshot | `sentinel-agent scan` | Distribution rows with import names, status, nested vulnerabilities and maximum risk |
+| You need to diagnose the collector environment | `sentinel-agent snapshot` | Module names from the CLI process itself. This lacks the target inventory required by `scan`. |
+
+## Inspect an existing snapshot
+
+From the repository root, install the [analysis tools](../../docs/user-guide.md#install-the-analysis-tools) and create [the validation capture](../../sentinel-validation/README.md).
+
+```sh
+sentinel-agent scan --snapshot validation-run/workload.json
+sentinel-agent scan --snapshot validation-run/workload.json --json > distributions.json
 ```
 
-## Commands
+Find `pyyaml` in the result. The import name is `yaml`. Matching names literally would miss that relationship. The scanner reads the target’s `versions`, `imports_by_distribution` and `python_top_level`. A snapshot with file evidence restricts attribution to recorded imports. A list of module names alone cannot establish the installed version.
 
-Create the workload snapshot inside the application using [the evidence workflow](../../sentinel-validation/README.md).
+## Interpret a row
 
-```bash
-sentinel-agent scan --snapshot t.json    # scan a captured target process
-sentinel-agent scan --snapshot t.json --online             # correlate via OSV.dev
-sentinel-agent scan --snapshot t.json --json               # machine-readable
-sentinel-agent snapshot                  # diagnostic module list only, no inventory
-```
+- `LOADED` means an attributed import was present. `NOT_LOADED` means no such import was observed at capture time. Exercise startup, requests and background tasks before considering removal.
+- A matching version can have several advisories. `max_risk` is the highest score among them. Zero can also mean missing coverage. Inspect `unchecked_reason`.
+- A function match requires a recorded name in the advisory and a matching import for the distribution. [Scoring rules](../../docs/architecture.md#runtime-scoring-ruleset-runtime-2) explain the contributions.
 
-## How it works
+The default feed contains examples. Use `--feed rules.json` for local rules or `--online` to submit package identifiers to OSV. The control plane installs `packaging` for PEP 440 comparisons. Without it the standalone scanner accepts numeric releases only.
 
-- `recover.py`, `installed_distributions()` (static SBOM) vs `classify()` which
-  marks each distribution **LOADED / NOT_LOADED** from live `sys.modules` or a
-  snapshot. Pure functions, so they're unit-tested without a live interpreter.
-- `vulns.py`, offline feed match (`data/vulns.sample.json`) or OSV.dev, plus
-  `risk_score()` = severity + loaded + EPSS + KEV.
-- `scan` reads versions and module ownership from the target snapshot. A diagnostic module list alone cannot supply this information.
+## Check collection errors
 
-## Tests
+If the CLI asks for the target inventory, regenerate the capture inside the workload. Do not fill the gap with packages from the analysis machine. For missing activity, inspect the capture time and thread coverage. A fleet heartbeat gives the last contact time of the relay.
 
-```bash
-pytest -q
-```
-
-## Coverage
-
-The control plane installs `packaging` for PEP 440 comparisons. The standalone agent uses it when available and otherwise accepts numeric releases only. A package missing rules, a missing version, a local vendor build or an unsupported version remains unchecked. The agent records this in `unchecked_reason`.
-
-The cooperative Python collector records module residency and, when passed a callable, profiles its execution on the current thread. The fleet relay keeps the original acquisition time and workload instance on re-upload. Heartbeat time only describes agent connectivity.
+Run `python -m pytest -q backend/agent` from the repository root.

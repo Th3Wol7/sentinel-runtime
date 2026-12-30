@@ -1,16 +1,21 @@
 ---
 name: Feature request
-about: Suggest a capability or improvement
+about: Describe a decision Sentinel cannot support today
 labels: enhancement
 ---
 
-**Problem / motivation**
-<!-- What are you trying to do, and why is it hard today? -->
+## What decision do you need to make?
 
-**Proposed solution**
-<!-- What would you like to see? -->
+<!-- Who needs the answer, on which system and at what point in their workflow? -->
 
-**Component(s)**
-<!-- Where would this live? -->
+## Where does the current workflow stop?
 
-**Alternatives considered**
+<!-- Describe the command, view or integration and the missing evidence. -->
+
+## What would a useful result look like?
+
+<!-- Give one small example with synthetic data. Include what Sentinel should say when evidence is missing. -->
+
+## How could a reviewer check the result?
+
+<!-- Describe an independent way to verify it, any alternatives you tried and any privacy constraints. -->

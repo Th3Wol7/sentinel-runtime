@@ -1,5 +1,14 @@
 # Threat Model
 
+## What can a reviewer trust?
+
+| Observation | Supported conclusion | Independent check |
+| --- | --- | --- |
+| Replay matches | The saved inputs reproduce the report under the checked rules | Compare the capture digest with a copy retained outside the bundle. |
+| Collector has a valid identity | The service accepted credentials for that agent | Verify which workload could write the supplied capture. |
+| Graph shows a source path | The analyzer found a possible route through the supplied source | Check the build revision and trace the relevant request. |
+| An IP appears on a reputation list | The sampled peer matched a listed prefix | Check observation time, list freshness and the app’s intended destination. |
+
 ## What this system is
 Sentinel Runtime analyzes a host/service's third-party dependencies at runtime
 and reports evidence and prioritization signals. It handles **untrusted input** (core dumps,
@@ -21,6 +30,12 @@ and holds **secrets** (agent tokens, user passwords, LLM keys).
 - The assistant can still be wrong; answers ship with the exact evidence shown.
 - The registry supports SQLite or PostgreSQL. Database high availability and recovery remain operator responsibilities.
 - No rate/cost limiting on outbound LLM or feed calls yet.
+
+## Plugin and MCP access
+
+A workstation tool runs on the MCP server’s host. It can expose local evidence to its client even when no browser is open. The MCP process has a separate scan session. Treat a trusted client, the executable on PATH, configured input directories and the frontend script directory as part of the boundary.
+
+Use a separate process per operator. Leave local, online, write and secret access disabled unless needed. The original analysis and report CLIs retain their filesystem access. The input-directory setting applies to capture uploads and artifact inspection. Review [the permission table](../plugin/README.md#operator-settings) before authorizing a client.
 
 ## Local inspection
 

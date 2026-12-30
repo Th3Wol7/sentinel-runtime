@@ -1,6 +1,18 @@
 # Benchmarks
 
-Measured on the project's own CI/dev machines. Reproduce with the commands shown.
+## Choose a measurement
+
+| Question | Evidence | Limit |
+| --- | --- | --- |
+| Did the collector identify the expected loaded packages? | [Offline comparison](#offline-runtime-comparison) | Expected sets belong to the fixtures. Unresolved imports remain separate. |
+| Does the same installation behave differently under two handlers? | [Web workloads](#web-workloads) | The request paths differ. Other routes can load more code. |
+| How much time does collection add? | [Offline run cost](#cost-of-an-offline-run) | Separate workload time, capture time and analysis time. Compare runs on the same machine. |
+| Does the engine support its findings? | [Investigation validation](#investigation-validation) | Tests known cases, including a patched control. |
+| How does the service behave under load? | [Fleet measurements](#fleet-and-large-core-measurements) and [drills](#operational-drills) | Reproduce against your database, host limits and workload before sizing a deployment. |
+
+**Read the unit before comparing totals.** A distribution can own several imports. An unresolved import may be application code or a standard library module. Count a true positive when a detected identity belongs to the expected set, a false positive when it is outside that set and a false negative when an expected identity is missing. Precision divides true positives by all positives. Recall divides true positives by all expected positives. A false-positive rate also requires a defined set of true negatives.
+
+The tables record earlier measurements on project machines. The commands below reproduce the method. Timing and live advisory results can change.
 
 ## Engine 2.4 regression run
 

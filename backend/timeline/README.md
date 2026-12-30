@@ -1,44 +1,38 @@
-# timeline: incident timeline reconstruction
+# Compare two process snapshots
 
-Reconstructs a chronological sequence of typed events during an incident from
-two sources, merged and time-ordered:
+**What changed between two observations?** The timeline compares process state at two points in time. A process that starts and exits between them can be invisible. Use the [fleet timeline](../../docs/operations.md#track-changes) for changes between uploaded workload captures.
 
-- **Host events**, by diffing two process-state snapshots: `process_created`,
-  `process_terminated`, `library_loaded`, `module_injected`, `file_opened`,
-  `network_connection`, and `privilege_escalation` (euid → 0).
-- **Control-plane events**, from the audit log: `user_login` and
-  `privilege_escalation` (an admin session).
+## Record a controlled change
 
-## Use
+Install the [analysis tools](../../docs/user-guide.md#install-the-analysis-tools) on Linux. Use the same host and permissions for both snapshots. Keep the output private because it can contain process names and paths.
 
-```bash
-# On a Linux host, capture process state before/after (or on a schedule):
-sentinel-timeline snapshot > t1.json
-#   ... something happens ...
-sentinel-timeline snapshot > t2.json
+1. Run `sentinel-timeline snapshot > before.json`.
+2. Start a test application you control and leave it running.
+3. Run `sentinel-timeline snapshot > after.json`.
+4. Run `sentinel-timeline diff before.json after.json --json`. Find the application’s PID and compare the event with both files.
 
-sentinel-timeline diff t1.json t2.json          # host events between snapshots
-sentinel-timeline audit audit.json              # from sentinel-control /v1/audit
-sentinel-timeline build t1.json t2.json --audit audit.json --json
+The collector reads `/proc`. It can miss protected processes. It leaves connection data empty. For TCP peers, use [Scan this computer](../../docs/workstation.md).
+
+## Interpret events
+
+| Event | What changed | What to check |
+| --- | --- | --- |
+| `process_created` or `process_terminated` | A PID entered or left the observed set | Permissions, PID reuse and sampling interval |
+| `library_loaded` or `file_opened` | A mapping or file descriptor appeared | The actual path and owning process |
+| `module_injected` | A mapping matched a heuristic | Deleted files and generated code can also match |
+| `privilege_escalation` | Effective UID changed to zero or an audit record shows an admin login | Check the event source and whether the action was authorized |
+
+The event time reflects the observation. It cannot establish the precise time of a change between samples.
+
+## Add control plane logins
+
+Retrieve `GET /v1/audit` as an administrator and save its **audit array** as `audit.json`. The CLI expects a list of records with `ts`, `actor`, `action` and `target`. Passing the entire response object gives the wrong shape.
+
+```sh
+sentinel-timeline audit audit.json
+sentinel-timeline build before.json after.json --audit audit.json --json > events.json
 ```
 
-A snapshot is `{"ts", "host", "procs": {pid: {comm, ppid, euid, maps[], fds[],
-conns[]}}}`. `diff` is a pure function, so it works on snapshots from `/proc`, a
-core dump, or any other source.
+The builder merges the event streams in time order. Check host clocks before interpreting the sequence. Use `events.json` with the [incident report](../reporting/README.md).
 
-## Tests
-
-```bash
-pytest -q   # 6: all host event kinds from a snapshot diff, injected-vs-loaded,
-            # audit -> login/escalation, and merged time ordering
-```
-
-## Known limits
-
-- The live `/proc` collector is Linux-only and best-effort; it leaves `conns`
-  empty (socket→pid correlation is future work) and needs privileges to read
-  other users' processes.
-- `module_injected` is a heuristic (mapped, file-less executable regions:
-  `(deleted)`, `memfd:`, anonymous). Confirm with the memory-parser.
-- Host-event timestamps are the snapshot time, not the exact moment, resolution
-  is the snapshot interval. Tighter timing needs eBPF/auditd, out of scope here.
+Run `python -m pytest -q backend/timeline` to check event generation.

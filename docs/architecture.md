@@ -1,5 +1,22 @@
 # Architecture and evidence contract
 
+## How a call becomes a finding
+
+Suppose a checkout handler imports `yaml`. The question is whether the installed distribution matches an advisory and whether this request called the function named in that advisory. Each step adds a different piece of evidence.
+
+| Step | Producer | What the next step can use |
+| --- | --- | --- |
+| Capture | Target process | Identity, time, package metadata, import paths and any recorded calls |
+| Attribute | Analysis engine | An inventory component with a `ref`, version and ownership evidence. Unresolved imports stay visible. |
+| Match | Selected feed | A version result. A match can exist without a recorded call. |
+| Prioritize | Scoring and priority rules | The score contributions, reason and available evidence for each finding |
+| Connect | Runtime graph | Relationships with an observation flag and a pointer back into the report |
+| Export | CLI or authenticated API | The full report for analysis and CycloneDX for inventory exchange |
+
+In the [worked example](../sentinel-validation/README.md), the module is `yaml`, the distribution is `pyyaml` and the recorded call is `yaml.load`. To check that all three refer to the same component, join `findings[].component_ref` to `inventory[].ref`. To check the relationship, follow the graph pointer in that same report.
+
+The workstation has a separate path. **Scan all** groups registrations and checks product versions. **Scan this computer** samples processes and sockets. Neither captures Python call arguments or substitutes for a traced workload.
+
 ## Runtime capture and verification
 
 The local `sentinel run` command starts a child with the selected application interpreter, removes inherited `PYTHONPATH` and `PYTHONHOME` and sets the script directory as the first import path. Install the application in that environment if it depends on a custom import path. The collector uses the standard library. The parent performs advisory correlation, optional build comparison and export after the child exits. The server accepts evidence files and never launches the submitted application.
@@ -47,7 +64,7 @@ The Rust CLI reads Linux maps, ELF cores and Windows minidumps. The upload adapt
 
 ## Runtime scoring ruleset runtime-2
 
-The score is a priority heuristic. Sum the following contributions, round to one decimal and clamp to 0–100.
+The score is a priority heuristic. For example, a high-severity match contributes 30. If the package loaded, add 30. An observed advisory-listed call adds 15, giving 75 when all other contributions are zero. A static path to that same function adds no further points. Check `risk_breakdown` to see which inputs actually contributed. Sum the following contributions, round to one decimal and clamp to 0–100.
 
 | Factor | Points |
 |---|---|

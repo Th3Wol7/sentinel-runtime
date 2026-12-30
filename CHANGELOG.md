@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/); this project is pre-1.0.
 
 ## [Unreleased]
+
+### What changes for users
+
+- [Scan all](docs/user-guide.md#review-windows-registrations) groups Windows records by product, publisher and version. It checks running apps first, keeps unchecked versions visible and offers optional live lookups. The existing [computer scan](docs/workstation.md) remains the choice for connections.
+- [Plugin workflows](plugin/README.md) now include workstation scans, authenticated reports, investigation, shared artifact exports and fleet operations. Configure permissions in the server environment before using these tools.
+- [Report imports and exports](docs/user-guide.md#report-compatibility) distinguish a full inventory from a list of findings. Keep the target capture for replay.
+
+
 ### Changed
 - Reorganized the repository into `backend/`, `frontend/`, `infra/`, `docs/`, and
   `scripts/` with standard open-source governance files.

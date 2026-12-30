@@ -24,11 +24,11 @@ const useStyles = makeStyles({
 
 type Task = { title: string; intro?: string; cli?: string; steps: string[]; outro?: string };
 const TASKS: Task[] = [
-  { title: "Scan this computer",
+  { title: "Scan this computer", intro: "Which processes contacted public addresses during a five-minute sample? To check closed Windows apps, use Installed apps instead.",
     steps: ["In Running apps choose Scan this computer. Supported names and versions go to NVD or OSV. Public peer addresses are compared locally.",
       "Review the five-minute sample, expand priority rows and check feed coverage. Save the JSON before starting another scan.",
       "Check the publisher, backups and service downtime. Run the suggested command in the repository terminal to review managed updates. Restart and scan again."] },
-  { title: "Inspect a running application", cli: "python start.py",
+  { title: "Inspect a running application", intro: "Which libraries are mapped into this process now? Use a trace if you need to establish which functions ran.", cli: "python start.py",
     steps: ["Use the launched tab. Search Running apps by name or PID and check the start time.",
       "Review TCP peers and listeners. Optionally enable DROP for local network matching or load an exact IP list.",
       "Choose Capture libraries. Save the capture or open its runtime SBOM. Check the publisher before acting on a match."] },
@@ -37,14 +37,18 @@ const TASKS: Task[] = [
       "Open This computer, then HTTP requests. Select the file and review destinations, request types and reported sizes.",
       "Filter for cleartext HTTP and field indicators. Verify sensitive fields in the app. The log cannot prove delivery or process identity.",
       "Clear the summary and protect your original file."] },
-  { title: "Find software and review updates",
+  { title: "Scan all installed Windows apps", intro: "Which registered versions match an advisory? This scan includes closed applications and hidden components.",
     steps: ["On Windows, open Installed apps. Select a version to see its registrations. Use Show frameworks and resources to include components or Raw registrations to list each record.",
       "Choose Scan all for a fresh check of every product version. Running apps appear first. Filter to Update or Review and expand a result for evidence.",
       "Live NVD checks send product names, versions or identifiers externally. Unchecked means there is no verdict. Remove an affected app only if you can retire or replace it.",
       "Running indicates a process match at the last refresh. Expand the process for its start time and match method. A missing badge is inconclusive.",
-      "Use Folder or drive for file metadata. Stop early if needed and check the skipped count.",
-      "Review names before submitting packages to OSV. For Windows products, find and confirm the matching NVD catalog entry.",
+      "Optional live checks send product identifiers to NVD and can take hours. Choose Stop scan to keep partial results.",
+      "For an ambiguous product, use Find product in NVD in the registration browser. Compare the publisher and version before choosing an identifier.",
       "Read the publisher’s guidance. A registration does not establish execution and an empty lookup does not establish safety."] },
+  { title: "Check a folder or drive", intro: "What package metadata is on disk? This cannot tell you which process used a package.",
+    steps: ["Open This computer and choose Folder or drive. Select a folder you can read.",
+      "Check the visited and skipped counts. A stopped scan covers only the files already visited.",
+      "Review names and versions before sending a page to OSV. Check Windows products separately with NVD."] },
   { title: "Capture a package outside Python",
     cli: "sentinel run --esm --out node-run server.mjs",
     steps: ["Use Node 22.15+ or 24+ for ES module capture. Use --node for the CommonJS cache, --ruby for RubyGems or --php for Composer.",
@@ -55,11 +59,16 @@ const TASKS: Task[] = [
     steps: ["Check GET /v1/queue as an administrator. Review the oldest queued job, stale worker pulses and expired leases.",
       "For a failed job, check the original receipt, feed and worker logs. The owner can retry with POST /v1/jobs/<id>/retry. Production requires an administrator.",
       "For an updated feed submit a new job. Check the report artifact hash before exporting."] },
-  { title: "Analyze a memory capture", intro: "Turn a capture into findings without leaving the dashboard.",
-    steps: ["Sign in on the Fleet screen.", "On Runtime overview, choose Analyze a capture.", "Pick a core dump, Windows minidump, /proc maps, or a module snapshot.", "Add a CycloneDX or SPDX 2.3 Python build for comparison or source for static paths. Enable OSV for live advisories.", "Open Runtime SBOM for all components and Vulnerabilities for advisory matches."] },
-  { title: "Acquire memory from a host", intro: "Acquisition runs on the host via the CLI; each command produces an artifact you then analyze.",
-    cli: "sentinel-memory-parser 1234 --format json > capture.json      # live PID (Linux)\nsentinel-memory-parser --capture-dump proc.dmp                # live capture (Windows)\nsentinel-memory-parser --core core.dump --format json         # a core dump",
-    steps: ["Run the right command on the target host.", "Upload the result with Analyze a capture."] },
+  { title: "Analyze a capture or reopen a report",
+    intro: "Use Analyze for new evidence. Use Open report to read an existing result.",
+    steps: ["Sign in to the control plane. Select Analyze and choose a target snapshot or supported memory artifact.",
+      "For a Python workload, optionally add a CycloneDX or SPDX 2.3 build for comparison, or a matching source archive to look for static paths.",
+      "Open Runtime SBOM to check all components. Then review Vulnerabilities for matches. Use My analyses to return to a saved report.",
+      "For standalone review, choose Open report and select report.json. A findings-only array cannot recover packages without findings."] },
+  { title: "Acquire memory from a host", intro: "Use a process you are authorized to inspect. Replace 1234 with its current PID. Protect the output because it may contain secrets.",
+    cli: "cat /proc/1234/maps > maps.txt     # Linux shell\nsentinel-memory-parser 1234 --capture-dump proc.dmp     # Windows",
+    steps: ["Choose the command for the target operating system. The Windows command requires the native parser.",
+      "Upload the saved maps file or minidump with Analyze. Check the target and acquisition time before interpreting the results."] },
   { title: "Enroll a live agent", intro: "Agents send heartbeats. Configure --artifact or --workload-dir to relay captures from cooperating workloads.",
     steps: ["On Fleet, click Enroll agent (admin).", "Copy the generated command (Host CLI or Docker) and run it on the host.", "Watch the wizard confirm when the agent checks in; it appears under Fleet and is searchable under Investigate."] },
   { title: "Investigate an incident", intro: "Search evidence, keep case notes, and ask the grounded assistant.",
@@ -70,36 +79,45 @@ const TASKS: Task[] = [
 
 // [capability, what it does, where in the UI you use it]
 const CAPABILITIES: [string, string, string][] = [
-  ["Memory Forensics", "Recover what a process actually loaded - live /proc, an ELF core, or a Windows minidump - not a manifest. Flags injected code, RWX pages and reflective loads, and fuses a compromise verdict.", "Forensics -> Memory Forensics. Analyze a capture, then read the anomalies, IOC/signature hits and the verdict chain."],
+  ["Memory Forensics", "Which files were mapped, and which regions warrant inspection? An anomaly alone cannot establish compromise.", "Open Memory Forensics and compare the observation with the captured process and a trusted build."],
   ["Runtime SBOM", "Distributions, unresolved modules and native libraries, including those without advisory matches.", "Overview -> Runtime SBOM. Expand a component to inspect evidence and any advisory matches."],
-  ["Reachability Analysis", "Whether a vulnerability's function is reachable from an entry point - static call graph plus runtime traces.", "Risk -> Reachability. Check for observed calls."],
+  ["Reachability Analysis", "Can this code lead to the affected function? A source path is an inference. A recorded call is direct evidence.", "Risk -> Reachability. Check for observed calls."],
   ["Runtime Graph", "Explore inventory and process relationships, including components without findings.", "Infrastructure -> Runtime Graph. Select a relationship to inspect evidence or open Finding paths for the diagram."],
-  ["Container Awareness", "Resolve the container and pod, and fold host exposure into the score.", "Infrastructure -> Container Awareness; the host context also shows on Home."],
+  ["Container Awareness", "Which workload labels and privileges were supplied? Verify their source before relying on them.", "Open Container Awareness and compare the labels with deployment records."],
   ["Exploit Prediction", "Review supplied EPSS and KEV signals.", "Risk -> Exploit Prediction, when present in the feed."],
 ];
 const RISK_FACTORS: [string, string][] = [
-  ["Severity", "+40 critical · +30 high · +15 medium · +5 low"], ["Loaded into memory", "+30"],
-  ["Exploitation likelihood (EPSS)", "+0 to +20"], ["Known exploited (CISA KEV)", "+10"],
-  ["Reachable from an entry point", "+15 · not reachable -25"], ["Internet-exposed host", "+15"],
-  ["Runs as root", "+10"], ["Privileged container", "+10"], ["Business criticality", "+20 critical · +10 high · -10 low"],
+  ["Severity", "+40 critical · +30 high · +15 medium · +5 low · +10 other"],
+  ["Loaded", "+30"],
+  ["Exploitation likelihood (EPSS)", "Probability × 20"],
+  ["Known exploited (CISA KEV)", "+10"],
+  ["Call or path", "+15 once · −5 static miss · 0 unknown"],
+  ["Internet exposure in context", "+15"],
+  ["Root or privileged", "+10 once"],
+  ["Business criticality", "+20 critical · +10 high · 0 normal · −10 low"],
 ];
 const FAQ: [string, string][] = [
   ["Do I need API keys or env vars?", "The launcher creates local credentials. This computer uses a temporary browser key. No API key is required for the local checks."],
   ["Does it work offline?", "First setup needs internet access. Local inventory and HAR review work offline after setup. Network lists, NVD and OSV require connectivity. Offline analysis defaults to sample rules. Live analysis sends packages and versions to OSV, sends CVE IDs to FIRST and checks CISA KEV."],
-  ["Why is a critical CVE ranked below a lesser one?", "Because the lesser one is loaded and reachable on an exposed host while the critical one is not in play. That re-ranking is the point."],
+  ["Why might a high-severity finding outrank a critical one?", "A high-severity match with a recorded load and call scores 30 + 30 + 15 = 75 before other factors. Compare each finding’s breakdown and priority reason."],
+  ["Can I remove an unused dependency?", "First test optional routes, background tasks and error handling. An inactive package in one capture can be necessary in another."],
+  ["Why does a running application have no badge?", "Sentinel needs a process match at the time of the snapshot. Missing metadata, restricted access or a version mismatch can leave an app unmatched."],
 ];
 const TERMS: [string, string][] = [
-  ["Loaded", "Resident in the process's memory - real attack surface."],
-  ["Reachable", "A path exists from an entry point to the vulnerable code."],
-  ["Runtime risk", "A 0-100 score; the detail panel shows every contribution."],
+  ["Installed", "Package metadata identifies a component in the target environment."],
+  ["Loaded", "A module, class source or mapped library was observed during collection."],
+  ["Executed", "The trace recorded activity in a module. Check observed calls for the exact advisory-listed function."],
+  ["Reachable", "The analyzer found a path or recorded a call. Check the method before treating it as executed."],
+  ["Unchecked", "There was insufficient identity, version or advisory coverage for a verdict."],
+  ["Runtime risk", "A priority score from 0 to 100. The detail panel shows the contributions."],
   ["EPSS", "Predicted probability of exploitation in the wild within 30 days."],
-  ["CISA KEV", "Flaws seen in real attacks - urgent."],
+  ["CISA KEV", "A catalog of vulnerabilities exploited in the wild. Check local applicability separately."],
   ["Capture", "A /proc maps file, ELF core, Windows minidump, or module snapshot."],
 ];
 
 const SECTIONS: [string, string][] = [
   ["overview", "Overview"], ["start", "Get started"], ["signin", "Sign in & credentials"], ["tasks", "How-to tasks"],
-  ["capabilities", "Capabilities"], ["integration", "AI integration"], ["risk", "Risk model"], ["faq", "FAQ"], ["glossary", "Glossary"],
+  ["capabilities", "Capabilities"], ["integration", "Plugin and MCP"], ["risk", "Risk model"], ["faq", "FAQ"], ["glossary", "Glossary"],
 ];
 
 export function Help() {
@@ -117,11 +135,11 @@ export function Help() {
         <div className={styles.pane}>
           {section === "overview" && (
             <Card>
-              <Title3 block>What Sentinel Runtime is</Title3>
+              <Title3 block>What do you want to check?</Title3>
               <Body1 block className={mergeClasses(styles.p, styles.dim)} style={{ marginTop: tokens.spacingVerticalM }}>
-                Sentinel compares a build SBOM with observed runtime dependencies. Expand a package to inspect its files,
-                dynamic imports and advisory matches. A call to a listed function raises priority. The trace alone cannot
-                establish exploitability or rule out activity outside the capture.
+                For open connections, choose <strong>Running apps → Scan this computer</strong>. For registered Windows
+                versions, choose <strong>Installed apps → Scan all</strong>. For a service you develop, trace a representative
+                request and open its report. Compare the inventory with the recorded calls before deciding what to patch.
               </Body1>
               <Body1 block className={styles.dim}>Start with “Get started”, then “How-to tasks”.</Body1>
             </Card>
@@ -132,7 +150,7 @@ export function Help() {
               <Title3 block>Run the platform</Title3>
               <Body1 block className={styles.p} style={{ marginTop: tokens.spacingVerticalM }}>Double-click Start Sentinel.cmd on Windows or run this command at the repository root. Use Python 3.10 or newer with Tk and Node.js 22.14 or newer with npm. The first setup downloads dependencies. Use the tab that opens for This computer.</Body1>
                 <code className={styles.cli}>python start.py</code>
-              <Body1 block className={styles.dim}>For a cluster, deploy the Helm chart; for a quick stack, Docker Compose.</Body1>
+              <Body1 block className={styles.dim}>For shared deployments, see the Helm and Docker guides. A hosted dashboard cannot inspect the computer running your browser.</Body1>
             </Card>
           )}
 
@@ -194,32 +212,23 @@ export function Help() {
 
           {section === "integration" && (
             <Card>
-              <Title3 block>Use Sentinel as an AI skill</Title3>
-              <Body1 block className={styles.p} style={{ marginTop: tokens.spacingVerticalM }}>
-                Sentinel ships an <strong>MCP server</strong> (<code>sentinel-mcp</code>) that exposes its analysis as tools any
-                MCP-capable AI client can call - <code>analyze_runtime_risk</code> (rank a workload's vulnerabilities) and
-                <code> generate_report</code>. MCP is a vendor-neutral standard, so one server works across Claude, OpenAI
-                Codex / ChatGPT, Google Antigravity, and other MCP clients.
-              </Body1>
-              <Subtitle2 className={styles.h} block>Install the server</Subtitle2>
-              <code className={styles.cli}>pip install ./backend/agent ./backend/reachability \
-            ./backend/orchestrator ./backend/reporting ./backend/mcp-server
-sentinel-mcp            # your AI client launches this for you</code>
-              <Subtitle2 className={styles.h} block>Add it to a client</Subtitle2>
-              <ol className={styles.ol}>
-                <li className={styles.li}><Body1><strong>Claude Code:</strong> <code>/plugin marketplace add Th3Wol7/sentinel-runtime</code> then <code>/plugin install sentinel-runtime@th3wol7</code>.</Body1></li>
-                <li className={styles.li}><Body1><strong>Claude Desktop / Antigravity / other MCP clients:</strong> add the server block from <code>plugin/mcp.json</code>.</Body1></li>
-                <li className={styles.li}><Body1><strong>OpenAI Codex CLI:</strong> append <code>plugin/openai/codex-config.toml</code> to <code>~/.codex/config.toml</code>.</Body1></li>
-                <li className={styles.li}><Body1><strong>ChatGPT connectors:</strong> expose <code>sentinel-mcp</code> over a remote endpoint, then add it as a connector.</Body1></li>
-              </ol>
-              <Body1 block className={styles.dim}>Full install and marketplace-submission guide: <code>plugin/README.md</code> in the repository.</Body1>
+              <Title3 block>Run a task from an MCP client</Title3>
+              <Body1 block className={styles.p}>The plugin starts <code>sentinel-mcp</code> on the client’s host. Its workstation session is separate from this browser. Install the packages listed in <code>plugin/README.md</code> and configure the command from <code>plugin/mcp.json</code>.</Body1>
+              <Subtitle2 className={styles.h} block>Check permissions first</Subtitle2>
+              <Body1 block className={styles.p}>Call <code>capabilities</code> to see configured permissions and operation names. Keep credentials in the server environment. Enable local inspection only on a trusted host.</Body1>
+              <Subtitle2 className={styles.h} block>Check installed versions</Subtitle2>
+              <Body1 block className={styles.p}>On Windows, enable <code>SENTINEL_MCP_LOCAL=1</code> and call <code>workstation</code> with these arguments.</Body1>
+              <code className={styles.cli}>{'{"operation":"installed-scan","body":{"action":"start"}}'}</code>
+              <Body1 block className={styles.p}>Use status for later pages. Read the unchecked count before drawing conclusions. Live checks require separate consent and online permission.</Body1>
+              <Subtitle2 className={styles.h} block>Read a saved report</Subtitle2>
+              <Body1 block className={styles.p}>With the control plane configured, call <code>dashboard_read</code> with the reports operation. Use the selected ID with report or cyclonedx. Only approve writes after checking the operation and resource.</Body1>
             </Card>
           )}
 
           {section === "risk" && (
             <Card>
               <Title3 block>How the risk score works</Title3>
-              <Body1 block className={styles.p} style={{ marginTop: tokens.spacingVerticalM }}>Runtime risk is transparent - the sum of the factors below, clamped to 0-100. Every finding's detail panel shows which applied.</Body1>
+              <Body1 block className={styles.p} style={{ marginTop: tokens.spacingVerticalM }}>Add the contributions below, round to one decimal and limit the result to 0 through 100. The score helps order work. It is not a probability. In Vulnerabilities, check the breakdown and priority reason for the selected finding.</Body1>
               {RISK_FACTORS.map(([name, pts]) => <div key={name} className={styles.factor}><span>{name}</span><span className={styles.pts}>{pts}</span></div>)}
             </Card>
           )}

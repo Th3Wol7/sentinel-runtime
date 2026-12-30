@@ -2,6 +2,20 @@
 
 For production controls, use the [protected pilot guide](production.md). The examples below describe development defaults.
 
+## Find the last successful step
+
+A running agent can have no captures. A capture can have no analysis. An analysis can contain an inventory with no findings. Check one step at a time so you fix the right component.
+
+| Symptom | Check first | Why |
+| --- | --- | --- |
+| Agent is online but there is no workload | [Publisher and capture directory](#collect-snapshots-from-the-target) | A heartbeat reports the relay’s state. The target writes the evidence. |
+| Two samples look identical | [Capture time and instance ID](#track-changes) | The relay skips unchanged files and the store deduplicates identical bytes. |
+| Analysis stays queued | [Worker status](#run-offline-analysis-workers) | The API accepts jobs separately from worker execution. |
+| A package has no advisory result | [Package identity and feed](#check-runtime-packages) | A synchronized feed covers particular versions and ecosystems. |
+| A reviewer needs an SBOM | [Verify and publish](#verify-a-cloud-resource-or-publish-an-sbom) | A complete bundle allows replay before external disclosure. |
+
+Use an enrolled [agent](../backend/control-plane/README.md#enroll-an-agent) for fleet steps. Run collector and build commands from the checkout root. Replace the example paths with directories owned by the target or readable by the relay as appropriate.
+
 ## Collect snapshots from the target
 
 Create a private directory per workload. Give the target write access and the enrolled agent read access. Keep the directory outside the application tree. Apply disk quotas and a retention schedule. Each sample adds a file and uploading it leaves the original in place.
@@ -36,7 +50,7 @@ The JVM collector maps loaded classes to readable JAR files via their code sourc
 
 ## Track changes
 
-Run `sentinel-fleet run --workload-dir /srv/captures --interval 30` after enrollment. Use TLS across hosts. In **Agent Fleet**, open a host and select **Load workload timeline**. The viewer API at `GET /v1/agents/<id>/timeline` orders the latest 100 retained uploads by capture time, skipping invalid or unzoned timestamps. Match each digest and capture ID to the downloaded artifact.
+Run `sentinel-fleet run --workload-dir /srv/captures --interval 30` after enrollment. Use TLS across hosts. In **Agent Fleet**, open a host and select **Load workload timeline**. The timeline API (viewer in development, admin in production) at `GET /v1/agents/<id>/timeline` orders the latest 100 retained uploads by capture time, skipping invalid or unzoned timestamps. Match each digest and capture ID to the downloaded artifact.
 
 The first sample lists resident names. Later samples compare Python top-level modules or Node and Java package names within the same process instance and container. A missing name means it disappeared from the sampled set. It does not prove memory was freed. Short-lived loads between samples can be missed. Changes in instance or container IDs within a workload group may reflect different replicas. They cannot establish an exact restart time.
 
@@ -52,7 +66,12 @@ To opt into upgrade staging, add `--releases /srv/approved` to the fleet command
 
 ## Run offline analysis workers
 
-Use the existing synchronous analysis endpoint for immediate results. For queued work, submit an empty POST to `/v1/agents/<id>/captures/<capture>/jobs` with viewer credentials. Poll `GET /v1/jobs/<job>` with the same identity. On completion, retrieve `/v1/reports/<report_id>`. Failed jobs require a new submission. Without a worker the job stays queued. After 300 seconds another worker can reclaim an unfinished job. Only the current claim can commit the private report and completion status.
+Use `POST /v1/analyze` when you have a capture file and want the result in the response. To analyze a capture already on the server, start a worker as described below and follow these steps.
+
+1. Send an empty `POST /v1/agents/<id>/captures/<capture>/jobs` as a viewer in development or an admin in production. HTTP 202 returns a job `id`. It means the server accepted the job.
+2. Poll `GET /v1/jobs/<job>` as the same user. When the job completes, use its `report_id` to fetch `GET /v1/reports/<report_id>`.
+3. If the job stays queued, check `GET /v1/queue` as an admin and confirm a worker uses the same database. If a worker stops during analysis, another worker can reclaim the job after its 300-second lease expires. Only the current worker can save the result.
+4. For a failed job, fix the cause and send `POST /v1/jobs/<job>/retry` as the owner with the same permissions as step 1. HTTP 202 means you can poll the same ID again. HTTP 409 means no job for that owner qualifies for retry.
 
 On one machine, run `sentinel-worker --db PATH` against the control plane's SQLite file. Use `--once` for one claim attempt. Use SQLite's backup API for live backups because writes can reside in the WAL. Keep the file on local storage.
 

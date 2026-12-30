@@ -1,41 +1,31 @@
-# runtimes: multi-runtime dependency discovery
+# Identify dependencies in non-Python artifacts
 
-Recovers third-party dependencies from non-Python runtimes, each from its most
-authoritative source. Stdlib only.
+**What does this file reveal about the software a workload could use?** The `sentinel-runtimes` command reads existing artifacts. To see what loaded during a test, choose the appropriate [target collector](../../docs/operations.md#collect-snapshots-from-the-target).
 
-| Runtime | Source | Notes |
-|---------|--------|-------|
-| **Go** | `.go.buildinfo` embedded in the binary | the real set, Go links statically |
-| **Java** | classpath (process cmdline) + mapped `.jar` files | version parsed from the JAR name |
-| **.NET** | `*.deps.json` | the runtime's own dependency manifest |
-| **Node** | `package-lock.json` (v1/v2/v3) | full installed module tree |
+| Input | What Sentinel reads | What remains unknown |
+| --- | --- | --- |
+| Go executable | Embedded build information and module versions | Which functions ran |
+| JVM command line and mapped paths | Classpath entries and JAR paths, with versions inferred from filenames | Whether a class from each JAR loaded and its full Maven group |
+| .NET `.deps.json` | Declared libraries and versions | Which assemblies entered the process |
+| npm `package-lock.json` | The dependency tree recorded by the lockfile | Whether a package was installed, imported or called |
 
-## Use
+## Extract a component list
 
-```bash
-sentinel-runtimes go   ./app-binary
-sentinel-runtimes java --cmdline /proc/1234/cmdline --maps maps.txt
-sentinel-runtimes dotnet ./App.deps.json
-sentinel-runtimes node  ./package-lock.json
-#   ... --format json | --format agent
+Install the [analysis tools](../../docs/user-guide.md#install-the-analysis-tools). Choose one command and replace the example path. Put the global `--format` option **before** the runtime name.
+
+```sh
+sentinel-runtimes --format json go ./app-binary
+sentinel-runtimes --format json java --cmdline /proc/1234/cmdline --maps jar-paths.txt
+sentinel-runtimes --format json dotnet ./App.deps.json
+sentinel-runtimes --format json node frontend/package-lock.json > components.json
 ```
 
-The Python [`agent`](../agent) covers CPython and the Rust
-[`memory-parser`](../memory-parser) covers native shared objects; this fills in
-the JVM, Go, .NET, and Node ecosystems.
+For Java, use the target PID and a file containing one mapped path per line. The parser accepts spaces or NUL separators in the command line. A classpath may include unused libraries.
 
-## Tests
+## Decide what to check next
 
-```bash
-pytest -q   # 6: Go buildinfo (text + carved from binary), Java classpath + JAR
-            # version parsing, .NET deps.json, Node lockfile v1 and v3
-```
+Inspect the component names, ecosystems and versions in `components.json`. Pass that file to [vulnerability correlation](../vulnintel/README.md) only after checking the identities. A bare JAR filename can omit the group needed to distinguish two artifacts.
 
-## Known limits
+For Node.js use `sentinel run --node` for CommonJS or `--esm` for ES modules and CommonJS. For Java use the [JVM collector](../../docs/operations.md). Those observations answer a different question from the lockfile or classpath.
 
-- Reports the dependency *inventory* per ecosystem. Cross-ecosystem CVE
-  correlation (Go vuln DB, Maven/OSS Index, NuGet, npm advisories) is a
-  Vulnerability-Intelligence extension, the current feed is PyPI-only.
-- Java/Node recover what's installed/on the classpath; narrowing to what's
-  actually *loaded* at runtime (as the CPython agent does) needs per-runtime
-  instrumentation (JVMTI, `require` cache), future work.
+Run `python -m pytest -q backend/runtimes` to check the parsers.

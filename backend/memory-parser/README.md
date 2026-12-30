@@ -1,19 +1,21 @@
-# memory-parser (Rust)
+# Inspect native libraries in a process or saved dump
 
-Reads what a process actually loaded, and what has been tampered with, from a
-live process or a saved capture, without injecting into the target. It recovers
-the runtime dependency set and runs memory forensics: anomaly detection, IOC and
-signature scanning, module integrity checks, and inline-hook detection.
+**Which files did this process map, and which observations need a closer look?** Start with the mapping list. Add memory scanning only if you need byte-level evidence. A mapping alone cannot establish a package version, a function call or compromise.
 
 ## Build and test
 
-```bash
-cargo test                  # 58 tests, no /proc or external tools needed
-cargo test --features yara  # 60 tests, adds the yara-x engine
-cargo build --release
+From `backend/memory-parser`, run the following commands with a Rust toolchain. The optional YARA build enables rule files. Put `target/release` on PATH for the examples below.
+
+```sh
+cargo test --locked
+cargo build --release --locked
 ```
 
+For YARA support run `cargo test --locked --features yara` and `cargo build --release --locked --features yara`. Use the feature-enabled binary for `--yara-rules`.
+
 ## Sources
+
+Use a PID only for a process you are authorized to inspect. With no target, the Linux parser reads its own mappings. Use a saved file when another reviewer needs to repeat the same observation.
 
 ```bash
 sentinel-memory-parser                   # this process (/proc/self/maps)
@@ -24,9 +26,7 @@ sentinel-memory-parser --dump proc.dmp   # a Windows minidump
 sentinel-memory-parser 1234 --format json
 ```
 
-Core dumps are read via their `NT_FILE` note (the kernel's record of file-backed
-mappings), so a crashed process yields the same recovery as a live one, on any
-Linux host. Minidumps are pure byte parsing, readable on any OS.
+The ELF reader uses `NT_FILE` notes when available. Missing notes or pages limit recovery. A saved minidump can be parsed on another operating system. Treat dump contents as private.
 
 ## What it recovers
 
@@ -37,12 +37,12 @@ Linux host. Minidumps are pure byte parsing, readable on any OS.
 ## Memory forensics
 
 `--format json` also reports `anomalies`, `signature_hits`, and `iocs`. Anomaly
-detection flags memory regions that should not exist in a healthy process, from
+detection highlights regions that merit inspection in
 `/proc` maps, ELF cores, and minidumps:
 
-- `unbacked_exec`: executable memory with no file behind it (injection, hollowing).
+- `unbacked_exec`: executable memory with no file behind it.
 - `rwx`: writable and executable memory.
-- `floating_header`: a PE/ELF header mapped with no backing file (reflective load).
+- `floating_header`: a PE/ELF header mapped with no backing file.
 - `suspicious_backing`: code mapped from a deleted, temp, or memfd path.
 
 A JIT allowlist (Node, .NET, the JVM, Mono, PyPy, Chromium) lowers the confidence
@@ -118,34 +118,22 @@ another user's or an elevated process). Recovered DLLs appear under
 
 ## Pipeline with the agent
 
-`--format agent` emits a JSON array of loaded top-level import names, which
-[`../agent`](../agent) consumes:
+`--format agent` writes a JSON array of import names inferred from paths. To check versions, use a target inventory from the same workload.
 
-```bash
-sentinel-memory-parser 1234 --format agent > target.json
-cd ../agent && python -m sentinel_agent.cli scan --snapshot target.json
+```sh
+sentinel-memory-parser --maps dump.txt --format agent > modules.json
+sentinel-orchestrate --snapshot modules.json --inventory versions.json --json
 ```
+
+The [agent scan command](../agent/README.md) needs a complete workload snapshot. A module list lacks the required identity and inventory. To recover Python imports with no mapped file, use [pycore](../pycore/README.md).
 
 ## Scope and limits
 
-- Live acquisition is `/proc` on Linux and `MiniDumpWriteDump` on Windows. macOS
-  live capture is not built; pass a saved maps file or a core/minidump instead.
-- Inline-hook detection is relocation-aware for ELF (any class and byte order)
-  and PE. A section packed or compressed at rest, or a different build of the
-  module, is not reported, because it differs wholesale rather than as a
-  localized patch.
-- `--dump` reads the whole minidump into memory; fine for normal dumps.
-- Recovering modules from in-memory interpreter structures (walking CPython's
-  module table, for example) is not built.
-- Process captures are the scope here. Full-system rootkit and hidden-process
-  analysis is Volatility's domain; the orchestrator wraps it.
+- Live acquisition uses Linux process maps or Windows minidumps. On macOS use a supported saved file.
+- Minidumps are read into memory. Limit input sizes and isolate untrusted artifacts.
+- A file path can point to a different build after an update. Compare the captured process with a trusted copy of the same build before attributing a byte difference to tampering.
+- Treat executable anonymous regions and signature matches as leads. Runtime code generation, legitimate patching and missing pages can change the result.
 
 ## Tested
 
-`cargo test` runs 58 unit tests: maps, recovery, core `NT_FILE` round-trip across
-ELF class and endianness, `PT_LOAD` carving, anomaly detection, IOC and signature
-scanning, SHA-256 vectors, integrity, ELF and PE inline-hook ground truth,
-minidump memory streams, and malformed/overflow safety. `cargo test --features
-yara` adds 2 for the yara-x engine. CI also generates a real Linux core with
-`gcore` (confirms `libc` recovery) and captures a real minidump on Windows
-(confirms `ntdll.dll`).
+The [CI workflow](../../.github/workflows/ci.yml) checks default and YARA builds, Linux core recovery and a native Windows self-capture. For throughput and memory measurements, see [the benchmark conditions](../../docs/benchmarks.md).

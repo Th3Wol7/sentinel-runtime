@@ -1,5 +1,7 @@
 # Replay a Sentinel investigation
 
+**Can another engineer reproduce a finding from the same bytes?** This exercise creates an isolated test case with a known answer. It lets you check collection, version matching, scoring, graph construction and export before trusting results from an unfamiliar service.
+
 Use Python 3.12 in a fresh virtual environment from the repository root.
 
 ~~~sh
@@ -8,7 +10,25 @@ python sentinel-validation/evaluate.py --output validation-run
 python -m sentinel_control.replay validation-run/workload.json --verify validation-run/investigation.json
 ~~~
 
-The output directory must be new. The first command after installation starts a separate Python workload. It imports an inert test module with synthetic distribution metadata and calls its harmless load function. No vulnerable implementation runs. The expected result includes one observed call to yaml.load, a scored advisory, an evidence ID and one supported REACHES edge. A new run has a different PID and acquisition time. Replaying the same bytes should give the same digest.
+The output directory must be new. The first command after installation starts a separate Python workload. It imports an inert test module with synthetic distribution metadata and calls its harmless load function. No vulnerable implementation runs. The expected result includes one observed call to yaml.load, a scored advisory, an evidence ID and a `CALLED` edge in the runtime graph. A new run has a different PID and acquisition time. Replaying the same bytes should give the same digest.
+
+## Check the answer
+
+1. Open `validation-run/investigation.json`. Find `CVE-2020-14343` in `findings`. The sample reports `pyyaml` version `5.3`, `yaml.load` in `observed_calls` and **Fix before deployment** with a score of **100**. These values describe the synthetic exercise.
+2. Match the finding’s `component_ref` to `inventory[].ref`. This step connects the advisory to the exact component. The inventory also contains observations without findings.
+3. In `graph.edges`, find `CALLED`. Follow its `evidence_source` inside this report. The edge records a call. Whether untrusted input reached that call is a separate question.
+4. Check for `Replay matched`. Keep the original files together. If verification fails, compare the capture, rules, build inputs and tool versions before collecting anything new. A new run cannot replace missing evidence from an earlier one.
+
+You can also use the standard bundle workflow with the same capture and sample rules.
+
+```sh
+sentinel analyze --out example-run validation-run/workload.json
+sentinel verify example-run
+```
+
+Open `example-run/report.json` in the dashboard. Keep `capture.json` for replay and `runtime.cdx.json` for SBOM consumers. The example output directory must be new.
+
+## Test the packaged service
 
 For a packaged end-to-end check on Linux or a Docker host, run these commands in a POSIX shell.
 

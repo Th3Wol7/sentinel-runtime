@@ -1,6 +1,6 @@
 # Sentinel Runtime
 
-**Which dependencies did this request actually use?**
+**Which dependencies did this request actually use, and which vulnerabilities deserve attention first?**
 
 A static software bill of materials (SBOM) lists the components a scanner found in a build or manifest. Sentinel Runtime adds a record of what a Python script loaded, which modules it imported dynamically and which advisory-listed functions it called. It also captures loaded Node.js CommonJS packages and JARs backing loaded Java classes.
 
@@ -9,6 +9,19 @@ In the [web benchmark](docs/benchmarks.md#web-workloads), Syft and Sentinel agre
 Keep your static SBOM for release coverage. Use Sentinel alongside it when you need to decide what to patch first, investigate a deployment difference or show a reviewer what a test exercised.
 
 [Launch Sentinel](#inspect-this-computer) · [Trace a workload](#capture-your-first-run) · [Benchmarks](#benchmark-results) · [Architecture](docs/architecture.md) · [API](docs/api-reference.md) · [Security](SECURITY.md)
+
+## Start with the decision you need to make
+
+| Question | Start here | What you get |
+| --- | --- | --- |
+| Does a Windows app need an update? | **This computer → Installed apps → Scan all** | A version check across registrations. Filter **Running** for apps with a matching process. |
+| Which apps contacted public addresses? | **This computer → Running apps → Scan this computer** | Five minutes of TCP observations, peer list matches and version checks. |
+| Did a specific request call a vulnerable function? | [Trace the application](#capture-your-first-run) | Imports, recorded calls and package ownership for the run you exercised. |
+| Can I trust the evidence in a report? | [Replay a known example](sentinel-validation/README.md) | A repeatable check of capture, report and SBOM, including an example with a finding. |
+| How do I collect from another host? | [Monitor cooperating workloads](docs/user-guide.md#monitor-cooperating-workloads) | An enrolled agent relays snapshots that the target publishes. |
+| How do I automate this? | [API](docs/api-reference.md) or [plugin tools](plugin/README.md) | Authenticated analysis and exports, with separate permission for local inspection. |
+
+**Choose the observation that can answer the question.** Windows can record an installation even when the app is closed. A process can map a library without calling the function named in an advisory. To check that call, trace the relevant workload and look for the exact symbol in `observed_calls`.
 
 ## Inspect this computer
 
@@ -48,7 +61,7 @@ uv pip install --python .workload/bin/python -r sentinel-validation/web_requirem
 
 On Windows, replace `.tools/bin/python`, `.workload/bin/python` and `.tools/bin/sentinel` with `.tools\Scripts\python.exe`, `.workload\Scripts\python.exe` and `.tools\Scripts\sentinel.exe`.
 
-Look for these lines in the output.
+Look for `Replay matched` and lines like these. The sample pins dependencies. If you change the environment, compare the package names and states before comparing counts.
 
 ```text
 16 distributions | 0 advisory matches | sample rules
@@ -74,7 +87,7 @@ Choose a trusted script that exercises a real application path and exits. Sentin
 .tools/bin/sentinel verify release-run
 ```
 
-Open **Runtime Graph** to explore a capture, including components without CVEs. Select a relationship to inspect the evidence behind it. In **Vulnerabilities**, use **Trace score to evidence** to follow a finding back to the same graph. For recurring snapshots, [configure a cooperating workload](docs/user-guide.md#monitor-cooperating-workloads).
+In the dashboard, choose **Open report** and select `release-run/report.json`. Open **Runtime Graph** to explore the capture, including components without CVEs. Select a relationship to inspect the evidence behind it. In **Vulnerabilities**, use **Trace score to evidence** to follow a finding back to the same graph. For recurring snapshots, [configure a cooperating workload](docs/user-guide.md#monitor-cooperating-workloads).
 
 Use CycloneDX or SPDX 2.3 JSON with PyPI package URLs for `--build`. Omit the option if you have no build SBOM. To check a saved capture against OSV, run the following command. It sends PyPI package names and versions to OSV, sends matching CVE IDs to FIRST for EPSS and checks the CISA KEV catalog. Replay uses the saved matches.
 
@@ -116,7 +129,7 @@ Use `sentinel run --ruby` or `sentinel run --php` for cooperative RubyGems or Co
 
 ## Compare deployments and monitor services
 
-Save one report per release under the same account. In Reports, select the previous deployment as a baseline. Follow a newly loaded dependency back to its capture in Agent Fleet. Compare runs with similar traffic since an unvisited path can leave a dependency absent from one sample.
+Save one report per release under the same account. Select the new run in **My analyses**, then choose the previous run under **Reports → Compare current inventory with**. For automation, use `GET /v1/reports/{before}/compare/{after}` with the previous release ID first and the new ID second. Follow a newly loaded dependency back to its capture in Agent Fleet. Compare runs with similar traffic since an unvisited path can leave a dependency absent from one sample.
 
 The [operations guide](docs/operations.md) covers periodic Python and CommonJS snapshots, JVM instrumentation, case history, fleet policy, PostgreSQL workers and verified Neo4j publication.
 
@@ -163,7 +176,7 @@ npm --prefix frontend run build
 .tools/bin/sentinel-up
 ```
 
-In [the local dashboard](http://127.0.0.1:8787), choose **Open report** and load `flask-run/report.json`. Expand a **Runtime SBOM** row for ownership and call evidence. For per-user history, sign in on **Fleet** and submit `capture.json` with the same build and advisory settings. Use **Reports** to switch between saved runs and export inventories as CSV, JSON or CycloneDX.
+In [the local dashboard](http://127.0.0.1:8787), choose **Open report** and load `flask-run/report.json`. Expand a **Runtime SBOM** row for ownership and call evidence. For per-user history, sign in on **Fleet** and submit `capture.json` with the same build and advisory settings. Switch saved runs with **My analyses** in the top bar. Open **Reports** for CSV and JSON downloads. Select a saved report with inventory to enable **CycloneDX 1.6 (JSON)**.
 
 `sentinel-up` generates local credentials on first launch and reuses them. Keep `sentinel-data/`, captures and report bundles out of source control.
 

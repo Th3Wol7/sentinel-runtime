@@ -1,37 +1,32 @@
-# reporting: reports & exports
+# Choose a report that preserves the evidence you need
 
-Turns orchestrator findings (and, for incidents, timeline events) into reports
-and exports. Stdlib only, including a built-in PDF writer, so **PDF export needs
-no dependency**.
+**Will a reviewer see components without vulnerabilities?** That depends on the input. A full analysis includes inventory. An older findings array only lists matches. Changing the export format cannot restore missing inventory.
 
-## Use
+## Export the validation report
 
-```bash
-sentinel-orchestrate --snapshot workload.json --source ./app --json > findings.json
+Install the [analysis tools](../../docs/user-guide.md#install-the-analysis-tools) and [generate the example](../../sentinel-validation/README.md). Run these commands from the repository root.
 
-sentinel-report -i findings.json --type executive --format md
-sentinel-report -i findings.json --type technical --format pdf -o report.pdf
-sentinel-report -i findings.json --format csv -o findings.csv
-sentinel-report -i findings.json --type incident --timeline events.json --format html -o incident.html
+```sh
+sentinel-report -i validation-run/investigation.json --format csv -o inventory.csv
+sentinel-report -i validation-run/investigation.json --type technical --format html -o technical.html
+sentinel-report -i validation-run/investigation.json --type executive --format pdf -o executive.pdf
 ```
 
-| | |
-|---|---|
-| **Report types** | `executive` (summary + top exposures + narrative), `technical` (full findings), `incident` (timeline + findings) |
-| **Formats** | `md`, `html`, `pdf`, `csv` |
+Open `inventory.csv`. The header begins with `component,version,kind,state,correlation,advisories`. A component can have several advisory IDs or none. Look at correlation before interpreting a blank field.
 
-JSON export is the orchestrator's `--json`; graph export is
-[`graph-engine`](../graph-engine); the control-plane HTTP API is the programmatic
-access path. This component adds the human-facing report formats.
+## Pick the audience and format
 
-## Tests
+| Reader | Option | What to look for |
+| --- | --- | --- |
+| Release owner | `--type executive` | Summary and highest priorities |
+| Engineer | `--type technical` | Finding details and affected versions |
+| Investigator | `--type incident --timeline events.json` | Timeline alongside findings. Supply the event array from [timeline](../timeline/README.md). |
+| Spreadsheet user | `--format csv` | Component rows for an analysis with inventory, finding rows for a findings array |
 
-```bash
-pytest -q   # 5: executive counts, CSV round-trip, markdown content, a structurally
-            # valid + searchable PDF (xref offsets verified), incident timeline
-```
+Use `md` for reviewable text, `html` for a browser or `pdf` for a text-only document. For PDF, supply an output path. The [dashboard technical CSV](../../docs/user-guide.md#report-compatibility) has a different layout with one row per advisory and rows for unmatched components.
 
-## Known limits
+## Preserve the original
 
-- The PDF writer is text-only (Helvetica, uncompressed), correct and portable,
-  but no charts or styling. For richer PDFs, render the HTML and print it.
+Keep the full JSON and the original capture. CSV and PDF omit information needed for replay. For a standards-based SBOM, use the [validated CycloneDX export](../../sentinel-validation/README.md#runtime-inventory).
+
+Run `python -m pytest -q backend/reporting` to check output formats.

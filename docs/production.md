@@ -2,6 +2,17 @@
 
 Use one deployment per trust domain. Keep a static SBOM and the existing vulnerability scanner. Use runtime priority for analyst review. The local demo, default Helm chart and ordinary worker example remain development configurations. They do not apply the controls below.
 
+## Decide whether the pilot can accept traffic
+
+| Check | Passing evidence | If it fails |
+| --- | --- | --- |
+| Feed | `/readyz` succeeds in production and a known target version has the expected coverage | Verify the database, feed age and inputs to the last synchronization. |
+| Identity | An enrolled collector uploads its own workload and an unrelated account cannot retrieve a private report | Review role mapping, receipt verification and account scope. |
+| Processing | A queued capture produces a retrievable report and a worker heartbeat is recent | Check the shared database, worker logs and failed job state. |
+| Recovery | An isolated restore can retrieve an old report and its pinned feed | Keep the original store and fix the backup procedure before relying on retention. |
+
+Use test accounts, synthetic captures and a disposable database for the first rehearsal. Keep the deployment’s key material separate from database backups. A successful health probe alone cannot establish these properties.
+
 ## Synchronize vulnerability intelligence first
 
 Run `sentinel-sync` in the control environment with a persistent SQLite file or the PostgreSQL connection used by the API. Submit only inventories approved for disclosure. The synchronizer supports PyPI, npm and identified Maven artifacts. The synchronizer sends normalized package names and versions to OSV, queries FIRST for CVE scores and reads CISA KEV. It never submits the raw capture. Keep private names out of the approved set.

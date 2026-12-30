@@ -1,50 +1,40 @@
-# vulnintel: multi-ecosystem vulnerability intelligence
+# Match a component to an advisory
 
-Correlates dependencies **across ecosystems** with CVEs (OSV.dev) and enriches
-them with **live EPSS** (FIRST) and the **CISA KEV** catalog. Stdlib only.
+**Does a known advisory cover this package version?** The standalone matcher needs a package name, version and ecosystem. It does not inspect a running process. A match is a reason to check the version and runtime evidence.
 
-One API covers them all, the dependencies the [`runtimes`](../runtimes)
-component recovers (Go, Java→Maven, .NET→NuGet, Node→npm) plus Python (PyPI).
+## Try the offline boundary
 
-## Use
+Install the [analysis tools](../../docs/user-guide.md#install-the-analysis-tools). Save this synthetic component list as `example-components.json`.
 
-```bash
-sentinel-runtimes node ./package-lock.json --format json > comps.json
-sentinel-vulnintel -i comps.json --online --epss --kev --json
-# or offline:  sentinel-vulnintel -i comps.json --feed feed.json
+```json
+[{"name":"demo","version":"1.0","ecosystem":"PyPI"}]
 ```
 
-`-i` is a JSON list of `{name, version, ecosystem}`. Output: one row per CVE with
-`severity`, live `epss`, and a `kev` flag, sorted KEV-and-EPSS first.
+Save the following rule as `example-feed.json`. This is the standalone matcher’s format.
 
-| Source | What |
-|--------|------|
-| OSV.dev | CVE correlation for every ecosystem (`osv.query` / `match_offline`) |
-| FIRST EPSS | probability of exploitation in the next 30 days (`epss.fetch`) |
-| CISA KEV | CVEs confirmed exploited in the wild (`kev.fetch`) |
-| OSV references | vendor/security advisory links and public-PoC detection (`advisories`) |
-
-Each row also carries `advisories` (advisory URLs), `advisory_sources` (those
-links labelled by feed, Red Hat, Debian, Ubuntu, SUSE, Oracle, Gentoo, Arch,
-NVD, MITRE, GitHub, CISA, CERT/CC, Snyk, recovered by host even when OSV leaves
-the reference untyped), `poc` (a public exploit was found), and `maturity`
-(`active` = KEV, `poc` = public exploit, `theoretical`), and rows are ranked by
-maturity then EPSS.
-
-These feed the agent's runtime risk score (EPSS, KEV).
-
-## Tests
-
-```bash
-pytest -q   # 7: offline match per ecosystem, OSV/EPSS/KEV parsing, enrichment,
-            # and live OSV/EPSS/KEV fetches against mock servers
+```json
+{"PyPI":{"demo":[{"id":"EXAMPLE-1","fixed":"2.0","severity":"HIGH"}]}}
 ```
 
-## Known limits
+```sh
+sentinel-vulnintel -i example-components.json --feed example-feed.json --json
+```
 
-- Version comparison is numeric-dotted (handles PyPI/Go/npm/NuGet); per-ecosystem
-  ordering (full semver, Maven) is future work.
-- Java→Maven needs the full `group:artifact` coordinate; a JAR filename only
-  gives the artifact, so Maven correlation is best-effort.
-- OSV severity is a CVSS vector; we take `database_specific.severity` when
-  present, else a conservative default.
+Version `1.0` yields `EXAMPLE-1`. Change the component to `2.0` and repeat. The result is empty because the fixed boundary is exclusive. A rule without `fixed` matches every version of that name in the ecosystem. The comparator handles numeric segments and simple prereleases. Consult the publisher for distribution backports and complex release ordering.
+
+## Check a real list online
+
+Review the [component list](../runtimes/README.md) before sending it. The CLI reads a filename. Put `--format` before the runtime subcommand.
+
+```sh
+sentinel-runtimes --format json node frontend/package-lock.json > components.json
+sentinel-vulnintel -i components.json --online --epss --kev --json > matches.json
+```
+
+- `--online` sends names, ecosystems and versions to OSV. For Maven use the full `group:artifact` coordinate. OSV identifiers can differ from CVE IDs.
+- `--epss` queries FIRST for exploitation probabilities. `--kev` downloads the CISA Known Exploited Vulnerabilities catalog. Both require network access.
+- The CLI ranks known exploitation first, then public proof-of-concept references, then other matches. Within each group it sorts by EPSS. Missing enrichment can appear as zero or false. Check which options ran before interpreting those values.
+
+Use either `--feed` or `--online`. Without a source, the standalone matcher has no rules to apply. For synchronized intelligence with replay, use [the control plane workflow](../../docs/production.md#synchronize-vulnerability-intelligence-first).
+
+Run `python -m pytest -q backend/vulnintel` to check correlation and enrichment.

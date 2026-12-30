@@ -1,40 +1,30 @@
-# graph-engine: Runtime Attack Graph
+# Read a graph without overstating the evidence
 
-Turns orchestrator findings into an attack graph and exports it for Neo4j
-(Cypher) or the dashboard (JSON). No database required to *build* the graph;
-the Cypher imports into Neo4j when you want the interactive view.
+**Why does a package connect to a vulnerability or function?** First identify which graph you opened. Sentinel produces two views with different inputs.
 
-## Model
+| View | Input | What the view preserves |
+| --- | --- | --- |
+| Dashboard **Runtime Graph** | A full analysis | Components with and without findings, capture identity, observed and inferred relationships, evidence pointers |
+| `sentinel-graph` | An array of orchestrator findings | A focused view of the application, affected packages, CVEs and functions. Components absent from the array cannot appear. |
 
-```
-(Application) -DEPENDS_ON-> (Package) -HAS_VULNERABILITY-> (CVE) -IN_FUNCTION-> (Function)
-(Application) -REACHES {risk}-> (Function)      # only when the vuln is reachable
-```
+## Follow a relationship
 
-The **REACHES** edge is the exploit path: it exists only for a vulnerable
-function the app can actually reach (reachability/runtime verdict from the
-orchestrator). With `context=`, optional `Process` / `Port` / `CloudInstance`
-nodes extend the chain toward the attack surface, added only when that host
-data is supplied, never faked.
+In the [validation report](../../sentinel-validation/README.md), find the `CALLED` edge for `yaml.load`. Check `observed`, follow `evidence_source` in the original report and compare `artifact` with the capture digest. A call proves the named function ran during collection. The arguments and whether an attacker controlled them remain separate questions.
 
-## Use
+The findings graph uses `DEPENDS_ON`, `HAS_VULNERABILITY` and `IN_FUNCTION` to connect the application to a listed function. It adds `REACHES` only when a positive reachability result has a path ending at that function or its observed execution. Check `observed` to distinguish a traced call from a source-code inference. The confidence number describes the evidence method. It cannot predict exploitation.
 
-```bash
-sentinel-orchestrate --snapshot workload.json --source ./app --json | sentinel-graph --format cypher | cypher-shell
-sentinel-graph --input findings.json --format json       # for the dashboard
-```
+## Export a findings graph
 
-## Tests
+Run these commands from the repository root after [installing the CLIs](../../docs/user-guide.md#install-the-analysis-tools) and generating the validation capture.
 
-```bash
-pytest -q   # 4 tests: node/edge model, reachable-only exploit edge, context nodes, Cypher export
+```sh
+sentinel-orchestrate --snapshot validation-run/workload.json --json > findings.json
+sentinel-graph --input findings.json --format json > findings-graph.json
+sentinel-graph --input findings.json --format cypher > findings.cypher
 ```
 
-## Known limits
+The JSON contains `nodes` and `edges`. Inspect the generated Cypher before importing it into a graph database. It uses `MERGE` statements, which can change an existing graph. No database is required to generate either file.
 
-- Builds the data-grounded part of the spec chain (app → package → CVE →
-  function → exploit path). Loaded-module, process, port and cloud-instance
-  nodes need host/runtime context passed in `context=`; wiring that from a live
-  host is future work.
-- Emits portable Cypher `MERGE` statements rather than using a Neo4j driver, so
-  there's no DB dependency. Point the output at `cypher-shell` or the HTTP API.
+The Python [builder](sentinel_graph/build.py) can also consume supplied host and timeline context. A package match alone cannot establish a listener, connection or cloud identity. For publication from a verified bundle, follow [Publish a verified graph](../../docs/operations.md#publish-a-verified-graph).
+
+Run `python -m pytest -q backend/graph-engine` to check construction and exports.

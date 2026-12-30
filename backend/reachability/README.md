@@ -1,73 +1,37 @@
-# reachability: Function Reachability Engine (Python)
+# Check a Python call path
 
-Turns *"library X is vulnerable"* into *"is the vulnerable **function** actually
-reachable from your code?"*, the question that kills the false positive where a
-package is loaded but its vulnerable function is never called.
+**Can the supplied source lead to a particular function?** `sentinel-reach` parses Python source, builds a graph of calls and searches it from the selected entry points. It reads the files without running the application.
 
-Builds a static call graph from Python source (stdlib `ast`), then BFS from
-entrypoints to a target symbol.
+## Try two targets
 
-## Use
+After [installing the tools](../../docs/user-guide.md#install-the-analysis-tools), create a directory named `example-app`. Save these two lines in `example-app/main.py` as a source fixture. You only need to analyze the file.
 
-```bash
-pip install -e ".[dev]"
-
-sentinel-reach ./app --target yaml.load --target pickle.loads
-sentinel-reach ./app                        # list every reachable library call
-sentinel-reach ./app --entry app.main.run   # restrict roots to one entrypoint
-sentinel-reach ./app --target yaml.load --json
+```python
+import yaml
+yaml.load("example")
 ```
 
-Point it at your app. If the vulnerable function is only reached *through* a
-third-party library, add that library's source too (e.g. your venv's
-`site-packages`).
+Run the command from the parent directory.
 
-Output per target: `reachable` (bool) and `via`, the call path from an
-entrypoint to the symbol, as evidence.
-
-## Where it fits
-
-The runtime pipeline is: **loaded?** (agent / memory-parser) → **called /
-reachable?** (this) → **internet-facing? privileged? current process?** (host
-context) → **runtime risk score**. This engine owns the hard code-reachability
-gates. A loaded, vulnerable, *reachable* function is a real exposure; a loaded
-but unreachable one is noise, feed `reachable` into the agent's `risk_score`
-as the orchestrator lands.
-
-## Tests
-
-```bash
-pytest -q   # 8 tests: static reachability (5), escape analysis, runtime tracer (2)
+```sh
+sentinel-reach example-app --target yaml.load --target pickle.loads --json
 ```
 
-## Dynamic dispatch
+| Target | Result | Explanation |
+| --- | --- | --- |
+| `yaml.load` | `reachable: true` | The `via` path goes from `main:<module>` to `yaml.load`. The source contains that call. |
+| `pickle.loads` | `reachable: false` | The search found no path to this symbol in the supplied source. |
 
-Fully resolving dynamic dispatch is undecidable, so this is best-effort:
+## Narrow the question
 
-- **Escape analysis (handled):** a function whose name is used *as a value*
-  (callbacks, registries, decorators, argparse `set_defaults(func=handler)`) is
-  treated as reachable, because taking its reference is real evidence it can be
-  invoked. This fixes the common `args.func()` indirection.
-- **Still unresolved:** `getattr(obj, name)()`, instance-method calls bound at
-  runtime (`self.x()` where `x` varies), `import *`, and name reassignment. A
-  target reachable only through these reads as *not reachable*.
-- **The complete fix is runtime evidence, now implemented** (`sentinel-trace`).
-  It *observes* which functions executed via `sys.setprofile` (Python **and** C
-  calls), so a `getattr`-dispatched `yaml.load` that static analysis misses is
-  caught. The orchestrator treats an observed-executed function as definitively
-  reachable, overriding the static verdict.
+By default, the search starts at each module’s top level. Use `--entry` with a qualified name to test a specific root. Omit `--target` to list library calls. Include relevant dependency source if the call crosses into another package.
 
-  ```bash
-  sentinel-trace ./app.py --target yaml.load      # EXECUTED: yaml.load
-  sentinel-trace ./app.py --json > executed.json  # feed the orchestrator
-  ```
+A callback passed as a value can become reachable even if this run never invokes it. Dynamic attribute lookup, rebinding, wildcard imports and runtime method selection can hide real paths. A static miss cannot clear an advisory.
 
-Treat `not reachable` as "no static path found," not proof of safety.
+## Check what actually ran
 
-## Known limits (shortcuts)
+[Trace a representative run](../../README.md#check-your-python-application) and inspect `observed_calls`. An import, a package-level execution flag and an exact function call answer three different questions. If the call is absent, check thread coverage, alternate entry points and the advisory’s symbol list.
 
-- `import *`, name reassignment, and conditionally-rebound names aren't tracked.
-- Roots default to every module's top-level code (conservative: errs toward
-  reachable). Use `--entry` for a precise entrypoint.
-- Analyzes only the source trees you point it at; it does not descend into
-  installed packages unless you include them.
+The standalone `sentinel-trace` command records names for the [orchestrator](../orchestrator/README.md). Use it only on a trusted workload. The trace executes application code.
+
+Run `python -m pytest -q backend/reachability` to check static paths, callbacks and trace handling.

@@ -1,14 +1,20 @@
-## What & why
-<!-- What does this change do, and why? Link any issue. -->
+## What problem does this solve?
 
-## Component(s)
-<!-- e.g. backend/reachability, frontend, infra/helm -->
+<!-- Link the issue and describe the user-visible behavior before and after the change. -->
+
+## How can a reviewer verify it?
+
+1. Describe the smallest safe input and any setup.
+2. Give the command or dashboard steps and expected result.
+3. Show a case where the result must stay unchanged or uncertain.
+
+## What did you test?
+
+<!-- List commands, results, platforms and checks you could not run. Note any changed permissions, external requests, stored data or compatibility requirements. -->
 
 ## Checklist
-- [ ] Tests added/updated and passing locally
-- [ ] Docs/README updated for user-facing changes
-- [ ] No secrets or generated files committed
-- [ ] CI is green
 
-## Notes for reviewers
-<!-- Anything to call out: trade-offs, follow-ups, screenshots. -->
+- [ ] Regression tests cover the change and pass locally.
+- [ ] The relevant guides explain how to use and interpret the result.
+- [ ] The diff excludes secrets, private evidence, unrelated changes and generated files.
+- [ ] CI passes.

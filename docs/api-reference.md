@@ -1,7 +1,16 @@
 # Control-Plane API Reference
 
-Base: `http(s)://<host>:8787`. JSON in/out. Auth is a bearer token unless noted;
-roles: **viewer** < **admin**. CORS for the dashboard via `SENTINEL_CORS_ORIGINS`.
+## Choose an endpoint
+
+| Question | Request | What to retain |
+| --- | --- | --- |
+| Can the service analyze a capture? | `GET /healthz` then `GET /readyz` | The response status and any feed error |
+| What ran in this capture? | `POST /v1/analyze` | The returned report ID and original upload |
+| What changed? | `GET /v1/reports/{before}/compare/{after}` | Both report IDs and evidence hashes |
+| What should an SBOM consumer import? | `GET /v1/reports/{id}/cyclonedx` | The validated document and its associated report |
+| Which agent supplied a capture? | `GET /v1/agents/{id}/captures/{capture_id}` | Original bytes and the agent’s acquisition context |
+
+For a local development server set `SERVER` to `http://127.0.0.1:8787`. For a remote server use its trusted HTTPS origin. Set `TOKEN` to the caller’s bearer credential in a private shell. Examples use a POSIX shell. Requests use JSON unless a route specifies another format. An admin can also use viewer endpoints. Browser clients on a separate origin need `SENTINEL_CORS_ORIGINS`.
 
 ## Local browser session
 
@@ -24,18 +33,26 @@ The [desktop launcher](user-guide.md#inspect-this-computer) registers these JSON
 | POST | `/v1/refresh` | session | rotates the token → `{token}` |
 | POST | `/v1/mfa/setup` · `/v1/mfa/enable` · `/v1/mfa/disable` | viewer | TOTP enrollment |
 | POST · GET | `/v1/users` | admin | create / list operators |
-| PUT · DELETE | `/v1/users/{name}` (`/password`) | admin | reset / delete |
+| PUT | `/v1/users/{name}/password` | admin | Set a new password |
+| DELETE | `/v1/users/{name}` | admin | Delete the account |
 | POST · GET · DELETE | `/v1/apikeys`(`/{id}`) | admin | long-lived keys |
 
 ## Runtime SBOM
 
-Use viewer or admin credentials. Submit multipart form data to `POST /v1/analyze` with the capture in `file`. Optional fields are `build` (CycloneDX JSON), `source` (Python source archive for static paths) and `online=1` (send package names and versions to OSV and CVE IDs to FIRST, then check CISA KEV). Offline analysis uses the bundled sample rules.
+Use viewer or admin credentials. Submit multipart form data to `POST /v1/analyze` with the capture in `file`. Optional fields are `build` (CycloneDX or SPDX 2.3 JSON with PyPI package URLs), `source` (Python source archive for static paths) and `online=1` (send package names and versions to OSV and CVE IDs to FIRST, then check CISA KEV). Offline analysis uses the active synchronized snapshot. Development stores without a snapshot fall back to sample rules. Production rejects `online=1`. See [feed setup](production.md#synchronize-vulnerability-intelligence-first).
 
 ~~~sh
 curl --fail -H "Authorization: Bearer $TOKEN" -F file=@capture.json -F build=@build.cdx.json "$SERVER/v1/analyze"
 ~~~
 
-The returned report has an `id`. List your history via `GET /v1/reports`, fetch the report via `GET /v1/reports/{id}` or request its validated CycloneDX 1.6 export at `GET /v1/reports/{id}/cyclonedx`. Download the full report for replay.
+The returned report has an `id`. List your history via `GET /v1/reports`, fetch the report via `GET /v1/reports/{id}` or request its validated CycloneDX 1.6 export at `GET /v1/reports/{id}/cyclonedx`. Keep the original capture and matching inputs with the full report for replay. Use the returned ID as `REPORT_ID`.
+
+~~~sh
+curl --fail -H "Authorization: Bearer $TOKEN" "$SERVER/v1/reports/$REPORT_ID" -o report.json
+curl --fail -H "Authorization: Bearer $TOKEN" "$SERVER/v1/reports/$REPORT_ID/cyclonedx" -o runtime.cdx.json
+~~~
+
+`DELETE /v1/reports/{id}` deletes an owned report. Save any required evidence first. An absent report or one belonging to another user returns 404.
 
 Join `inventory[].ref` to `findings[].component_ref`. Check `metadata.feed_scope`, `coverage` and `skipped_versions` before interpreting zero matches. Each new inventory row records `attribution`, `files` and `dynamic_imports`. Findings provide `observed_calls`, `priority`, `priority_reason` and `risk_breakdown`.
 
@@ -64,17 +81,27 @@ With a build, `comparison` includes the original SHA-256, skipped names, file co
 The comparison includes installed packages regardless of activity. A build-only row cannot establish that a dependency was removed. Only runtime inventory entries appear in the exported SBOM.
 
 ## Fleet
-| Method | Path | Auth | |
-|--------|------|------|--|
+
+The Fleet and Investigation tables list development permissions. In production, user requests under `/v1/agents`, `/v1/search`, `/v1/notes`, `/v1/cases` and `/v1/assist` require admin access. Agents still authenticate their own heartbeat and result uploads with their agent token.
+
+| Method | Path | Auth | Result |
+|--------|------|------|---|
+| GET | `/v1/enroll-info` | admin | Retrieve the enrollment secret. Keep the response private. |
 | POST | `/v1/enroll` | enroll token | agent registration |
 | POST | `/v1/agents/{id}/heartbeat` · `/results` | agent token | liveness / scan upload |
 | GET | `/v1/agents` · `/v1/agents/{id}` | viewer | list / detail with the 20 most recent results. Append `?summary=1` to omit snapshots |
 | GET | `/v1/agents/{id}/captures/{capture_id}` | viewer | original UTF-8 bytes for a result with a capture ID |
-| PUT · POST · DELETE | `/v1/agents/{id}/config` · `/upgrade` · (delete) | admin | manage |
+| GET | `/v1/agents/{id}/timeline` | viewer | Retained workload captures ordered by capture time |
+| POST | `/v1/agents/{id}/captures/{capture_id}/jobs` | viewer | Send an empty request. HTTP 202 returns the job `id`. |
+| GET | `/v1/jobs/{job}` | viewer, owner only | Poll `status` and use `report_id` to retrieve the completed analysis. |
+| PUT | `/v1/agents/{id}/config` | admin | Replace collection policy. See [policy fields](operations.md#control-collection-and-upgrades). |
+| POST | `/v1/agents/{id}/upgrade` | admin | Queue a version request for the agent |
+| DELETE | `/v1/agents/{id}` | admin | Remove the agent and revoke its access |
 
 ## Investigation
-| Method | Path | Auth | |
-|--------|------|------|--|
+
+| Method | Path | Auth | Result |
+|--------|------|------|---|
 | GET | `/v1/search?q=&kind=&case=` | viewer | evidence search |
 | POST | `/v1/evidence` · `/v1/evidence/batch` | admin | ingest |
 | POST · GET | `/v1/notes` (`?case=`) | viewer | add / list notes |
@@ -82,12 +109,27 @@ The comparison includes installed packages regardless of activity. A build-only 
 | POST | `/v1/assist` | viewer | `{question, case?}` → grounded answer + citations |
 | GET | `/v1/audit` | admin | recent admin actions |
 
-## Misc
-| GET | `/healthz` | none | `{ok:true}` |
+## Interpret errors
 
-Error shape: `{"error": "..."}` with the appropriate status (401 unauth, 403
-forbidden, 404 not found, 503 assistant unconfigured). All CLIs (`sentinel-*`)
-wrap these endpoints.
+| Status | What to check |
+| --- | --- |
+| 400 | Inspect the request shape. Keep incompatible runtime fields out of a capture. |
+| 401 or 403 | Check the credential type, role and session. A browser launch key cannot act as a fleet token. |
+| 404 | Verify the resource ID, server and owner before assuming data loss. |
+| 409 | Refresh the process identity or check whether a job is still eligible for retry. |
+| 422 | For SBOM export, check that the report has inventory and passes validation. |
+| 429 | Follow the sign-in retry interval. |
+| 503 | Check readiness, active feed age and analysis capacity before retrying. |
+
+## Health and feed status
+
+| Method | Path | What it tells you |
+| --- | --- | --- |
+| GET | `/healthz` | The service responds. Expect `{"ok":true}`. |
+| GET | `/readyz` | The service can select its current feed. An expired production feed can leave health green and readiness unavailable. |
+| GET | `/v1/feeds` | Feed status for the dashboard. Production requires admin access. Check the report’s own coverage before interpreting a finding. |
+
+Errors use an `error` field. Fleet and ingestion clients call the server. Local commands such as `sentinel verify` read the supplied files without a server.
 
 ## Incremental inventory and queue operations
 

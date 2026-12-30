@@ -12,6 +12,29 @@ python -m pip install ./backend/agent ./backend/reachability ./backend/graph-eng
 
 Restart the client and call `capabilities` to list named operations and enabled permissions. The CLI tools `sentinel-orchestrate` and `sentinel-report` must be on PATH. For the bundled marketplace plugin, register `Th3Wol7/sentinel-runtime` and install `sentinel-runtime@th3wol7` in a compatible client.
 
+## Try a Windows scan without sending names to NVD
+
+1. On the Windows host, enable `SENTINEL_MCP_LOCAL=1` for the server process. Restart the MCP client so the server receives the setting.
+2. Call `capabilities`. Check that `enabled.LOCAL` is true and `installed-scan` appears under `workstation`. The `configured` flag describes whether a control plane URL was supplied. It does not test connectivity.
+3. Call the `workstation` tool with these arguments.
+
+```json
+{"operation":"installed-scan","body":{"action":"start"},"category":"Running","limit":20}
+```
+
+4. Read `state`, `done`, `counts` and `warnings`. The scan groups the complete inventory. The category filters the returned rows. A running badge requires a process match. A registered product with no process match can still need an update.
+5. Read the same scan with the following call. Use `status` for later pages. Another `start` after completion creates a new snapshot.
+
+```json
+{"operation":"installed-scan","body":{"action":"status"},"category":"Update","offset":0,"limit":20}
+```
+
+For each match compare the publisher, version, rule and CVE IDs with the installed build. `total` counts rows in the selected category before paging. A product without a verdict stays **Unchecked**. For broader coverage, first obtain consent, enable `SENTINEL_MCP_ONLINE=1` and include `"online":true` in the **start body**. Use `{"operation":"installed-scan","body":{"action":"stop"}}` to interrupt live checks.
+
+## Retrieve a saved SBOM
+
+Set the URL and a viewer credential for the report owner. Call `dashboard_read` with `{"operation":"reports"}`. Copy the selected report’s ID into `{"operation":"cyclonedx","id":"REPORT_ID"}`. If you receive 404, check the account and server. To review the supporting evidence, use `report` with the same ID.
+
 ## Operator settings
 
 Set these in the MCP server environment. Keep credentials in the client’s private secret store. Never paste passwords, codes or keys into prompts. Each stdio server belongs to one trusted user.

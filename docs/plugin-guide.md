@@ -1,7 +1,14 @@
-# Plugin Guide
+# Choose the right Sentinel extension
 
-Sentinel is built from small packages with stable seams, so most extension is
-"add a module + a function," not a framework.
+**Do you want to operate Sentinel, discover plugins inside a workload or extend the scanner itself?**
+
+| Goal | Where to begin | Result |
+| --- | --- | --- |
+| Run a dashboard task from a client | [MCP setup and permissions](../plugin/README.md) | The client calls named Sentinel operations. |
+| Find Python extension points | [Runtime plugin discovery](#runtime-plugin-discovery) | A list of registered entry points in the inspected interpreter. |
+| Add support for a new artifact or feed | [Extension points](#extension-points) | A new reader or adapter whose output existing code can consume. |
+
+An installed entry point is a registration. To show that a plugin ran, exercise the feature and inspect module ownership and calls in the [target capture](../README.md#capture-your-first-run).
 
 ## Extension points
 | Want to add… | Where | Shape |
@@ -13,21 +20,18 @@ Sentinel is built from small packages with stable seams, so most extension is
 | A report format | [`reporting/render.py`](../backend/reporting/sentinel_report/render.py) | a `to_<fmt>(report)` renderer |
 | An attack-graph layer | [`graph-engine/build.py`](../backend/graph-engine/sentinel_graph/build.py) | add nodes/edges from events/context |
 
-Each seam has pure, testable functions, follow the neighbouring tests.
+Add a test beside the existing tests for the module you changed. Include an input that should match and one that should be ignored.
 
 ## Runtime plugin discovery
-Sentinel also *detects* plugin systems in the target. Python plugins are
-registered via `importlib.metadata` entry points; `sentinel_agent.plugins`
-enumerates them:
+Which commands or extensions has a Python distribution registered? Run this with the target environment’s interpreter and `sentinel_agent` available. Running it in a separate scanner environment lists the scanner’s registrations.
 
 ```python
 from sentinel_agent import plugins
-plugins.discover("console_scripts")   # [{group, name, value}, ...]
-plugins.discover()                    # every installed entry point
+
+print(plugins.discover("console_scripts"))
 ```
 
-This surfaces dynamically-loaded extensions (framework plugins, CLI entry
-points) a static dependency list would miss.
+Each row gives the entry point group, name and Python import target. Call `plugins.discover()` without a group to include framework extensions. A registration means a plugin is available. To establish loading or execution, look for a module or call observation in the workload capture.
 
 ## Dashboard tools over MCP
 

@@ -1,4 +1,17 @@
-# User Guide
+# User guide
+
+## Choose a starting point
+
+| I need to know… | Start here | Why |
+| --- | --- | --- |
+| Is a registered Windows app affected by a known issue? | [Scan all](#review-windows-registrations) | Includes closed apps and hidden packages. Matches a version even when there is no process. |
+| What is my computer communicating with? | [Scan this computer](#scan-the-whole-computer) | Samples established connections while you use the apps. |
+| What did one process load? | [Capture libraries](#inspect-a-running-app) | Ties the mapping snapshot to the PID and start time. |
+| Did an app send a sensitive field? | [Inspect a HAR](#review-request-data) | Shows categories of field names in requests captured by the app. It cannot determine the meaning of the values. |
+| Which dependencies did a test exercise? | [Trace a request](../README.md#capture-your-first-run) | Collects inside a separate target interpreter so the tool’s packages do not become the workload. |
+| How do I inspect a report someone sent me? | [Open a report](#report-compatibility) | Preserves available inventory and shows the limits of older exports. |
+
+**Example.** An app appears twice in the registry, once in the running list and nowhere in the connection report. Expand its registrations to compare versions. Match the running PID and start time, then exercise the network feature during a scan. A quiet sample only describes the observation window.
 
 ## Inspect this computer
 
@@ -80,46 +93,53 @@ Local inspection runs with your account permissions. Windows and Linux support l
 | A lookup fails | Treat the product or package as unchecked. Retry later or consult the publisher. |
 
 ## Install the analysis tools
-Run `bash scripts/install.sh` from the repository root. Build the default parser with
-`cargo build --locked --release --manifest-path backend/memory-parser/Cargo.toml`
-and put its release directory on PATH. Follow the [verified workflow](../sentinel-validation/README.md)
-to create workload.json. The examples below are secondary exports.
 
-## Analyze a service (local)
-```bash
-# 1. Recover + correlate + rank (loaded -> vulnerable -> reachable -> risk)
-sentinel-orchestrate --snapshot workload.json --source ./app --json > findings.json
+Skip this section for the local browser. For the command-line examples below, start in the repository root. Use Python 3.12 in a dedicated virtual environment and activate it before installing. The commands use POSIX shell syntax. In PowerShell use `.\.tools\Scripts\Activate.ps1` in place of the activation line.
 
-# 2. Report
-sentinel-report -i findings.json --type executive --format pdf -o report.pdf
-
-# 3. Attack graph (for Neo4j or the dashboard)
-cat findings.json | sentinel-graph --format cypher | cypher-shell
+```sh
+python -m venv .tools
+. .tools/bin/activate
+python -m pip install -r requirements.txt ./backend/orchestrator ./backend/reporting ./backend/runtimes ./backend/timeline ./backend/assistant
+sentinel --help
 ```
 
+A working installation lists `run`, `analyze` and `verify`. Install the application separately. To exercise the commands without connecting to a service, run the [validation example](../sentinel-validation/README.md). It creates `validation-run/workload.json` and `validation-run/investigation.json`.
+
+## Analyze a service (local)
+
+For your own service, [trace its entry point](../README.md#check-your-python-application). For the sample, run the following from the repository root. Use a new output directory.
+
+```sh
+sentinel analyze --out reviewed-example validation-run/workload.json
+sentinel verify reviewed-example
+sentinel-report -i reviewed-example/report.json --type executive --format pdf -o report.pdf
+```
+
+Expect `Replay matched`. Open `reviewed-example/report.json` in the dashboard to inspect every component. Share the PDF as a summary. Keep the directory for verification. If you need the older findings graph, use the [findings export procedure](../backend/graph-engine/README.md#export-a-findings-graph).
+
 ## Forensics from a core dump
-```bash
-sentinel-memory-parser --core core.1234 --format agent > loaded.json   # streams huge cores
-sentinel-pycore --core core.1234 --python python3.10-dbg --format agent # CPython sys.modules
-sentinel-orchestrate --source ./app --snapshot loaded.json --inventory target-versions.json --json
+
+If the app already stopped, use [native mapping recovery](../backend/memory-parser/README.md) to read its saved maps, ELF core or minidump. For CPython module names in an ELF core, use [pycore](../backend/pycore/README.md). A core can contain secrets. Inspect it only in a private environment.
+
+To check a saved list of import names, supply distribution versions from the same target. A list from a different interpreter can assign the wrong CVEs.
+
+```sh
+sentinel-orchestrate --snapshot modules.json --inventory target-versions.json --json > findings.json
 ```
 
 ## Non-Python runtimes
-```bash
-sentinel-runtimes go ./bin --format json \
-  | sentinel-vulnintel -i - --online --epss --kev --json
+
+To read a Go binary’s build metadata, replace `./app-binary` with the binary you intend to review.
+
+```sh
+sentinel-runtimes --format json go ./app-binary > components.json
 ```
 
+Inspect the names first. If you have approval to disclose those identifiers, run `sentinel-vulnintel -i components.json --online --epss --kev --json`. To observe runtime activity instead, see [the collector instructions](operations.md#collect-snapshots-from-the-target).
+
 ## Fleet (central)
-```bash
-# server
-SENTINEL_ADMIN_USER=admin SENTINEL_ADMIN_PASSWORD=... sentinel-control --host 0.0.0.0
-# agent
-sentinel-fleet enroll --server http://host:8787 --enroll-token "$T" --name web-01
-sentinel-fleet run --interval 30
-# push evidence for investigation
-sentinel-ingest --server http://host:8787 --token "$ADMIN" --case inc1 --findings findings.json
-```
+
+[Start a control plane](../backend/control-plane/README.md) and enroll the agent on the target host. Check **Agent Fleet** for a recent heartbeat. An agent can be online without a single workload capture. Choose the publisher and directory below to collect evidence.
 
 ### Monitor cooperating workloads
 
@@ -144,10 +164,13 @@ Open **Vulnerabilities** and choose **Trace score to evidence**. Select a relati
 
 In the dashboard, choose **Open report** to read a current `report.json` or a legacy JSON array of findings. Each finding needs a nonempty `cve`. Missing scores appear as unscored. A findings-only file cannot recover packages without findings, so use the original capture to rebuild the inventory.
 
+To compare releases, sign in and select the newer saved run in **My analyses**. Open **Reports** and choose the older run under **Compare current inventory with**. The selector appears when you have more than one saved report. Both runs need inventory. Exercise the same features in each run so that a change in test traffic does not look like a removed dependency.
+
 In **Reports**, choose the format that your downstream tool expects.
 
 | Download | Contents |
 |---|---|
+| CycloneDX 1.6 (JSON) | Runtime SBOM for an inventory consumer. Requires a selected server report with at least one inventory row. |
 | Technical (CSV) or Raw (JSON) | `runtime.csv` or `runtime.json` with the full available inventory |
 | Findings only (JSON) | `findings.json` with a top-level array for older integrations |
 | Findings only (CSV) | `findings.csv` with the original columns in order, `cve,component,version,severity,loaded,reachable,epss,kev,risk,fixed` |
@@ -156,18 +179,19 @@ CSV is for export. Use JSON to reopen a report. Keep the original bundle for rep
 
 ## Investigate a finding
 
-Pass a report or findings array to `sentinel-ingest --findings` with the server, token and case options above. In **Investigate**, select that case and ask about a package or advisory ID. The [assistant](../backend/assistant/README.md) explains cited fields and suggests how to check the affected path. A static path alone cannot confirm a function call.
+To index a report for case search, set `SERVER` to the trusted server origin and `ADMIN` to an authorized admin token in a private shell. The command passes the token as a process argument. Use only a trusted host.
+
+```sh
+sentinel-ingest --server "$SERVER" --token "$ADMIN" --case example --findings validation-run/investigation.json
+```
+
+In **Investigate**, select that case and ask about a package or advisory ID. The [assistant](../backend/assistant/README.md) explains cited fields and suggests how to check the affected path. A static path alone cannot confirm a function call.
 
 Build the dashboard in `frontend/dist` with the [local instructions](../README.md#run-the-dashboard) or deploy it behind [Helm ingress](../infra/helm).
 
 ## Kubernetes
 
-From the repository root, install the chart with an ingress class available in your cluster.
-
-```sh
-helm install sentinel ./infra/helm --set dashboard.enabled=true \
-  --set ingress.enabled=true --set ingress.className=nginx --set ingress.host=sentinel.example.com
-```
+Follow the [Helm guide](../infra/helm/README.md) to make the images available, install the chart and verify the rollout. Use a persistent registry if you need history after pod replacement. A dashboard running in the cluster cannot inspect a visitor’s laptop.
 
 ## Check a service before deployment
 

@@ -1,29 +1,40 @@
-Sentinel Runtime is installed.
-
+Sentinel Runtime release {{ .Release.Name }} in namespace {{ .Release.Namespace }}
 {{- if .Values.controlPlane.enabled }}
 
-Control plane service (in-cluster):
-  http://{{ .Release.Name }}-control.{{ .Release.Namespace }}.svc:{{ .Values.controlPlane.port }}
+1. Check that the control plane is ready.
+   kubectl -n {{ .Release.Namespace }} rollout status deployment/{{ .Release.Name }}-control
 
-{{- if not .Values.controlPlane.existingSecret }}
-Sign in to the dashboard with:
-  user:     {{ .Values.controlPlane.adminUser }}
-  password: kubectl -n {{ .Release.Namespace }} get secret {{ .Release.Name }}-control -o jsonpath='{.data.admin-password}' | base64 -d ; echo
+2. Keep this tunnel open in a private terminal.
+   kubectl -n {{ .Release.Namespace }} port-forward svc/{{ .Release.Name }}-control {{ .Values.controlPlane.port }}:{{ .Values.controlPlane.port }}
 
-Break-glass admin token (bypasses login):
-  kubectl -n {{ .Release.Namespace }} get secret {{ .Release.Name }}-control -o jsonpath='{.data.admin-token}' | base64 -d ; echo
+3. In another terminal, check the API.
+   curl --fail http://127.0.0.1:{{ .Values.controlPlane.port }}/healthz
+
+The tunnel reaches the API. A separate dashboard origin must be allowed by controlPlane.corsOrigins.
+{{- if .Values.controlPlane.existingSecret }}
+Use the account configured in the existing Secret.
+{{- else }}
+The chart stores credentials in {{ .Release.Name }}-control. Run these only in a private terminal.
+   kubectl -n {{ .Release.Namespace }} get secret {{ .Release.Name }}-control -o jsonpath='{.data.admin-user}' | base64 -d
+   kubectl -n {{ .Release.Namespace }} get secret {{ .Release.Name }}-control -o jsonpath='{.data.admin-password}' | base64 -d
+
+For emergency admin access only, retrieve the bootstrap token.
+   kubectl -n {{ .Release.Namespace }} get secret {{ .Release.Name }}-control -o jsonpath='{.data.admin-token}' | base64 -d
 {{- end }}
-
-Reach it from your machine:
-  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ .Release.Name }}-control {{ .Values.controlPlane.port }}:{{ .Values.controlPlane.port }}
-
-Then connect the dashboard Fleet view to http://localhost:{{ .Values.controlPlane.port }}
-with the admin token above. For the browser to call the API, set
-controlPlane.corsOrigins to your dashboard origin.
+{{- if .Values.controlPlane.databaseSecret }}
+The service uses an external database. Check backups and worker connectivity separately.
+{{- else if .Values.controlPlane.persistence.enabled }}
+Check that the registry claim is Bound.
+   kubectl -n {{ .Release.Namespace }} get pvc {{ .Release.Name }}-control-data
+{{- else }}
+The registry uses emptyDir. Replacing the control pod discards local data. Enable controlPlane.persistence.enabled before storing reports you need to keep.
 {{- end }}
+{{- else }}
+This release does not deploy a control plane. Check the configured API separately.
+{{- end }}
+{{- if .Values.agent.enabled }}
 
-{{- if not .Values.controlPlane.persistence.enabled }}
-
-Note: the agent registry uses emptyDir and is lost if the control-plane pod
-restarts. Set controlPlane.persistence.enabled=true for a durable PVC.
+Check the agent rollout.
+   kubectl -n {{ .Release.Namespace }} rollout status daemonset/{{ .Release.Name }}-agent
+A heartbeat confirms contact. Workload evidence needs a trusted publisher and a capture directory.
 {{- end }}

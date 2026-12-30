@@ -1,75 +1,44 @@
-# Runtime vulnerability prioritization
+# Prioritize findings from a target capture
 
-The orchestrator matches a target workload's package versions against advisory rules. It uses load evidence, optional source paths and recorded function calls to rank matches. A static path suggests reachability. Only a recorded call supports execution.
+**Which version matches deserve investigation first?** `sentinel-orchestrate` combines the target inventory, recovered module names, advisory rules and optional call evidence. Its JSON output is a findings array. Use [`sentinel analyze`](../../README.md#verify-and-share-a-runtime-sbom) when you also need every component without a CVE, the runtime graph and a replayable SBOM.
 
-## Install
+## Start with a known result
 
-From this directory, install the sibling packages in a tools environment.
+Install the [analysis tools](../../docs/user-guide.md#install-the-analysis-tools) and generate the [validation capture](../../sentinel-validation/README.md). From the repository root, run both commands.
 
 ```sh
-pip install -e ../agent -e ../reachability -e ../vulnintel -e .
+sentinel-orchestrate --snapshot validation-run/workload.json
+sentinel-orchestrate --snapshot validation-run/workload.json --json > findings.json
 ```
 
-## Analyze a target
+The example produces `CVE-2020-14343` for `pyyaml` with risk 100. Inspect the evidence for `yaml.load`. The fixture uses harmless code and synthetic version metadata. The score demonstrates how evidence changes priority.
 
-Create [a workload snapshot](../../sentinel-validation/README.md) in the target process. Choose one target artifact. For a module list or core dump, supply the target's distribution-to-version JSON map with `--inventory`. Source alone cannot identify the target.
+## Match each input to the target
+
+| Input | When it helps | What to supply |
+| --- | --- | --- |
+| `--snapshot` | A cooperative capture exists | The workload JSON with its versions, imports and identity |
+| `--inventory` | Only a module list or core is available | A JSON object mapping distribution names to version strings from the same environment, such as `{"pyyaml":"5.3"}` |
+| `--source` | You want to check possible paths | The application tree at the revision that produced the capture |
+| `--executed` | A separate trace covers the same workload | A JSON array of qualified function names. This replaces the snapshot’s call list. |
+| `--context` | You have host evidence | The matching host context JSON. Use `--no-context` to omit context. |
+| `--feed` | You have local advisory definitions | Rules with the affected versions and any known vulnerable symbols. The default feed is a sample. |
+
+A missing inventory cannot be repaired with versions from the analysis machine. An empty array means this invocation returned no findings. It gives no count of unchecked packages.
+
+## Work from a saved core
 
 ```sh
-sentinel-orchestrate --snapshot workload.json --source ./app --json
 sentinel-orchestrate --snapshot modules.json --inventory versions.json --source ./app --json
-sentinel-orchestrate --core core.1234 --inventory versions.json --core-python python3.10-dbg --json
+sentinel-orchestrate --core core.1234 --inventory versions.json --core-python /usr/bin/python3-dbg --pycore backend/pycore/cli.py --json
 ```
 
-Use `--executed executed.json` only for a list of function names traced in the same workload. It replaces the snapshot's execution list.
+The core path combines file mappings from [the Rust parser](../memory-parser/README.md) with interpreter imports from [pycore](../pycore/README.md) when available. Set `--mp-bin` if the parser is outside PATH. Inspect warnings if one source fails. At least one recovery source must work.
 
-`--source` is the app tree analyzed for reachability. For `--core`, the loaded
-module set is the **union** of two recovery sources:
+## Read the result
 
-- Rust [`memory-parser`](../memory-parser) (`--mp-bin`): file-backed mappings.
-- [`pycore`](../pycore) (`--core-python <python-that-made-the-core>`): the
-  interpreter's in-memory `sys.modules`, catching modules with no file mapping.
+Check the version, load state and evidence path before the score. A traced symbol supports execution. A [static path](../reachability/README.md) supports an inference. Unknown reachability means there was insufficient evidence. Neither a high score nor a public exploit proves compromise.
 
-Either may be absent; a missing tool warns and is skipped, and at least one must
-produce results. Verified on a real core: pycore alone recovered 105 loaded
-modules through this path.
+Pass `findings.json` to [reporting](../reporting/README.md) or the [findings graph](../graph-engine/README.md). Separate Python modules `forensics.py` and `assess.py` handle memory and timeline evidence. The command above does not run a full-system investigation.
 
-## Compromise assessment
-
-Two modules turn forensic signals into a breach verdict, separate from the
-vulnerability pipeline:
-
-- `forensics.py` normalizes memory-parser output and Volatility 3 plugin output
-  (malfind, ldrmodules) into one evidence schema. `run_volatility` returns None
-  when Volatility is not installed, so a process capture still works without it.
-- `assess.py` fuses that evidence with the findings, host context, and timeline
-  into `{verdict, confidence, score, chain, caveats}`. The chain ties the entry
-  point (a reachable, known-exploited library on an exposed host) to the in-memory
-  artifacts and the timeline. It is never a confident "clean": absence of evidence
-  is reported as such, and "compromised" requires a high-confidence memory artifact.
-
-## Example
-
-Same CVE, same loaded package `pyyaml` 5.3:
-
-| app behavior | loaded | reachable | risk |
-|--------------|:------:|:---------:|:----:|
-| calls `yaml.load` | yes | yes | 100.0 |
-| loads yaml, never calls `yaml.load` | yes | no | 69.4 |
-
-## Tests
-
-```bash
-pytest -q   # 16 tests: reachability re-ranking, evidence normalization, verdict fusion
-```
-
-## Known limits
-
-- Reachability's `reachable=False` means "no static path found," not proof of
-  safety (see [`../reachability`](../reachability) dynamic-dispatch limits).
-  When unsure, the risk score only deprioritizes; it never hides a finding.
-- The `--core` path uses the memory-parser binary (build it, put it on PATH or
-  pass `--mp-bin`) and/or pycore (`--core-python`, needs gdb and python3-dbg).
-- Volatility 3 is wrapped, not bundled; full-system analysis needs it installed.
-- Vuln `functions` come from the feed; the sample feed's symbols are
-  illustrative. Real use needs a feed that maps each CVE to its vulnerable
-  functions.
+Run `python -m pytest -q backend/orchestrator` to check ranking and evidence handling.

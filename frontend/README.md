@@ -1,58 +1,43 @@
-# dashboard (React)
+# Use and develop the dashboard
 
-The investigation UI for Sentinel Runtime. Built on Microsoft Fluent UI with a
-custom cybersecurity design language: a left navigation rail, a dark-first theme,
-a restrained cyan accent, and semantic severity colors. Vite, React, TypeScript.
+**Which data am I looking at?** The dashboard can display an imported file, a saved analysis, a local capture or sample data. Check the selected source before using a score to make a release decision.
 
-## Run
+## Choose a starting point
 
-```bash
+| Goal | Action | What changes |
+| --- | --- | --- |
+| Inspect your computer | Run `python start.py` from the repository root and use the tab it opens | **This computer** appears for this launcher session. |
+| Review an existing file | Choose **Open report** and select `report.json` | The browser validates the file and opens the available inventory or findings. |
+| Analyze a new capture | Connect to the control plane and choose **Analyze** | The server receives the capture and optional supporting files. The result belongs to the signed-in identity. |
+| Return to earlier work | Connect to the same server and account, then use **My analyses** | The selected saved report becomes the source for the dashboard. |
+
+**Open report** accepts a report or a legacy findings array. **Analyze** needs a capture. If the SBOM appears empty after an import, check whether the file contains only findings. [Report compatibility](../docs/user-guide.md#report-compatibility) explains the available exports.
+
+## Follow a finding
+
+1. In **Runtime SBOM**, find the component and check its version, attribution and activity. Components without matches still matter for inventory.
+2. In **Vulnerabilities**, select the finding. Compare the priority reason with the score breakdown. **Reachability** shows path evidence. **Exploit Prediction** shows threat context.
+3. Choose **Trace score to evidence**. In **Runtime Graph**, select a relationship and follow the evidence reference. **Reset** returns to the full graph.
+4. Use **Reports** to export the result. Keep the original capture for replay. Use **Case & Evidence** for shared investigation records and notes.
+
+**Agent Fleet** shows collectors and retained uploads. **Timeline** can show historical observations. Host, container and memory views depend on evidence in the selected source. A blank view cannot establish absence.
+
+## Run the frontend in development
+
+Use Node.js 22.14 or later and npm. Run from the repository root.
+
+```sh
+cd frontend
 npm ci
-node --test tests/reports.test.mjs
-npm run dev     # http://localhost:5173
-npm run build   # type-check and production build to dist/
+npm run dev
 ```
 
-## Layout
+Open the address printed by Vite. This server serves the dashboard. It does not start the local inspector. If the control plane runs at another origin, add the exact Vite origin to `SENTINEL_CORS_ORIGINS` on that server.
 
-A left rail groups the modules (Overview, Risk, Forensics, Infrastructure,
-Investigate, Fleet) with Admin and Help in the footer. The top bar carries the
-breadcrumb, a global search, the primary Analyze action, and the theme toggle.
-Route modules are code-split and load on first navigation.
+## Check a UI change
 
-## Modules
+From `frontend` run `npm run build`. It runs TypeScript checks before producing `dist/`. Run `node --test tests/reports.test.mjs` on Node 26 as in CI. On Node 22.14 use `node --experimental-strip-types --test tests/reports.test.mjs`.
 
-- Overview: an operational posture band (severity distribution, key counts) and
-  the findings to fix first.
-- Vulnerabilities: a master-detail grid with Known-exploited, Reachable, and
-  Loaded facets, and a full risk-factor breakdown per CVE.
-- Reachability, Runtime SBOM, Exploit Prediction: contextual lenses over the same
-  findings, with sortable and expandable tables.
-- Attack Graph: an interactive canvas from the application through components and
-  vulnerabilities to the affected code. Scroll to zoom, drag to pan, click a
-  component to collapse its branch.
-- Memory Forensics: recovered capture artifacts plus the compromise assessment
-  (verdict, confidence, evidence chain, anomalies) from the parser and orchestrator.
-- Container Awareness: the workload's container, pod, and host posture.
-- Timeline: a reconstructed event timeline with a Process tree view derived from
-  process-creation events.
-- Case and Evidence: search the evidence index, keep case notes, ask the grounded
-  assistant, and export a case to Markdown.
-- Reports supports full inventory exports and [findings-only downloads](../docs/user-guide.md#report-compatibility).
-- Fleet: sign in to the control plane, manage enrolled agents, operators, and keys.
+Open [the validation report](../sentinel-validation/README.md), trace the sample call and export the technical CSV. Check that components without findings survive. The [MCP artifact tool](../plugin/README.md) uses the same import, HAR redaction and export code through [inspect.mjs](inspect.mjs).
 
-## Global search
-
-The top-bar search (press `/`) is cross-entity: a term surfaces matching
-vulnerabilities, components, affected code, and hosts or containers from the
-loaded findings, and selecting a result navigates to it.
-
-## Design
-
-Fluent UI v9 is the component foundation. A custom brand ramp and a re-tinted
-neutral ramp in [`src/styles/theme.ts`](src/styles/theme.ts) give every Fluent
-component the product's slate-and-cyan identity rather than the default Fluent
-blue; CSS custom properties in [`src/styles/tokens.css`](src/styles/tokens.css)
-drive the shell and the SVG views. Severity and system health use dedicated
-semantic colors. Dark is the default; a light theme is available from the top bar.
-Motion is minimal and respects `prefers-reduced-motion`.
+Navigation lives in [App.tsx](src/App.tsx), server requests in [api.ts](src/api.ts) and local response checks in [local.ts](src/local.ts). Use the existing styles under [src/styles](src/styles) for both themes.
