@@ -36,7 +36,15 @@ The launcher caches both lists together in memory for an hour. A failed download
 
 ### Review Windows registrations
 
-Open **Installed apps** and search by name, source or publisher. Select one entry and compare its version with the app before a lookup. **Refresh inventory** rereads machine uninstall registry views, current-user uninstall entries and current-user Appx packages, including frameworks and resources. Multiple records can belong to one app. Review warnings about unavailable sources. Other users’ private registrations, hidden entries without display names and portable tools can be absent.
+Open **This computer → Installed apps**. Windows may register an app more than once. Sentinel groups records with the same name, publisher and version. Different versions stay separate. Search by name, version, publisher, source or registration key. Select a result to see the records behind it.
+
+**Show frameworks and resources** includes Appx components hidden by default. **Raw registrations** lists each record individually, including those components. Clear the search to see the full list.
+
+**Running** means Sentinel matched a process at the last refresh. Expand the executable to see its PID, start time and match method. Sentinel checks the Appx application directory. For desktop apps it checks the install directory or executable icon path and requires matching product and version metadata. Missing metadata or restricted access can prevent a match. A missing badge is inconclusive.
+
+Compare the registered version with the app before choosing **Find product in NVD**. This sends the name and version to NVD. Confirm the matching catalog identifier before checking CVEs. Both views share successful lookups for that product version and identifier until you refresh or leave the view. Review the publisher’s advisory to confirm applicability.
+
+**Refresh inventory** rereads machine uninstall registry views, current-user uninstall entries, current-user Appx packages and running processes. Check warnings for unavailable sources. Other users’ private registrations, entries without display names and portable tools can be absent.
 
 ### Scan a folder or drive
 

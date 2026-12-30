@@ -1,4 +1,5 @@
 import { readAnalysis } from "./api";
+import { isRegistration, type Registration } from "./registrations";
 
 type Peer = { ip: string; port: number; public: boolean; match: boolean; listed?: string };
 export type Task = { pid: number; started: string; name: string; peers: Peer[]; listeners: number[] };
@@ -79,14 +80,9 @@ export async function nvd(token: string, query: { name: string; version: string 
   return { items, partial };
 }
 
-type Registration = { name: string; version: string; publisher: string; source: string; key: string };
-function registration(row: unknown): row is Registration {
-  return object(row) && [row.name, row.version, row.publisher, row.source, row.key].every(v => typeof v === "string");
-}
-
 export async function installed(token: string): Promise<{ apps: Registration[]; warnings: string[] }> {
   const { apps, warnings } = await post(token, "installed", {});
-  if (!Array.isArray(apps) || !apps.every(registration) || !Array.isArray(warnings)
+  if (!Array.isArray(apps) || !apps.every(isRegistration) || !Array.isArray(warnings)
     || !warnings.every(w => typeof w === "string")) throw new Error("Invalid Windows inventory");
   return { apps, warnings };
 }

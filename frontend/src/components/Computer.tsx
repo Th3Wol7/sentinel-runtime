@@ -4,6 +4,7 @@ import { ArrowSync20Regular, FolderOpen20Regular, Search20Regular } from "@fluen
 import { Analysis } from "../data";
 import { summarizeHar } from "../har";
 import Workstation from "./Workstation";
+import { registrationGroups } from "../registrations";
 import { advisories, capture, installed, nvd, scan, Scan, snapshot, Snapshot, Task } from "../local";
 import "../styles/computer.css";
 
@@ -176,22 +177,29 @@ function Details({ token, row, network, onOpen }: Props & { row: Task; network: 
   </>;
 }
 
-function Product({ token, product, registered }: { token: string; product: { name: string; version: string }; registered?: boolean }) {
-  const [catalog, setCatalog] = useState<Awaited<ReturnType<typeof nvd>>>();
-  const [cpe, setCpe] = useState("");
-  const [results, setResults] = useState<Awaited<ReturnType<typeof nvd>>>();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+type NvdPage = Awaited<ReturnType<typeof nvd>>;
+type Lookup = {
+  catalog?: NvdPage; cpe?: string; byCpe?: Record<string, NvdPage>; busy?: boolean; error?: string;
+};
+
+function Product({ token, product, registered }: {
+  token: string; product: { name: string; version: string };
+  registered?: { state: Lookup; update: (next: Lookup) => void };
+}) {
+  const [local, setLocal] = useState<Lookup>({});
+  const state = registered ? registered.state : local;
+  const update = registered ? registered.update : setLocal;
+  const { catalog, cpe, byCpe, busy, error } = state;
+  const results = cpe ? byCpe?.[cpe] : undefined;
   async function lookup() {
-    setBusy(true); setError(""); setResults(undefined);
+    update({ catalog, cpe, byCpe, busy: true });
     try {
-      if (cpe) setResults(await nvd(token, { cpe }));
-      else setCatalog(await nvd(token, product));
-    } catch (e) { setError(message(e)); }
-    finally { setBusy(false); }
+      if (cpe) update({ catalog, cpe, byCpe: { ...byCpe, [cpe]: await nvd(token, { cpe }) } });
+      else update({ catalog: await nvd(token, { name: product.name, version: product.version }) });
+    } catch (e) { update({ catalog, cpe, byCpe, error: message(e) }); }
   }
   return <div>
-    <h3>{product.name} · {product.version}</h3>
+    {registered ? <h3>Vulnerability check</h3> : <h3>{product.name} · {product.version}</h3>}
     <p>{registered ? "Check the registered version against the publisher’s release." : "Windows file metadata can differ from the running version."} Search sends this product name and version to NVD.</p>
     {!catalog && <Button disabled={busy} onClick={lookup}>Find product in NVD</Button>}
     {catalog && <>
@@ -199,9 +207,9 @@ function Product({ token, product, registered }: { token: string; product: { nam
       {!catalog.items.length ? <p>No matching identifier found. Check the publisher’s advisories.</p> : <>
         <p>Confirm the vendor, product and version. Only check a catalog entry if it matches your app.</p>
         {catalog.items.map(id => <p key={id}><label><input type="radio" name={product.name + product.version} disabled={busy}
-          checked={cpe === id} onChange={() => { setCpe(id); setResults(undefined); }} />
+          checked={cpe === id} onChange={() => update({ catalog, cpe: id, byCpe })} />
           {id.split(":").slice(3, 6).join(" / ")}<br /><code>{id}</code></label></p>)}
-        <Button disabled={!cpe || busy} onClick={lookup}>Check selected product with NVD</Button>
+        {(!registered || !results) && <Button disabled={!cpe || busy} onClick={lookup}>Check selected product with NVD</Button>}
       </>}
     </>}
     {busy && <p role="status">Contacting NVD…</p>}
@@ -290,8 +298,6 @@ function Files({ token }: { token: string }) {
 function Installed({ token }: { token: string }) {
   const [data, setData] = useState<Awaited<ReturnType<typeof installed>>>();
   const [error, setError] = useState("");
-  const [search, setSearch] = useState("");
-  const [selected, select] = useState<number>();
   const [revision, refresh] = useState(0);
   useEffect(() => {
     let done = false;
@@ -299,36 +305,81 @@ function Installed({ token }: { token: string }) {
       .catch(e => { if (!done) setError(message(e)); });
     return () => { done = true; };
   }, [token, revision]);
-  const rows = data?.apps ?? [];
-  const app = selected === undefined ? undefined : rows[selected];
-  const visible = rows.map((row, index) => ({ row, index })).filter(({ row }) =>
-    [row.name, row.publisher, row.source].some(v => v.toLowerCase().includes(search.toLowerCase())));
   return <div className="pc-panel">
-    <h2>Windows registrations</h2>
-    <p>Machine and current-user uninstall entries plus current-user Appx packages. Components and multiple versions
-      can appear separately. Portable software may only appear in a folder scan.</p>
     <div className="pc-bar">
-      <Input aria-label="Find installed software" placeholder="App, publisher or source" value={search}
-        onChange={(_, d) => { setSearch(d.value); select(undefined); }} />
-      <span role="status">{data ? visible.length + " of " + rows.length + " registrations" : error || "Reading registrations…"}</span>
+      <h2>Installed applications</h2>
       <Button disabled={!data && !error} onClick={() => {
-        setData(undefined); select(undefined); setError(""); refresh(n => n + 1);
+        setData(undefined); setError(""); refresh(n => n + 1);
       }}>Refresh inventory</Button>
     </div>
+    {error && <p role="alert">{error}</p>}
+    {!data && !error && <p role="status">Reading Windows registrations and matching running processes…</p>}
     {data?.warnings.map(w => <p role="alert" key={w}>{w}</p>)}
-    <div className="pc-grid">
-      <div className="pc-scroll">{visible.map(({ row, index }) =>
-        <button key={index} className="pc-registration" aria-pressed={selected === index} onClick={() => select(index)}>
-          <strong>{row.name}</strong> · {row.version || "Version unknown"}<br />
-          {row.source} · {row.publisher || "Publisher unknown"}
-        </button>)}</div>
-      <div>{app ? <>
-        <p>{app.source} · {app.key}</p>
-        {app.version ? <Product key={selected} token={token} registered product={{ name: app.name, version: app.version }} />
-          : <p>Check the installed version in the app before looking for advisories.</p>}
-      </> : <p>Select a registration to review its source and version. Registration alone provides no evidence of execution.</p>}</div>
-    </div>
+    {data && <RegistrationList token={token} apps={data.apps} />}
   </div>;
+}
+
+function RegistrationList({ token, apps }: { token: string; apps: Awaited<ReturnType<typeof installed>>["apps"] }) {
+  const [search, setSearch] = useState("");
+  const [selected, select] = useState<string>();
+  const [raw, setRaw] = useState(false);
+  const [components, showComponents] = useState(false);
+  const [checks, setChecks] = useState<Record<string, Lookup>>({});
+  const { visible, total, hidden } = registrationGroups(apps, raw, components, search);
+  const current = visible.find(g => g.id === selected);
+  const app = current?.records[0];
+  return <>
+    <div className="pc-bar">
+      <Input aria-label="Find installed software" placeholder="App, publisher, version or source" value={search}
+        onChange={(_, d) => { setSearch(d.value); select(undefined); }} />
+      <label><input type="checkbox" checked={raw} onChange={e => {
+        setRaw(e.target.checked); select(undefined);
+      }} /> Raw registrations</label>
+      <label><input type="checkbox" disabled={raw} checked={raw || components}
+        onChange={e => showComponents(e.target.checked)} /> Show frameworks and resources</label>
+    </div>
+    <p role="status">{visible.length} of {total} {raw ? "registrations" : "product versions"}
+      {!raw && <> · {apps.length} Windows registrations · {hidden} component records hidden</>}</p>
+    <div className="pc-grid">
+      <div className="pc-scroll">
+        {!visible.length && <p>No matches. Try another search or include components.</p>}
+        {visible.map(({ id, productId, records }) => {
+          const row = records[0];
+          const lookup = checks[productId];
+          const results = lookup?.cpe ? lookup.byCpe?.[lookup.cpe] : undefined;
+          return <button key={id} className="pc-registration" aria-pressed={selected === id}
+            onClick={() => select(selected === id ? undefined : id)}>
+            <strong>{row.name}</strong> · {row.version || "Version unknown"}
+            {records.some(r => r.running.length) && <span className="pc-live">Running</span>}
+            <small>{row.publisher || "Publisher unknown"}</small>
+            <small>{raw ? row.kind + " · " + row.source + " · " + row.key
+              : records.length + (records.length === 1 ? " registration" : " registrations")}
+              {lookup?.busy ? " · Checking NVD…" : results && " · " + results.items.length
+                + (results.partial ? "+" : "") + " CVEs returned"}</small>
+          </button>;
+        })}
+      </div>
+      <div className="pc-registration-detail">
+        {!app || !current ? <p>Select an entry to expand its Windows registrations and check advisories.
+          Running reflects the last refresh. A missing badge means no confirmed match. Portable apps may require a folder scan.</p> : <>
+          <h3>{app.name} · {app.version || "Version unknown"}</h3>
+          <p>{app.publisher || "Publisher unknown"}</p>
+          {current.records.map(row => <div className="pc-record" key={JSON.stringify([row.source, row.key])}>
+            <strong>{row.kind} · {row.source}</strong>
+            <code>{row.key}</code>
+            {row.running.map(p => <details key={p.pid + "/" + p.started}>
+              <summary>{p.executable} · PID {p.pid}</summary>
+              <p>Started {new Date(p.started).toLocaleString()} · {p.method}</p>
+            </details>)}
+          </div>)}
+          {app.version ? <Product token={token} product={app} registered={{
+            state: checks[current.productId] ?? {},
+            update: next => setChecks(prev => ({ ...prev, [current.productId]: next })),
+          }} /> : <p>Check the installed version in the app before looking for advisories.</p>}
+        </>}
+      </div>
+    </div>
+  </>;
 }
 
 function Requests() {

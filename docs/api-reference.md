@@ -10,7 +10,7 @@ The [desktop launcher](user-guide.md#inspect-this-computer) registers these JSON
 | Route | Request and result |
 |---|---|
 | `/v1/local/processes` | Send `{}` or a `watch` string with one IP per line. Returns visible processes, start times, established TCP peers, wildcard listeners and network availability. Set `reputation` to true for local DROP checks. An empty `sources` array means unavailable. Listed peers include `listed` with the matching prefix and record ID. |
-| `/v1/local/installed` | Windows only. Send `{}` for `apps` and `warnings`. Each registration includes source, key, name, version and publisher. |
+| `/v1/local/installed` | Windows only. Send `{}` for ungrouped `apps` and `warnings`. Each registration includes source, key, name, version, publisher, `kind` (Desktop, Application, Bundle, Framework or Resource) and `running`. Each process match includes `pid`, `started`, `executable` (file name) and `method`. An empty array means no confirmed match. |
 | `/v1/local/capture` | Send the numeric `pid` and the unchanged `started` string from the snapshot. Returns a raw capture and analysis. A stale or inaccessible target returns HTTP 409. |
 | `/v1/local/scan` | Set `action` to `start`, `status` or `cancel`. Start opens a native directory picker. HTTP requests cannot select a path. |
 | `/v1/local/advisories` | Send `ids` for up to 100 non-Windows packages from the current scan. Returns OSV advisory IDs by package ID. |

@@ -4,6 +4,34 @@ import { summarizeHar } from "../src/har.ts";
 import { readAnalysis } from "../src/api.ts";
 import { SAMPLE, SAMPLE_INVENTORY, urgency } from "../src/data.ts";
 import { findingsCsv } from "../src/reportCsv.ts";
+import { registrationGroups, isRegistration } from "../src/registrations.ts";
+
+test("Windows grouping keeps source evidence, versions and publishers distinct", () => {
+  const app = { name: "Editor", publisher: "Studio", version: "2", source: "Appx", key: "main", kind: "Application", running: [] };
+  const rows = [
+    app, { ...app, name: "editor ", key: "bundle", kind: "Bundle" },
+    { ...app, key: "old", version: "1" }, { ...app, key: "other", publisher: "Other" },
+    { ...app, key: "lang", kind: "Resource" }, { ...app, key: "lib", kind: "Framework" },
+  ];
+  const grouped = registrationGroups(rows, false, false, "bundle");
+  assert.equal(grouped.hidden, 2);
+  assert.equal(grouped.total, 3);
+  assert.deepEqual(grouped.visible.map(g => g.records), [rows.slice(0, 2)]);
+  assert.equal(registrationGroups(rows, false, true, "lang").visible[0].records.length, 4);
+  const raw = registrationGroups(rows, true, false, "");
+  assert.deepEqual(raw.visible.flatMap(g => g.records), rows);
+  assert.equal(raw.hidden, 0);
+  assert.equal(raw.visible[1].productId, grouped.visible[0].productId);
+  assert.notEqual(raw.visible[2].productId, raw.visible[0].productId);
+});
+
+test("Windows registration validation requires process evidence for Running", () => {
+  const app = { name: "App", publisher: "", version: "1", source: "Appx", key: "app", kind: "Application" };
+  const process = { pid: 5, executable: "app.exe", started: "2026-01-01T00:00:00Z", method: "Appx install directory" };
+  assert.ok(isRegistration({ ...app, running: [process] }));
+  assert.equal(isRegistration({ ...app, running: [{ pid: 5 }] }), false);
+  assert.equal(isRegistration({ ...app, running: [{ ...process, pid: 0 }] }), false);
+});
 
 test("runtime graph anchors evidence in the same capture and component", () => {
   const artifact = "1".repeat(64);
