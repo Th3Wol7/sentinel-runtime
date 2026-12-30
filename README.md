@@ -14,7 +14,7 @@ Keep your static SBOM for release coverage. Use Sentinel alongside it when you n
 
 Double-click **Start Sentinel.cmd** on Windows or run `python start.py` from the repository root. The first launch needs Python 3.10 or newer with Tk, Node.js 22.14 or newer, npm and internet access. Allow several minutes for setup. Later launches reuse `.sentinel-local/`.
 
-In the tab that opens, select **This computer**. Find a running app by name or PID, review its TCP peers and capture mapped libraries for the runtime SBOM. On Windows, confirm a product identifier before checking CVEs with NVD. Enable the optional network list to flag peers in listed ranges without sending their addresses off the machine.
+In the launched tab, open **This computer → Running apps → Scan this computer**. Sentinel samples processes and TCP connections for five minutes. It checks supported versions with NVD or OSV and compares public addresses locally against Spamhaus DROP. Review evidence by process, save the JSON report and [review updates in a terminal](docs/workstation.md). Scanning never installs software. For a single process, choose **Capture libraries** to open its runtime SBOM.
 
 - **Installed apps** lists machine and current-user Windows registrations and current-user Appx packages.
 - **Folder or drive** reads Python, npm, Maven, NuGet, Composer and Windows executable metadata. Review each page before sending package identifiers to OSV.

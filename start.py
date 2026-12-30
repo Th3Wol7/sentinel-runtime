@@ -65,6 +65,8 @@ def main():
     packages = [line.strip() for line in service[0].read_text().splitlines() if line.startswith("./backend/")]
     service.extend(ROOT / package / "pyproject.toml" for package in packages)
     prepare("service.sha", service, lambda: install(packages))
+    if sys.argv[1:2] == ["--update"]:
+        return subprocess.call([str(PYTHON), "-I", "-m", "sentinel_control.local_update", *sys.argv[2:]])
     dashboard = ENV / "frontend/dist"
     if not (dashboard / "index.html").is_file():
         (ENV / "ui.sha").unlink(missing_ok=True)

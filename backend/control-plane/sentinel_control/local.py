@@ -36,7 +36,7 @@ def processes(watch):
             if not name or name.lower().startswith("sentinel-"):
                 continue
             rows[process.pid] = dict(pid=process.pid, name=name, started=timestamp(process.create_time()),
-                                     peers=[], listeners=[])
+                                     peers=[], listeners=[], loopback=[])
         except (psutil.Error, OSError, ValueError):
             skipped += 1
     try:
@@ -49,6 +49,8 @@ def processes(watch):
             continue
         if conn.status == psutil.CONN_LISTEN and conn.laddr.ip in ("0.0.0.0", "::"):
             row["listeners"].append(conn.laddr.port)
+        elif conn.status == psutil.CONN_LISTEN and ipaddress.ip_address(conn.laddr.ip).is_loopback:
+            row["loopback"].append(conn.laddr.port)
         if conn.status == psutil.CONN_ESTABLISHED and conn.raddr:
             ip = ipaddress.ip_address(conn.raddr.ip)
             ip = getattr(ip, "ipv4_mapped", None) or ip
@@ -121,6 +123,8 @@ def inspector(key, port):
     host = f"127.0.0.1:{port}"
     disk = DiskScan()
     reputation = Reputation()
+    from .local_review import Review
+    review = Review(reputation)
     busy = threading.Lock()
 
     @api.before_request
@@ -137,6 +141,13 @@ def inspector(key, port):
     def private(response):
         response.headers["Cache-Control"] = "no-store"
         return response
+
+    @api.post("/review")
+    def workstation_review():
+        action = request.json.get("action")
+        if action not in ("start", "status", "stop"):
+            return jsonify(error="Unknown review action."), 400
+        return jsonify(review.request(action))
 
     @api.post("/processes")
     def snapshot():

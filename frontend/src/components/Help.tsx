@@ -24,6 +24,10 @@ const useStyles = makeStyles({
 
 type Task = { title: string; intro?: string; cli?: string; steps: string[]; outro?: string };
 const TASKS: Task[] = [
+  { title: "Scan this computer",
+    steps: ["In Running apps choose Scan this computer. Supported names and versions go to NVD or OSV. Public peer addresses are compared locally.",
+      "Review the five-minute sample, expand priority rows and check feed coverage. Save the JSON before starting another scan.",
+      "Check the publisher, backups and service downtime. Run the suggested command in the repository terminal to review managed updates. Restart and scan again."] },
   { title: "Inspect a running application", cli: "python start.py",
     steps: ["Use the launched tab. Search Running apps by name or PID and check the start time.",
       "Review TCP peers and listeners. Optionally enable DROP for local network matching or load an exact IP list.",

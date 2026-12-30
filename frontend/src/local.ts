@@ -20,7 +20,7 @@ function component(p: unknown): p is Package {
     && [p.id, p.ecosystem, p.name, p.version, p.path].every(v => typeof v === "string");
 }
 
-async function post(token: string, route: string, body: object) {
+export async function post(token: string, route: string, body: object) {
   const response = await fetch("/v1/local/" + route, {
     method: "POST", redirect: "error", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
     body: JSON.stringify(body),

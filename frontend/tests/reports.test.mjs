@@ -95,3 +95,14 @@ test("HAR missing data stays unknown and non-HTTP records are excluded", () => {
   assert.equal(summary.rows[0].body, "Body unavailable");
   assert.throws(() => summarizeHar({ log: { entries: Array(10001) } }));
 });
+
+import { readReview } from "../src/review.ts";
+
+test("scan results preserve unavailable network coverage and reject malformed evidence", () => {
+  const result = { state: "Stopped", samples: 1, network: 0, checked: 0, skipped: 2,
+    public: 0, matches: 0, at: "now", containers: [], warnings: [], rows: [], sources: [] };
+  assert.equal(readReview(result).state, "Stopped");
+  assert.throws(() => readReview({ ...result, network: null }));
+  assert.throws(() => readReview({ ...result, rows: [{ pid: 1 }] }));
+  assert.throws(() => readReview({ state: "Finished" }));
+});

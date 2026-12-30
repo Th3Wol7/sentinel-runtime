@@ -93,3 +93,9 @@ wrap these endpoints.
 - A repeated upload of identical capture JSON to `POST /v1/agents/<id>/results` reuses the stored result ID for that agent while the deduplication record exists. Keep the original bytes on retries. Agents still send full snapshots.
 - Administrators can read `GET /v1/agents/<id>/captures/<capture>/inventory`. Omit `from` to initialize the inventory. For subsequent reads pass `?from=<prior capture ID>`. Both captures must exist for this agent and identify the same target and process instance in increasing timestamp order. Check that `baseline` equals the previous `artifact` digest. Remove keys in `removed`, replace or add each `upsert` by `ref`, verify `total` and save the new digest. Fetch a full inventory after a mismatch or expired baseline.
 - Administrators can read `GET /v1/queue` for worker and job health. After correcting the failure, the job owner can call `POST /v1/jobs/<job>/retry` (administrator rights required in production). Expect HTTP 202 for a requeued job or 409 when no owned job qualifies. Poll the existing job ID.
+
+## Local computer review
+
+`POST /v1/local/review` accepts a JSON object with an `action` of `start`, `status` or `stop`. It requires the launcher's loopback origin, host and temporary bearer token. Starting during a scan returns the current job. A subsequent start replaces a terminal report. Status returns Ready, Scanning, Stopped, Finished or Incomplete. Stop is cooperative. Wait for terminal status before saving a final copy. There is no HTTP installation endpoint.
+
+Results use process rows, first and last sightings, TCP coverage counters, version sources, priority reasons and advisory candidates. An empty list with zero covered samples is unknown. See the [workstation evidence guide](workstation.md).

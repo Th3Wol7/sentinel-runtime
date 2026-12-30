@@ -48,3 +48,9 @@
 }
 .computer summary { cursor: pointer; color: var(--accent-hi); }
 .pc-switch { display: flex; flex-wrap: wrap; }
+
+.pc-review { background: var(--band); padding: 14px 18px; border: 1px solid var(--line); border-radius: 10px; margin-bottom: 20px; }
+.pc-review .pc-bar, .pc-review p { margin: 8px 0; }
+.pc-findings { max-height: 440px; overflow: auto; }
+.pc-findings > details { border-top: 1px solid var(--line); padding: 10px 4px; }
+.pc-findings code { display: block; user-select: all; white-space: pre-wrap; }

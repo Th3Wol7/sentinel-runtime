@@ -6,6 +6,14 @@ On Windows, double-click **Start Sentinel.cmd**. From a terminal in the reposito
 
 Use the browser tab that opens automatically. The **This computer** view requires the temporary key from that launch. Opening the address in a separate browser gives you the standard dashboard. Close the launcher with Ctrl+C to stop the service. It stores local account data under `~/.sentinel/local/` unless you set `SENTINEL_DATA_DIR`.
 
+### Scan the whole computer
+
+Choose **Running apps → Scan this computer** in the tab opened by the launcher. This starts a five-minute review. It sends supported product names and versions to NVD or OSV and downloads network lists. Leave it running while you use your apps. Choose **Stop scan** for a partial report. Checks already in progress may take time to finish.
+
+Expand a finding to compare the executable, PID, start time, product identity, advisory and observed connections. Filter by **DROP matches** or **Public TCP peers** to include connections that have since closed. Check the number of covered samples. Use **All observations** for processes with unknown versions. Expand the network sources for Docker mappings. Save the JSON before another scan. It contains potentially sensitive process and network details.
+
+Review [update instructions and coverage](workstation.md). The scan is read-only. Only run update commands in a trusted terminal after checking the exact package, backing up data and arranging downtime. Restart and rescan to verify the running version.
+
 ### Inspect a running app
 
 1. In **Running apps**, enter the app name or PID. Select the process and check its start time.

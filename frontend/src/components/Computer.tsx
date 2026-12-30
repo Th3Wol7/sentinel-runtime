@@ -3,6 +3,7 @@ import { Button, Input, Select } from "@fluentui/react-components";
 import { ArrowSync20Regular, FolderOpen20Regular, Search20Regular } from "@fluentui/react-icons";
 import { Analysis } from "../data";
 import { summarizeHar } from "../har";
+import Workstation from "./Workstation";
 import { advisories, capture, installed, nvd, scan, Scan, snapshot, Snapshot, Task } from "../local";
 import "../styles/computer.css";
 
@@ -25,7 +26,7 @@ export default function Computer(props: Props) {
         <button aria-pressed={tab === "requests"} onClick={() => setTab("requests")}>HTTP requests</button>
       </div>
     </div>
-    {tab === "live" && <Running {...props} setWindows={setWindows} />}
+    {tab === "live" && <><Workstation token={props.token} /><Running {...props} setWindows={setWindows} /></>}
     {tab === "files" && <Files token={props.token} />}
     {tab === "installed" && <Installed token={props.token} />}
     {tab === "requests" && <Requests />}
