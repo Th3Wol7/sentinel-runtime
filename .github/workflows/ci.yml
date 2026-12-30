@@ -286,7 +286,7 @@ jobs:
         run: |
           docker build -f infra/docker/Dockerfile.control -t sentinel-control:0.1.0 .
           docker build -f infra/docker/Dockerfile.agent   -t sentinel-agent:0.1.0   .
-      - uses: helm/kind-action@ef37e7f390d99f746eb8b610417061a60e82a6cc # v1
+      - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
         with:
           cluster_name: sentinel
           config: .github/kind-multinode.yaml
@@ -345,7 +345,7 @@ jobs:
         run: |
           docker build -f infra/docker/Dockerfile.control   -t sentinel-control:0.1.0   .
           docker build -f infra/docker/Dockerfile.dashboard -t sentinel-dashboard:0.1.0 .
-      - uses: helm/kind-action@ef37e7f390d99f746eb8b610417061a60e82a6cc # v1
+      - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
         with:
           cluster_name: sentinel
           config: .github/kind-ingress.yaml
