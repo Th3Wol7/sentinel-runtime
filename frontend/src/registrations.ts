@@ -10,12 +10,16 @@ export function isRegistration(row: unknown): row is Registration {
   const r = row as Record<string, unknown>;
   return [r.name, r.version, r.publisher, r.source, r.key].every(v => typeof v === "string")
     && typeof r.kind === "string" && ["Application", "Bundle", "Framework", "Resource", "Desktop"].includes(r.kind)
-    && Array.isArray(r.running) && r.running.every((p: unknown) => {
-      if (!p || typeof p !== "object") return false;
-      const process = p as Record<string, unknown>;
-      return typeof process.pid === "number" && Number.isSafeInteger(process.pid) && process.pid > 0
-        && [process.started, process.executable, process.method].every(v => typeof v === "string");
-    });
+    && isRunningList(r.running);
+}
+
+export function isRunningList(value: unknown): value is RunningProcess[] {
+  return Array.isArray(value) && value.every((p: unknown) => {
+    if (!p || typeof p !== "object") return false;
+    const process = p as Record<string, unknown>;
+    return typeof process.pid === "number" && Number.isSafeInteger(process.pid) && process.pid > 0
+      && [process.started, process.executable, process.method].every(v => typeof v === "string");
+  });
 }
 
 type Group = { id: string; productId: string; records: Registration[] };

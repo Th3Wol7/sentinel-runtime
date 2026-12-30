@@ -54,12 +54,16 @@ def windows(path, disk):
         source = "MySQL registry installation path"
     if not disk or exe not in PRODUCTS:
         return {}
-    name, product, package = PRODUCTS[exe]
+    name = PRODUCTS[exe][0]
     aliases = {"windscribeservice.exe": "Windscribe", "docker desktop.exe": "Docker Desktop Launcher"}
     if (disk["name"] not in (name, aliases.get(exe, name))
             and not (exe == "mongod.exe" and disk["name"].startswith("MongoDB "))):
         return {}
-    version = disk["version"]
+    return product_details(exe, disk["version"], source)
+
+
+def product_details(exe, version, source):
+    name, product, package = PRODUCTS[exe]
     if product == "docker:desktop" and re.fullmatch(r"\d+\.\d+\.\d+\.\d+", version):
         version = version.rsplit(".", 1)[0]
     fixed = EXACT.get((product, version))

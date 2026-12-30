@@ -1,5 +1,5 @@
 import { readAnalysis } from "./api";
-import { isRegistration, type Registration } from "./registrations";
+import { isRegistration, isRunningList, type Registration, type RunningProcess } from "./registrations";
 
 type Peer = { ip: string; port: number; public: boolean; match: boolean; listed?: string };
 export type Task = { pid: number; started: string; name: string; peers: Peer[]; listeners: number[] };
@@ -78,6 +78,26 @@ export async function nvd(token: string, query: { name: string; version: string 
   if (!Array.isArray(items) || !items.every(v => typeof v === "string") || typeof partial !== "boolean")
     throw new Error("Invalid catalog response");
   return { items, partial };
+}
+
+type Assessment = {
+  name: string; publisher: string; version: string; reason: string; cpe: string; ids: string[];
+  running: RunningProcess[]; action: "Update" | "Review" | "No matches" | "Unchecked";
+};
+
+export async function installedScan(token: string, action: "start" | "status" | "stop", online = false) {
+  const { rows, warnings, state, done, started, online: live, guidance } = await post(token, "installed-scan", { action, online });
+  if (!Array.isArray(rows) || !rows.every((r): r is Assessment => object(r)
+    && [r.name, r.publisher, r.version, r.reason, r.cpe].every(v => typeof v === "string")
+    && typeof r.action === "string" && ["Update", "Review", "No matches", "Unchecked"].includes(r.action)
+    && isRunningList(r.running) && Array.isArray(r.ids) && r.ids.every(id => typeof id === "string"))
+    || !Array.isArray(warnings) || !warnings.every(w => typeof w === "string")
+    || typeof state !== "string" || !["Ready", "Scanning", "Stopped", "Incomplete", "Finished"].includes(state)
+    || typeof started !== "string" || typeof live !== "boolean" || !object(guidance)
+    || !["Update", "Review", "No matches", "Unchecked"].every(key => typeof guidance[key] === "string")
+    || typeof done !== "number" || !Number.isInteger(done) || done < 0 || done > rows.length)
+    throw new Error("Invalid installed scan");
+  return { rows, warnings, state, done, started, live, guidance };
 }
 
 export async function installed(token: string): Promise<{ apps: Registration[]; warnings: string[] }> {

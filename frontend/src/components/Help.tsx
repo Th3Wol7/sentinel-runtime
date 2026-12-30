@@ -39,6 +39,8 @@ const TASKS: Task[] = [
       "Clear the summary and protect your original file."] },
   { title: "Find software and review updates",
     steps: ["On Windows, open Installed apps. Select a version to see its registrations. Use Show frameworks and resources to include components or Raw registrations to list each record.",
+      "Choose Scan all for a fresh check of every product version. Running apps appear first. Filter to Update or Review and expand a result for evidence.",
+      "Live NVD checks send product names, versions or identifiers externally. Unchecked means there is no verdict. Remove an affected app only if you can retire or replace it.",
       "Running indicates a process match at the last refresh. Expand the process for its start time and match method. A missing badge is inconclusive.",
       "Use Folder or drive for file metadata. Stop early if needed and check the skipped count.",
       "Review names before submitting packages to OSV. For Windows products, find and confirm the matching NVD catalog entry.",

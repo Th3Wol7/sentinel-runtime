@@ -1,75 +1,36 @@
-# Sentinel Runtime as an AI skill (MCP)
+# Sentinel Runtime plugin and MCP tools
 
-Sentinel Runtime ships an **MCP server** (`sentinel-mcp`) that exposes its
-analysis as tools any MCP-capable AI client can call. MCP (Model Context
-Protocol) is a vendor-neutral standard, so one server works across Claude,
-OpenAI Codex/ChatGPT, Google Antigravity, and other MCP clients.
+The plugin starts `sentinel-mcp` over stdio. Its bundled skill uses the same tools. For another MCP client, use [mcp.json](mcp.json) and point the command to the executable in your virtual environment.
 
-## Tools exposed
+## Install
 
-| Tool | What it does |
-|------|--------------|
-| `analyze_runtime_risk` | Rank a workload's vulnerabilities by runtime risk — what loaded, what is reachable, what is exploitable. Takes `source` (app tree), `snapshot` (loaded-modules JSON), and/or `core` (ELF core dump). Returns findings JSON. |
-| `generate_report` | Render a findings JSON file as an `executive`/`technical`/`incident` report in `md`/`html`/`csv`. |
+Run from the repository root in a dedicated Python 3.12 environment.
 
-## No-dependency alternative: a skill
-
-Don't want the MCP server at all? [`plugin/claude/skills/analyze-runtime-risk/SKILL.md`](./claude/skills/analyze-runtime-risk/SKILL.md)
-is a self-contained skill that teaches an agent to drive the Sentinel CLIs
-directly — no `mcp` package, no server process. It ships inside the Claude Code
-plugin and is auto-discovered when the plugin is installed.
-
-## Install the server (once)
-
-`sentinel-mcp` shells out to the Sentinel CLIs, so install them together:
-
-```bash
-pip install ./backend/agent ./backend/reachability \
-            ./backend/orchestrator ./backend/reporting ./backend/mcp-server
-sentinel-mcp            # serves on stdio; your AI client launches this for you
+```sh
+python -m pip install ./backend/agent ./backend/reachability ./backend/graph-engine ./backend/vulnintel ./backend/assistant "./backend/control-plane[local]" ./backend/orchestrator ./backend/reporting ./backend/mcp-server
 ```
 
-The generic server definition every client understands is [`mcp.json`](./mcp.json):
+Restart the client and call `capabilities` to list named operations and enabled permissions. The CLI tools `sentinel-orchestrate` and `sentinel-report` must be on PATH. For the bundled marketplace plugin, register `Th3Wol7/sentinel-runtime` and install `sentinel-runtime@th3wol7` in a compatible client.
 
-```json
-{ "mcpServers": { "sentinel-runtime": { "command": "sentinel-mcp", "args": [] } } }
-```
+## Operator settings
 
-## Add it to each platform
+Set these in the MCP server environment. Keep credentials in the client’s private secret store. Never paste passwords, codes or keys into prompts. Each stdio server belongs to one trusted user.
 
-- **Claude Code** — this repo *is* a plugin marketplace. In Claude Code:
-  ```
-  /plugin marketplace add Th3Wol7/sentinel-runtime
-  /plugin install sentinel-runtime@th3wol7
-  ```
-  (Manifests: [`.claude-plugin/marketplace.json`](../.claude-plugin/marketplace.json) and
-  [`plugin/claude/.claude-plugin/plugin.json`](./claude/.claude-plugin/plugin.json).)
-- **Claude Desktop** — add the `mcp.json` `sentinel-runtime` block to the
-  `mcpServers` object in `claude_desktop_config.json`, then restart.
-- **OpenAI Codex CLI** — append [`plugin/openai/codex-config.toml`](./openai/codex-config.toml)
-  to `~/.codex/config.toml`, then restart Codex.
-- **Google Antigravity / other MCP clients** — add the `mcp.json` server block
-  to the client's MCP settings.
-- **ChatGPT (Apps / connectors)** — ChatGPT connectors need a **remote** MCP
-  endpoint, not stdio. Expose `sentinel-mcp` over HTTP with a stdio→HTTP bridge
-  (e.g. `npx supergateway --stdio "sentinel-mcp"`), host it, then add that URL as
-  a connector in ChatGPT developer mode.
+| Variable | Purpose |
+| --- | --- |
+| `SENTINEL_MCP_LOCAL=1` | Enable workstation handlers on the computer running the server. This runs a separate in-memory scan session with no browser token or listening port. Client calls can expose inventory to the client. |
+| `SENTINEL_MCP_ONLINE=1` | Allow online workstation checks, assisted investigation and online capture analysis. Installed scans still require explicit online selection. |
+| `SENTINEL_MCP_URL` | Trusted control plane origin. Use HTTPS or HTTP on loopback. No redirects. |
+| `SENTINEL_MCP_TOKEN` | Least-privilege bearer token. Alternatively configure `SENTINEL_MCP_USERNAME`, `SENTINEL_MCP_PASSWORD` and optional `SENTINEL_MCP_CODE` and call `sign_in`. |
+| `SENTINEL_MCP_WRITE=1` | Allow capture uploads and changes subject to the server’s role checks. Named writes also require `confirm=true`. User creation and password changes read `SENTINEL_MCP_NEW_PASSWORD`. MFA changes read `SENTINEL_MCP_CODE`. |
+| `SENTINEL_MCP_SECRETS=1` | Enable enrollment token retrieval, key creation and MFA setup. These return secrets to the client. Leave disabled unless the client is trusted to receive them. |
+| `SENTINEL_MCP_INPUT` | Directory for `analyze_capture` and `inspect_artifact` inputs. Use relative names, up to 64 MiB per file. The two original CLI tools retain their existing filesystem access. |
+| `SENTINEL_MCP_FRONTEND` | Absolute path to this checkout’s trusted `frontend` directory for shared import, redaction and export code. Requires Node 22.14 or later. |
 
-## Publishing to the marketplaces
+## Workflows
 
-You submit these yourself under your own account — the repo ships everything needed.
-
-### Anthropic (Claude plugin marketplace)
-1. The repo already contains the marketplace + plugin manifests above, so anyone
-   can `\/plugin marketplace add Th3Wol7/sentinel-runtime` directly from GitHub.
-2. To list in a public/community marketplace, follow Anthropic's Claude Code
-   plugin documentation for submitting your marketplace repo.
-
-### OpenAI (ChatGPT apps / connectors)
-1. Stand up the remote MCP endpoint (see ChatGPT row above) on a stable URL.
-2. In the OpenAI platform, create an app/connector pointing at that MCP URL and
-   follow OpenAI's Apps SDK submission + review steps.
-
-> Store submission UIs and requirements change; treat the official Anthropic and
-> OpenAI docs as the source of truth. The artifacts here (MCP server, `mcp.json`,
-> Claude manifests, Codex config) are what those flows consume.
+- **Windows**. Call `workstation` with `{"operation":"installed-scan","body":{"action":"start"}}`. Use `status` for subsequent pages and `stop` to interrupt. Use `category` to select Running, Update, Review, Unchecked or No matches. List fields default to 50 entries. Set `offset` and `limit` to page through them. Use `installed` for raw evidence. See the [scan guide](../docs/user-guide.md#review-windows-registrations) before opting into live queries.
+- **This computer**. Use `workstation` with `processes` and optional watch list, then `capture` with the exact PID and start time. Use `review` with start, status or stop for the online workstation report. Use `scan` with start, status or cancel for a user-selected folder. Use `advisories` with package IDs and `nvd` with name/version or a confirmed CPE. The native folder picker needs an interactive desktop.
+- **Runtime analysis**. Use `analyze_runtime_risk` for CLI analysis and `generate_report` for formatted findings. Use `analyze_capture` for server analysis with optional build inventory and source archive. Use `inspect_artifact` for HAR summaries, report imports, graphs, findings and technical or executive exports.
+- **Saved investigations**. Call `dashboard_read` with `operation` from `capabilities.read`. Supply `id` and `other` where shown in the route. Use `report`, `compare` and `cyclonedx` for evidence, differences and SBOMs. Use `search`, `notes`, `case` and `investigate` for cases.
+- **Operations**. Read fleet, captures, timelines, inventory, feeds, queue, users, keys and audit data by name. For approved changes use `dashboard_write` with a name from `capabilities.write`, resource identifiers and the [API body](../docs/api-reference.md). For example, `configure_agent` takes `{"config":{"paused":true,"scan_interval":60}}`. Server authorization still applies.

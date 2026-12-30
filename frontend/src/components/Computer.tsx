@@ -4,6 +4,7 @@ import { ArrowSync20Regular, FolderOpen20Regular, Search20Regular } from "@fluen
 import { Analysis } from "../data";
 import { summarizeHar } from "../har";
 import Workstation from "./Workstation";
+import InstalledScan from "./InstalledScan";
 import { registrationGroups } from "../registrations";
 import { advisories, capture, installed, nvd, scan, Scan, snapshot, Snapshot, Task } from "../local";
 import "../styles/computer.css";
@@ -312,6 +313,7 @@ function Installed({ token }: { token: string }) {
         setData(undefined); setError(""); refresh(n => n + 1);
       }}>Refresh inventory</Button>
     </div>
+    <InstalledScan token={token} />
     {error && <p role="alert">{error}</p>}
     {!data && !error && <p role="status">Reading Windows registrations and matching running processes…</p>}
     {data?.warnings.map(w => <p role="alert" key={w}>{w}</p>)}

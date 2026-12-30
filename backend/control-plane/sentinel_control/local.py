@@ -125,6 +125,8 @@ def inspector(key, port):
     reputation = Reputation()
     from .local_review import Review
     review = Review(reputation)
+    from .installed_scan import InstalledScan
+    installed_scan = InstalledScan()
     busy = threading.Lock()
 
     @api.before_request
@@ -171,6 +173,15 @@ def inspector(key, port):
             return jsonify(error="Windows registrations require a Windows launcher."), 400
         from .local_windows import inventory
         return jsonify(inventory())
+
+    @api.post("/installed-scan")
+    def scan_installed():
+        if os.name != "nt":
+            return jsonify(error="Windows registrations require a Windows launcher."), 400
+        action = request.json.get("action")
+        if action not in ("start", "status", "stop"):
+            return jsonify(error="Unknown installed scan action."), 400
+        return jsonify(installed_scan.request(action, request.json.get("online") is True))
 
     @api.post("/capture")
     def collect():

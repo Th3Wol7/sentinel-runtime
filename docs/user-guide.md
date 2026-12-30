@@ -36,6 +36,21 @@ The launcher caches both lists together in memory for an hour. A failed download
 
 ### Review Windows registrations
 
+Select **Installed apps → Scan all** for a fresh snapshot of all registered product versions, including hidden frameworks and resources. The registration browser below keeps its own refresh time and filters. The scan groups duplicates and checks running applications first. Choose **Running** to restrict results to confirmed process matches.
+
+By default the scan stays on this computer. Built-in version rules cover selected releases of PostgreSQL, MongoDB, MySQL Server, Docker Desktop, Python, Windscribe and VMware Workstation. Vendor build numbers can differ from the application version. Verify the build before acting.
+
+For broader coverage select **Include live NVD checks** before starting. Sentinel sends product names and versions or CPE identifiers to NVD. It spaces requests by 6.5 seconds, so hundreds of versions can take hours. **Stop scan** retains results already received. Reopen Installed apps in the same launcher session to check progress. A new scan replaces the previous snapshot.
+
+| Result | Next step |
+| --- | --- |
+| Update | Expand the entry to check the local version rule and CVE. Update with the publisher’s installer after compatibility checks. If support ended, replace the app or remove it only if no longer needed. |
+| Review | NVD returned candidates. Confirm platform, version and affected configuration with the publisher. |
+| Unchecked | The lookup is pending, unavailable, ambiguous or outside coverage. Check manually in the registration browser. |
+| No matches | The lookup returned no CVEs. Other vulnerabilities may exist. |
+
+The scan never installs or removes software. A process match cannot prove that a vulnerable function ran.
+
 Open **This computer → Installed apps**. Windows may register an app more than once. Sentinel groups records with the same name, publisher and version. Different versions stay separate. Search by name, version, publisher, source or registration key. Select a result to see the records behind it.
 
 **Show frameworks and resources** includes Appx components hidden by default. **Raw registrations** lists each record individually, including those components. Clear the search to see the full list.

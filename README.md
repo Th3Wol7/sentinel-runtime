@@ -16,7 +16,8 @@ Double-click **Start Sentinel.cmd** on Windows or run `python start.py` from the
 
 In the launched tab, open **This computer → Running apps → Scan this computer**. Sentinel samples processes and TCP connections for five minutes. It checks supported versions with NVD or OSV and compares public addresses locally against Spamhaus DROP. Review evidence by process, save the JSON report and [review updates in a terminal](docs/workstation.md). Scanning never installs software. For a single process, choose **Capture libraries** to open its runtime SBOM.
 
-- **Installed apps** groups Windows registrations by app, publisher and version. Select a row to inspect the records and any matching processes, or switch to **Raw registrations** to see every record. [Review Windows registrations](docs/user-guide.md#review-windows-registrations).
+- **Installed apps → Scan all** checks a fresh Windows inventory, running apps first. Built-in rules cover selected versions. Optional live NVD checks send product details externally. Expand results for evidence or inspect [raw registrations](docs/user-guide.md#review-windows-registrations).
+- **[Plugin and MCP tools](plugin/README.md)** can scan the local host, analyze captures, export reports and use the configured control plane. Host access and changes require explicit configuration.
 - **Folder or drive** reads Python, npm, Maven, NuGet, Composer and Windows executable metadata. Review each page before sending package identifiers to OSV.
 - **HTTP requests** summarizes an app-provided HAR in your browser. It flags cleartext destinations and potentially sensitive field names. It cannot decrypt other processes’ traffic or attribute a request to a PID.
 

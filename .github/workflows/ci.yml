@@ -58,6 +58,8 @@ jobs:
         with:
           node-version: "22"
       - run: pytest -q backend/control-plane
+      - run: pip install -e "./backend/mcp-server[dev]"
+      - run: pytest -q backend/mcp-server
       - run: python sentinel-validation/evaluate.py
       - run: python sentinel-validation/collectors.py
 
