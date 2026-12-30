@@ -14,6 +14,8 @@ from sentinel_control import local, local_products as products, local_review as 
     ("mongod.exe", "MongoDB Server", "8.0.17", None),
     ("com.docker.backend.exe", "Docker Desktop Backend", "4.26.1.131620", "CVE-2025-9074"),
     ("windscribeservice.exe", "WindscribeService", "2.9.9", "CVE-2024-6141"),
+    ("windscribeservice.exe", "Windscribe", "2.26.9", None),
+    ("Docker Desktop.exe", "Docker Desktop Launcher", "4.103.0.249122", None),
     ("mysqld.exe", "MySQL Server", "8.2.0", "CVE-2024-20963"),
     ("python.exe", "Python", "3.12.0", "CVE-2024-7592"),
     ("vmware-authd.exe", "VMware Workstation", "25.0.0 build-24995812", "CVE-2026-22722"),
@@ -23,6 +25,8 @@ def test_product_ranges(exe, name, version, cve):
     assert info["advisory"] == cve
     assert bool(info["condition"]) == bool(cve)
     assert not products.windows(exe, dict(name="different", version=version))
+    assert not products.windows(exe, dict(name="Windscribe" if exe != "windscribeservice.exe"
+                                        else "Docker Desktop Launcher", version=version))
     if exe in ("mysqld.exe", "mongod.exe"):
         assert "show" in products.update_args(info)
 

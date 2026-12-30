@@ -55,7 +55,9 @@ def windows(path, disk):
     if not disk or exe not in PRODUCTS:
         return {}
     name, product, package = PRODUCTS[exe]
-    if disk["name"] != name and not (exe == "mongod.exe" and disk["name"].startswith("MongoDB ")):
+    aliases = {"windscribeservice.exe": "Windscribe", "docker desktop.exe": "Docker Desktop Launcher"}
+    if (disk["name"] not in (name, aliases.get(exe, name))
+            and not (exe == "mongod.exe" and disk["name"].startswith("MongoDB "))):
         return {}
     version = disk["version"]
     if product == "docker:desktop" and re.fullmatch(r"\d+\.\d+\.\d+\.\d+", version):
